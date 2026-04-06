@@ -24,6 +24,7 @@
     <string name="flash_note_error_save_failed">保存失败，请重试</string>
     <string name="flash_note_list_title">历史记录</string>
     <string name="flash_note_list_empty">暂无记录。长按音量下键或从设置进入快速记录即可添加。</string>
+    <string name="flash_note_list_swipe_delete_cd">删除</string>
     <string name="flash_note_list_back_cd">返回</string>
     <string name="home_settings_cd">设置</string>
     <string name="home_add_note_cd">添加记录</string>

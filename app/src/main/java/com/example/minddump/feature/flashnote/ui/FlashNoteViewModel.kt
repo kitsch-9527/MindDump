@@ -125,10 +125,16 @@ class FlashNoteViewModelFactory(
 }
 
 class FlashNoteListViewModel(
-    repository: FlashNoteRepository
+    private val repository: FlashNoteRepository
 ) : ViewModel() {
     val items: StateFlow<List<FlashNoteItem>> = repository.observeAllDesc()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun deleteNote(id: Long) {
+        viewModelScope.launch {
+            repository.deleteById(id)
+        }
+    }
 }
 
 class FlashNoteListViewModelFactory(

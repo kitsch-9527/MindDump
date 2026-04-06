@@ -19,4 +19,7 @@ interface FlashNoteDao {
 
     @Query("SELECT * FROM flash_notes ORDER BY createdAt DESC")
     fun observeAllDesc(): Flow<List<FlashNoteEntity>>
+
+    @Query("DELETE FROM flash_notes WHERE id = :id")
+    fun deleteById(id: Long): Int
 }

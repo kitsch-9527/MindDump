@@ -191,6 +191,7 @@ fun AppNavHost(
                 onOpenNote = { id ->
                     navController.navigate("flash_note_edit/$id")
                 },
+                onDeleteNote = { id -> listVm.deleteNote(id) },
                 onAddNote = {
                     navController.navigate("flash_note/$TRIGGER_SOURCE_HOME_LIST/${UUID.randomUUID()}")
                 }

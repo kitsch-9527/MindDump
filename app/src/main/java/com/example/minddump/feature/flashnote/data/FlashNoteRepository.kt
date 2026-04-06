@@ -41,6 +41,10 @@ class FlashNoteRepository(
             }
         }
 
+    suspend fun deleteById(id: Long) = withContext(Dispatchers.IO) {
+        dao.deleteById(id)
+    }
+
     suspend fun updateExisting(id: Long, rawContent: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             val content = trimmedNonBlankContent(rawContent)
