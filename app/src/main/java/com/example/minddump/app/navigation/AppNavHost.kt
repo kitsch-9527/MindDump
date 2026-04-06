@@ -24,6 +24,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.minddump.R
+import com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeDemoScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
 import com.example.minddump.feature.flashnote.ui.FlashNoteScreen
 import com.example.minddump.settings.AccessibilityStatusChecker
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_FLASH_NOTE = "flash_note/{source}/{traceId}"
+private const val ROUTE_FLASH_CAPSULE_PROTOTYPE = "flash_capsule_prototype"
 
 @Composable
 fun AppNavHost(
@@ -142,7 +144,15 @@ fun AppNavHost(
                         { appContext.startActivity(overlayIntent) },
                         120L
                     )
+                },
+                onOpenFlashCapsulePrototype = {
+                    navController.navigate(ROUTE_FLASH_CAPSULE_PROTOTYPE)
                 }
+            )
+        }
+        composable(ROUTE_FLASH_CAPSULE_PROTOTYPE) {
+            FlashCapsulePrototypeDemoScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
         composable(

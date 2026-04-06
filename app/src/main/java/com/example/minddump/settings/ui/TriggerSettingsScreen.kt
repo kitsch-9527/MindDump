@@ -34,7 +34,8 @@ fun TriggerSettingsScreen(
     hasOverlayPermission: Boolean,
     onOpenOverlaySettings: () -> Unit,
     onTestOverlayClick: () -> Unit,
-    onTestOverlayOnDesktopClick: () -> Unit
+    onTestOverlayOnDesktopClick: () -> Unit,
+    onOpenFlashCapsulePrototype: () -> Unit
 ) {
     val scroll = rememberScrollState()
     Column(
@@ -172,6 +173,25 @@ fun TriggerSettingsScreen(
                 )
                 Button(onClick = onTestOverlayOnDesktopClick) {
                     Text(stringResource(R.string.overlay_desktop_test_button))
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.flash_capsule_prototype_open),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.flash_capsule_prototype_settings_card_body),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onOpenFlashCapsulePrototype) {
+                    Text(stringResource(R.string.flash_capsule_prototype_open))
                 }
             }
         }

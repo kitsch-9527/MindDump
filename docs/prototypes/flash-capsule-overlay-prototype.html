@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>闪念胶囊浮窗 · 交互原型</title>
+  <style>
+    /*
+     * iPhone 12 / 12 Pro 逻辑分辨率 390×844 pt（与 Xcode 设计一致）。
+     * 画布按 390:844 等比装入视口；构件横向尺度按原 360 宽说明中的 px 用 cqw 等比换算。
+     */
+    :root {
+      --md-toolbar-bg: rgba(46, 62, 87, 0.92);
+      --md-capsule-yellow: #f5b942;
+      --md-capsule-purple: #9d7cf7;
+      --md-capsule-blue: #4da3ff;
+      --md-capsule-red: #ff6b6b;
+      --md-capsule-indigo: #5d7cfa;
+      --md-text-on-color: #ffffff;
+      --md-stroke-capsule: rgba(255, 255, 255, 0.32);
+
+      --iphone12-w: 390;
+      --iphone12-h: 844;
+      --design-base-w: 360;
+
+      --shadow-capsule: 0 2px 6px rgba(0, 0, 0, 0.18);
+      --shadow-toolbar: 0 4px 10px rgba(0, 0, 0, 0.24);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #12151c;
+      font-family: system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+      color: #e8eaef;
+    }
+
+    #canvas {
+      container-type: size;
+      container-name: iphone12;
+      position: relative;
+      width: min(100vw, calc(100vh * var(--iphone12-w) / var(--iphone12-h)));
+      aspect-ratio: var(--iphone12-w) / var(--iphone12-h);
+      max-height: 100vh;
+      box-sizing: border-box;
+      background: linear-gradient(160deg, #252a35 0%, #1a1d24 45%, #151820 100%);
+
+      /* 右侧边距按 390pt 宽；控件尺寸按原 360 画布等比 */
+      --float-margin-end: calc(100cqw * 8 / var(--iphone12-w));
+      --panel-width: calc(100cqw * 160 / var(--design-base-w));
+      --toolbar-h: calc(100cqw * 32 / var(--design-base-w));
+      --toolbar-radius: calc(100cqw * 10 / var(--design-base-w));
+      --toolbar-w: calc(100cqw * 132 / var(--design-base-w));
+      --capsule-h: calc(100cqw * 32 / var(--design-base-w));
+      --capsule-gap: calc(100cqw * 6 / var(--design-base-w));
+      --capsule-radius: calc(100cqw * 16 / var(--design-base-w));
+      --capsule-pad-start: calc(100cqw * 12 / var(--design-base-w));
+      --capsule-pad-end: calc(100cqw * 8 / var(--design-base-w));
+      --action-size: calc(100cqw * 20 / var(--design-base-w));
+      --font-capsule: 500 calc(100cqw * 13 / var(--design-base-w)) / 1.2 system-ui,
+        "PingFang SC", "Noto Sans SC", sans-serif;
+    }
+
+    .overlay-panel {
+      position: absolute;
+      /* 距画布顶部预留 1/10 高度（另加安全区） */
+      top: calc(env(safe-area-inset-top, 0px) + 10cqh);
+      right: calc(env(safe-area-inset-right, 0px) + var(--float-margin-end));
+      width: var(--panel-width);
+      max-height: 78cqh;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: calc(100cqw * 8 / var(--design-base-w));
+    }
+
+    [data-state="expanded"] .capsule-stack,
+    [data-state="expanded"] .toolbar-wrap {
+      animation: stackEnter 0.16s ease-out both;
+    }
+
+    @keyframes stackEnter {
+      from {
+        opacity: 0;
+        transform: translateX(calc(100cqw * 12 / var(--design-base-w)));
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    [data-state="collapsed"] .overlay-panel .toolbar-wrap,
+    [data-state="collapsed"] .overlay-panel .capsule-stack {
+      display: none;
+    }
+
+    .toolbar-wrap {
+      animation: toolbarEnter 0.12s ease-out both;
+    }
+
+    @keyframes toolbarEnter {
+      from {
+        opacity: 0;
+        transform: translateY(calc(100cqw * 6 / var(--design-base-w)));
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .toolbar {
+      height: var(--toolbar-h);
+      width: var(--toolbar-w);
+      background: var(--md-toolbar-bg);
+      border-radius: var(--toolbar-radius);
+      box-shadow: var(--shadow-toolbar);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: calc(100cqw * 14 / var(--design-base-w));
+      padding: 0 calc(100cqw * 8 / var(--design-base-w));
+    }
+
+    .toolbar button.icon {
+      width: calc(100cqw * 28 / var(--design-base-w));
+      height: calc(100cqw * 28 / var(--design-base-w));
+      padding: 0;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.88);
+      cursor: pointer;
+      border-radius: calc(100cqw * 6 / var(--design-base-w));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .toolbar button.icon:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .toolbar button.icon svg {
+      width: calc(100cqw * 14 / var(--design-base-w));
+      height: calc(100cqw * 14 / var(--design-base-w));
+      stroke: currentColor;
+      stroke-width: 1.75;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .capsule-stack {
+      display: flex;
+      flex-direction: column;
+      gap: var(--capsule-gap);
+      width: 100%;
+      align-items: stretch;
+    }
+
+    .capsule {
+      height: var(--capsule-h);
+      border-radius: var(--capsule-radius);
+      box-shadow: var(--shadow-capsule);
+      border: 1px solid var(--md-stroke-capsule);
+      display: flex;
+      align-items: center;
+      padding-left: var(--capsule-pad-start);
+      padding-right: var(--capsule-pad-end);
+      gap: calc(100cqw * 6 / var(--design-base-w));
+      font: var(--font-capsule);
+      color: var(--md-text-on-color);
+      cursor: pointer;
+      user-select: none;
+      transition: filter 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .capsule:hover {
+      filter: brightness(0.92);
+    }
+
+    .capsule.selected {
+      box-shadow: var(--shadow-capsule),
+        0 0 0 max(1px, calc(100cqw * 2 / var(--design-base-w))) rgba(255, 255, 255, 0.4);
+    }
+
+    .capsule-text {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .capsule-action {
+      width: var(--action-size);
+      height: var(--action-size);
+      min-width: var(--action-size);
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.12);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .capsule-action svg {
+      width: calc(100cqw * 10 / var(--design-base-w));
+      height: calc(100cqw * 10 / var(--design-base-w));
+      stroke: currentColor;
+      stroke-width: 1.75;
+      fill: none;
+    }
+
+    .tone-yellow {
+      background: var(--md-capsule-yellow);
+    }
+    .tone-purple {
+      background: var(--md-capsule-purple);
+    }
+    .tone-blue {
+      background: var(--md-capsule-blue);
+    }
+    .tone-red {
+      background: var(--md-capsule-red);
+    }
+    .tone-indigo {
+      background: var(--md-capsule-indigo);
+    }
+
+    .collapsed-pill {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: calc(100cqw * 6 / var(--design-base-w));
+      height: calc(100cqw * 40 / var(--design-base-w));
+      padding: 0 calc(100cqw * 14 / var(--design-base-w));
+      border-radius: calc(100cqw * 20 / var(--design-base-w));
+      background: var(--md-toolbar-bg);
+      box-shadow: var(--shadow-toolbar);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      font: 500 calc(100cqw * 12 / var(--design-base-w)) / 1 system-ui, sans-serif;
+      cursor: pointer;
+    }
+
+    [data-state="collapsed"] .collapsed-pill {
+      display: flex;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    [data-state="collapsed"] .collapsed-pill.is-dragging-pill {
+      cursor: grabbing;
+      opacity: 0.9;
+    }
+
+    .collapsed-pill svg {
+      width: calc(100cqw * 16 / var(--design-base-w));
+      height: calc(100cqw * 16 / var(--design-base-w));
+      stroke: currentColor;
+      stroke-width: 2;
+      fill: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas" data-state="expanded">
+    <div class="overlay-panel">
+      <div class="toolbar-wrap">
+        <div class="toolbar" role="toolbar" aria-label="闪念工具条">
+          <button type="button" class="icon" title="设置" aria-label="设置">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+          </button>
+          <button type="button" class="icon" title="添加" aria-label="添加">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button type="button" class="icon" title="快捷" aria-label="快捷">
+            <svg viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+          </button>
+          <button type="button" class="icon" title="收起" aria-label="收起" id="btn-collapse">
+            <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="capsule-stack" role="list" aria-label="闪念列表">
+        <div class="capsule tone-yellow" role="listitem">
+          <span class="capsule-text">买菜：牛奶、鸡蛋、菠菜</span>
+          <span class="capsule-action" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+          </span>
+        </div>
+        <div class="capsule tone-purple" role="listitem">
+          <span class="capsule-text">想法：语音转文字入口再靠右一点</span>
+          <span class="capsule-action"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></span>
+        </div>
+        <div class="capsule tone-blue selected" role="listitem">
+          <span class="capsule-text">会议 15:00 带原型链接</span>
+          <span class="capsule-action"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+        </div>
+        <div class="capsule tone-red" role="listitem">
+          <span class="capsule-text">别忘：回复架构评审 comment</span>
+          <span class="capsule-action"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></span>
+        </div>
+        <div class="capsule tone-indigo" role="listitem">
+          <span class="capsule-text">输入闪念...</span>
+          <span class="capsule-action"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+        </div>
+        <div class="capsule tone-yellow" role="listitem">
+          <span class="capsule-text">摘录：低打断、可扫读、右对齐</span>
+          <span class="capsule-action"><svg viewBox="0 0 24 24"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg></span>
+        </div>
+        <div class="capsule tone-purple" role="listitem">
+          <span class="capsule-text">TODO 给浮层加无障碍 label</span>
+          <span class="capsule-action"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span>
+        </div>
+        <div class="capsule tone-blue" role="listitem">
+          <span class="capsule-text">长按音量键触发（示意）</span>
+          <span class="capsule-action"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></span>
+        </div>
+      </div>
+
+      <button type="button" class="collapsed-pill" id="btn-expand" aria-label="展开闪念胶囊">
+        <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+        闪念
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("canvas");
+      const panel = canvas.querySelector(".overlay-panel");
+      const collapsedPill = document.getElementById("btn-expand");
+      const btnCollapse = document.getElementById("btn-collapse");
+
+      const DESIGN_BASE_W = 360;
+
+      function bottomMarginPx() {
+        const w = canvas.getBoundingClientRect().width;
+        return (w * 12) / DESIGN_BASE_W;
+      }
+
+      function pillDragThresholdPx() {
+        const w = canvas.getBoundingClientRect().width;
+        return Math.max(6, (w * 8) / DESIGN_BASE_W);
+      }
+
+      function setState(state) {
+        canvas.dataset.state = state;
+      }
+
+      let pillPointerId = -1;
+      let pillStartY = 0;
+      let pillStartMargin = 0;
+      let pillTotalDy = 0;
+
+      function collapsedPillMargin() {
+        const m = collapsedPill.style.marginTop;
+        if (!m) return 0;
+        return parseFloat(m) || 0;
+      }
+
+      collapsedPill.addEventListener("pointerdown", (e) => {
+        if (canvas.dataset.state !== "collapsed") return;
+        pillPointerId = e.pointerId;
+        pillStartY = e.clientY;
+        pillStartMargin = collapsedPillMargin();
+        pillTotalDy = 0;
+        collapsedPill.setPointerCapture(e.pointerId);
+      });
+
+      collapsedPill.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== pillPointerId) return;
+        const dy = e.clientY - pillStartY;
+        pillTotalDy = dy;
+        if (Math.abs(dy) < pillDragThresholdPx()) return;
+        collapsedPill.classList.add("is-dragging-pill");
+        const pillH = collapsedPill.offsetHeight;
+        const rootH = canvas.getBoundingClientRect().height;
+        const bm = bottomMarginPx();
+        const maxM = Math.max(0, rootH - bm - pillH - panel.offsetTop);
+        const next = Math.min(
+          maxM,
+          Math.max(0, pillStartMargin + dy)
+        );
+        collapsedPill.style.marginTop = next + "px";
+      });
+
+      collapsedPill.addEventListener("pointerup", (e) => {
+        if (e.pointerId !== pillPointerId) return;
+        try {
+          collapsedPill.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+        collapsedPill.classList.remove("is-dragging-pill");
+        pillPointerId = -1;
+      });
+
+      collapsedPill.addEventListener("pointercancel", (e) => {
+        if (e.pointerId !== pillPointerId) return;
+        try {
+          collapsedPill.releasePointerCapture(e.pointerId);
+        } catch (_) {}
+        collapsedPill.classList.remove("is-dragging-pill");
+        pillPointerId = -1;
+      });
+
+      collapsedPill.addEventListener("click", (e) => {
+        if (Math.abs(pillTotalDy) >= pillDragThresholdPx()) {
+          e.preventDefault();
+          e.stopPropagation();
+        } else {
+          setState("expanded");
+        }
+      });
+
+      btnCollapse.addEventListener("click", () => setState("collapsed"));
+    })();
+  </script>
+</body>
+</html>

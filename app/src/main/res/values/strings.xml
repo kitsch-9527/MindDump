@@ -29,4 +29,13 @@
     <string name="overlay_permission_status_denied">状态：未允许（可能导致悬浮输入界面无法覆盖其他应用）</string>
     <string name="overlay_permission_open_settings">去开启悬浮窗权限</string>
     <string name="overlay_permission_open_system_settings">打开系统悬浮窗设置</string>
+    <string name="flash_capsule_prototype_title">闪念胶囊浮窗 · 演示</string>
+    <string name="flash_capsule_prototype_hint">画布与交互对齐 HTML 原型（flash-capsule-overlay-prototype.html）：深色渐变背景、无全屏遮罩；工具条与胶囊列表动画一致；收起态可上下拖动「闪念」胶囊，轻点展开。</string>
+    <string name="flash_capsule_prototype_open">闪念胶囊 UI 演示</string>
+    <string name="flash_capsule_prototype_settings_card_body">按 HTML 原型展示右侧工具条、彩色胶囊流与收起胶囊（展开 / 收起、胶囊垂直拖动）。</string>
+    <string name="flash_capsule_prototype_state_expanded">展开态</string>
+    <string name="flash_capsule_prototype_state_collapsed">收起态</string>
+    <string name="flash_capsule_prototype_collapsed_label">闪念</string>
+    <string name="flash_capsule_prototype_accessibility_toolbar">闪念工具条</string>
+    <string name="flash_capsule_prototype_accessibility_capsule_list">闪念列表</string>
 </resources>
