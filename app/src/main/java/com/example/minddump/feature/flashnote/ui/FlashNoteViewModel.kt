@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+import com.example.minddump.settings.MAX_VOLUME_IDLE_AUTOSAVE_MS
+import com.example.minddump.settings.MIN_VOLUME_IDLE_AUTOSAVE_MS
 import com.example.minddump.feature.flashnote.data.EmptyNoteContentException
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.trimmedNonBlankContent
@@ -34,8 +36,10 @@ class FlashNoteViewModel(
     newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
     /** Idle auto-save delay after last edit for volume-key overlay only; default 3 minutes. */
-    private val overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+    idleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 ) : AndroidViewModel(application) {
+
+    private var overlayVolumeIdleAutosaveMs: Long = idleAutosaveMs
 
     private val overlaySourceLabel: String? =
         if (enableOverlayAutoSave && initialEditNoteId == null) newNoteDisplaySource else null
@@ -151,6 +155,28 @@ class FlashNoteViewModel(
             activeNoteId = null
             draftNoteIdCreatedThisSession = null
             lastPersistedTrimmed = null
+        }
+    }
+
+    /**
+     * [android.app.Activity.onNewIntent] path: same overlay Activity instance is reused
+     * (e.g. SINGLE_TOP); clear in-memory draft and session ids so each trigger starts empty.
+     */
+    suspend fun resetOverlaySessionForNewTrigger(newIdleAutosaveMs: Long) {
+        if (!enableOverlayAutoSave) return
+        overlayAutoSaveJob?.cancel()
+        overlayVolumeIdleAutosaveJob?.cancel()
+        overlaySaveMutex.withLock {
+            overlaySessionDiscarded = false
+            activeNoteId = null
+            draftNoteIdCreatedThisSession = null
+            lastPersistedTrimmed = null
+            overlayVolumeIdleAutosaveMs = newIdleAutosaveMs.coerceIn(
+                MIN_VOLUME_IDLE_AUTOSAVE_MS,
+                MAX_VOLUME_IDLE_AUTOSAVE_MS
+            )
+            _draft.value = ""
+            _errorMessage.value = null
         }
     }
 

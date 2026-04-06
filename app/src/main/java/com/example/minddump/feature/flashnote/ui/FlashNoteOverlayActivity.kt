@@ -1,5 +1,6 @@
 package com.example.minddump.feature.flashnote.ui
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -105,6 +106,26 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     onSaveClick = { vm.saveForOverlaySource(activity.sourceLabel) }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        runBlocking {
+            overlayVolumeIdleAutosaveMs = AppModule.settingsStore.settingsFlow.first()
+                .volumeIdleAutosaveMs
+                .coerceIn(MIN_VOLUME_IDLE_AUTOSAVE_MS, MAX_VOLUME_IDLE_AUTOSAVE_MS)
+            sourceLabel = intent.getStringExtra(EXTRA_TRIGGER_SOURCE)
+                ?: getString(R.string.overlay_test_source_label)
+            vm.resetOverlaySessionForNewTrigger(overlayVolumeIdleAutosaveMs)
+        }
+        if (intent.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)) {
+            Toast.makeText(
+                this,
+                getString(R.string.capsule_overlay_attach_failed),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 

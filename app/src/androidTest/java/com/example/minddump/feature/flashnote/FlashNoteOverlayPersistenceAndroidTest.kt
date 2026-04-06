@@ -9,6 +9,7 @@ import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
+import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -154,13 +155,33 @@ class FlashNoteOverlayPersistenceAndroidTest {
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true,
-            overlayVolumeIdleAutosaveMs = 50L
+            idleAutosaveMs = 50L
         )
         vm.onDraftChange("idle persist")
         delay(120)
         val list = repository.observeAllDesc().first()
         assertEquals(1, list.size)
         assertEquals("idle persist", list.first().content)
+    }
+
+    @Test
+    fun overlayResetForNewTrigger_clearsDraftAndStartsNewPersistSession() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true
+        )
+        vm.onDraftChange("first session")
+        vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
+        assertEquals(1, repository.observeAllDesc().first().size)
+        vm.resetOverlaySessionForNewTrigger(DEFAULT_VOLUME_IDLE_AUTOSAVE_MS)
+        assertEquals("", vm.draft.first())
+        vm.onDraftChange("second session")
+        delay(700)
+        val list = repository.observeAllDesc().first()
+        assertEquals(2, list.size)
     }
 
     @Test
@@ -171,7 +192,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
             null,
             TRIGGER_SOURCE_TILE,
             enableOverlayAutoSave = true,
-            overlayVolumeIdleAutosaveMs = 50L
+            idleAutosaveMs = 50L
         )
         vm.onDraftChange("tile only")
         delay(120)
