@@ -111,6 +111,11 @@ fun AppNavHost(
                         settingsStore.setVolumeTriggerEnabled(enabled)
                     }
                 },
+                onTriggerKeyChanged = { triggerKey ->
+                    coroutineScope.launch {
+                        settingsStore.setVolumeTriggerKey(triggerKey)
+                    }
+                },
                 onThresholdChanged = { thresholdMs ->
                     coroutineScope.launch {
                         settingsStore.setLongPressThresholdMs(thresholdMs)

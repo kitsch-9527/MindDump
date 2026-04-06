@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">MindDump</string>
     <string name="accessibility_service_label">MindDump 按键监听</string>
-    <string name="accessibility_service_description">用于监听音量下键长按，触发快速记录入口。</string>
+    <string name="accessibility_service_description">用于监听音量键长按，触发快速记录入口。</string>
     <string name="tile_service_label">闪念快捷记录</string>
     <string name="fallback_notification_channel_name">闪念备用入口</string>
     <string name="fallback_notification_title">闪念快捷记录入口</string>
@@ -23,7 +23,7 @@
     <string name="flash_note_error_empty">内容不能为空</string>
     <string name="flash_note_error_save_failed">保存失败，请重试</string>
     <string name="flash_note_list_title">历史记录</string>
-    <string name="flash_note_list_empty">暂无记录。长按音量下键或从设置进入快速记录即可添加。</string>
+    <string name="flash_note_list_empty">暂无记录。长按所选音量键或从设置进入快速记录即可添加。</string>
     <string name="flash_note_list_swipe_delete_cd">删除</string>
     <string name="flash_note_list_back_cd">返回</string>
     <string name="home_settings_cd">设置</string>
@@ -35,7 +35,7 @@
     <string name="flash_note_list_open">查看历史记录</string>
     <string name="flash_note_list_card_hint">查看、编辑已保存的闪念。</string>
     <string name="overlay_test_button">测试悬浮窗输入</string>
-    <string name="overlay_test_hint">打开与长按音量下键相同的半透明悬浮输入界面，用于验证浮窗上的输入与保存。部分机型需在系统设置中为 MindDump 开启「显示在其他应用的上层」。本页可查看权限状态并跳转系统设置。</string>
+    <string name="overlay_test_hint">打开与长按音量键触发相同的半透明悬浮输入界面，用于验证浮窗上的输入与保存。部分机型需在系统设置中为 MindDump 开启「显示在其他应用的上层」。本页可查看权限状态并跳转系统设置。</string>
     <string name="overlay_test_source_label">悬浮窗测试</string>
     <string name="overlay_desktop_test_button">悬浮显示测试</string>
     <string name="overlay_desktop_test_hint">先返回系统桌面，再在桌面上方显示与「测试悬浮窗输入」相同的悬浮输入界面，用于验证桌面场景下的输入与保存。</string>

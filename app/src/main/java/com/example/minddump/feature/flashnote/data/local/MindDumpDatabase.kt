@@ -4,21 +4,52 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.minddump.settings.data.local.TriggerSettingsDao
+import com.example.minddump.settings.data.local.TriggerSettingsEntity
 
 @Database(
-    entities = [FlashNoteEntity::class],
-    version = 1,
+    entities = [FlashNoteEntity::class, TriggerSettingsEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class MindDumpDatabase : RoomDatabase() {
     abstract fun flashNoteDao(): FlashNoteDao
+    abstract fun triggerSettingsDao(): TriggerSettingsDao
 
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS trigger_settings (
+                        id INTEGER NOT NULL,
+                        isVolumeTriggerEnabled INTEGER NOT NULL,
+                        longPressThresholdMs INTEGER NOT NULL,
+                        volumeTriggerKey TEXT NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO trigger_settings (
+                        id,
+                        isVolumeTriggerEnabled,
+                        longPressThresholdMs,
+                        volumeTriggerKey
+                    ) VALUES (1, 0, 650, 'volume_down')
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context): MindDumpDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 MindDumpDatabase::class.java,
                 "mind_dump.db"
-            ).build()
+            ).addMigrations(MIGRATION_1_2).build()
     }
 }

@@ -20,6 +20,7 @@ import com.example.minddump.settings.DEFAULT_LONG_PRESS_THRESHOLD_MS
 import com.example.minddump.settings.MAX_LONG_PRESS_THRESHOLD_MS
 import com.example.minddump.settings.MIN_LONG_PRESS_THRESHOLD_MS
 import com.example.minddump.settings.TriggerSettingsStore
+import com.example.minddump.settings.VolumeTriggerKey
 import com.example.minddump.trigger.data.VolumeKeyTriggerManager
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -38,10 +39,11 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private var volumeRestoreRunnable: Runnable? = null
     private var activeVolumeSnapshot: VolumeSnapshot? = null
     private var longPressCheckRunnable: Runnable? = null
-    private var volumeDownPressed: Boolean = false
+    private var triggerKeyPressed: Boolean = false
     private var eventCollectJob: Job? = null
     private var settingsCollectJob: Job? = null
     private var longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
+    private var triggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -65,6 +67,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                     MAX_LONG_PRESS_THRESHOLD_MS
                 )
                 longPressThresholdMs = thresholdMs
+                triggerKey = settings.volumeTriggerKey
                 triggerManager.updateLongPressThresholdMs(thresholdMs)
             }
         }
@@ -77,23 +80,23 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyEvent(event)
+        if (event.keyCode != triggerKey.toKeyCode()) return super.onKeyEvent(event)
 
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) {
                     beginVolumeGestureHold()
-                    volumeDownPressed = true
+                    triggerKeyPressed = true
                     scheduleLongPressCheck()
                 }
                 triggerManager.onPressStart(event.eventTime)
             }
             KeyEvent.ACTION_UP -> {
-                volumeDownPressed = false
+                triggerKeyPressed = false
                 cancelLongPressCheck()
                 endVolumeGestureHold()
                 if (triggerManager.onPressEnd(event.eventTime)) {
-                    replayVolumeDownIfNotDebounced()
+                    replayVolumeIfNotDebounced()
                 }
             }
             else -> Unit
@@ -108,7 +111,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private fun scheduleLongPressCheck() {
         cancelLongPressCheck()
         val r = Runnable {
-            if (!volumeDownPressed) return@Runnable
+            if (!triggerKeyPressed) return@Runnable
             triggerManager.onPressStart(SystemClock.uptimeMillis())
         }
         longPressCheckRunnable = r
@@ -147,13 +150,17 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         activeVolumeSnapshot = null
     }
 
-    private fun replayVolumeDownIfNotDebounced() {
+    private fun replayVolumeIfNotDebounced() {
         val now = SystemClock.uptimeMillis()
         if (now - lastShortPressVolumeReplayUptimeMs < SHORT_PRESS_VOLUME_DEBOUNCE_MS) return
         lastShortPressVolumeReplayUptimeMs = now
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val direction = when (triggerKey) {
+            VolumeTriggerKey.VOLUME_DOWN -> AudioManager.ADJUST_LOWER
+            VolumeTriggerKey.VOLUME_UP -> AudioManager.ADJUST_RAISE
+        }
         audioManager.adjustSuggestedStreamVolume(
-            AudioManager.ADJUST_LOWER,
+            direction,
             AudioManager.USE_DEFAULT_STREAM_TYPE,
             AudioManager.FLAG_SHOW_UI
         )

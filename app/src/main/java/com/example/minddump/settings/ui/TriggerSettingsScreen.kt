@@ -17,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -29,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.settings.TriggerSettings
+import com.example.minddump.settings.VolumeTriggerKey
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -37,6 +39,7 @@ fun TriggerSettingsScreen(
     settings: TriggerSettings,
     isAccessibilityEnabled: Boolean,
     onTriggerEnableChanged: (Boolean) -> Unit,
+    onTriggerKeyChanged: (VolumeTriggerKey) -> Unit,
     onThresholdChanged: (Long) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onShowFallbackEntry: () -> Unit,
@@ -75,7 +78,7 @@ fun TriggerSettingsScreen(
             style = MaterialTheme.typography.titleLarge
         )
         Text(
-            text = "启用后可长按音量下键进入快速记录",
+            text = "启用后可长按所选音量键进入快速记录",
             style = MaterialTheme.typography.bodyMedium
         )
 
@@ -89,11 +92,33 @@ fun TriggerSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("监听音量下键")
+                    Text("监听音量键")
                     Switch(
                         checked = settings.isVolumeTriggerEnabled,
                         onCheckedChange = onTriggerEnableChanged
                     )
+                }
+                Text("触发按键")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = settings.volumeTriggerKey == VolumeTriggerKey.VOLUME_DOWN,
+                            onClick = { onTriggerKeyChanged(VolumeTriggerKey.VOLUME_DOWN) },
+                            enabled = settings.isVolumeTriggerEnabled
+                        )
+                        Text("音量下键")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = settings.volumeTriggerKey == VolumeTriggerKey.VOLUME_UP,
+                            onClick = { onTriggerKeyChanged(VolumeTriggerKey.VOLUME_UP) },
+                            enabled = settings.isVolumeTriggerEnabled
+                        )
+                        Text("音量上键")
+                    }
                 }
                 Text("长按阈值: ${settings.longPressThresholdMs}ms")
                 Slider(

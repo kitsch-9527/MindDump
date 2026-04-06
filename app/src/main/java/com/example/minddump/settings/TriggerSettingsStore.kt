@@ -1,20 +1,38 @@
 package com.example.minddump.settings
 
 import android.content.Context
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.example.minddump.di.RepositoryModule
+import com.example.minddump.settings.data.local.TriggerSettingsDao
+import com.example.minddump.settings.data.local.TriggerSettingsEntity
+import com.example.minddump.settings.data.local.SINGLETON_SETTINGS_ID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private const val SETTINGS_DATASTORE_NAME = "trigger_settings"
-private val Context.triggerSettingsDataStore by preferencesDataStore(name = SETTINGS_DATASTORE_NAME)
+enum class VolumeTriggerKey(
+    val dbValue: String
+) {
+    VOLUME_DOWN("volume_down"),
+    VOLUME_UP("volume_up");
+
+    fun toKeyCode(): Int =
+        when (this) {
+            VOLUME_DOWN -> android.view.KeyEvent.KEYCODE_VOLUME_DOWN
+            VOLUME_UP -> android.view.KeyEvent.KEYCODE_VOLUME_UP
+        }
+
+    companion object {
+        fun fromDbValue(value: String?): VolumeTriggerKey {
+            return entries.firstOrNull { it.dbValue == value } ?: VOLUME_DOWN
+        }
+    }
+}
 
 data class TriggerSettings(
     val isVolumeTriggerEnabled: Boolean = false,
-    val longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
+    val longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS,
+    val volumeTriggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN
 )
 
 const val DEFAULT_LONG_PRESS_THRESHOLD_MS = 650L
@@ -22,32 +40,58 @@ const val MIN_LONG_PRESS_THRESHOLD_MS = 50L
 const val MAX_LONG_PRESS_THRESHOLD_MS = 2_000L
 
 class TriggerSettingsStore(
-    private val context: Context
+    private val dao: TriggerSettingsDao
 ) {
-    private object Keys {
-        val VolumeTriggerEnabled: Preferences.Key<Boolean> = booleanPreferencesKey("is_volume_trigger_enabled")
-        val LongPressThresholdMs: Preferences.Key<Long> = longPreferencesKey("long_press_threshold_ms")
-    }
+    constructor(context: Context) : this(
+        RepositoryModule.provideMindDumpDatabase(context.applicationContext).triggerSettingsDao()
+    )
 
-    val settingsFlow: Flow<TriggerSettings> = context.triggerSettingsDataStore.data.map { preferences ->
-        TriggerSettings(
-            isVolumeTriggerEnabled = preferences[Keys.VolumeTriggerEnabled] ?: false,
-            longPressThresholdMs = (
-                preferences[Keys.LongPressThresholdMs] ?: DEFAULT_LONG_PRESS_THRESHOLD_MS
-                ).coerceIn(MIN_LONG_PRESS_THRESHOLD_MS, MAX_LONG_PRESS_THRESHOLD_MS)
-        )
+    val settingsFlow: Flow<TriggerSettings> = dao.observeById(SINGLETON_SETTINGS_ID).map { entity ->
+        entity?.toDomain() ?: TriggerSettings()
     }
 
     suspend fun setVolumeTriggerEnabled(enabled: Boolean) {
-        context.triggerSettingsDataStore.edit { preferences ->
-            preferences[Keys.VolumeTriggerEnabled] = enabled
+        updateSettings { current ->
+            current.copy(isVolumeTriggerEnabled = enabled)
         }
     }
 
     suspend fun setLongPressThresholdMs(thresholdMs: Long) {
-        context.triggerSettingsDataStore.edit { preferences ->
-            preferences[Keys.LongPressThresholdMs] =
-                thresholdMs.coerceIn(MIN_LONG_PRESS_THRESHOLD_MS, MAX_LONG_PRESS_THRESHOLD_MS)
+        val normalized = thresholdMs.coerceIn(MIN_LONG_PRESS_THRESHOLD_MS, MAX_LONG_PRESS_THRESHOLD_MS)
+        updateSettings { current ->
+            current.copy(longPressThresholdMs = normalized)
+        }
+    }
+
+    suspend fun setVolumeTriggerKey(triggerKey: VolumeTriggerKey) {
+        updateSettings { current ->
+            current.copy(volumeTriggerKey = triggerKey)
+        }
+    }
+
+    private suspend fun updateSettings(transform: (TriggerSettings) -> TriggerSettings) {
+        withContext(Dispatchers.IO) {
+            val current = dao.getById(SINGLETON_SETTINGS_ID)?.toDomain() ?: TriggerSettings()
+            val updated = transform(current)
+            dao.upsert(updated.toEntity())
         }
     }
 }
+
+private fun TriggerSettingsEntity.toDomain(): TriggerSettings = TriggerSettings(
+    isVolumeTriggerEnabled = isVolumeTriggerEnabled,
+    longPressThresholdMs = longPressThresholdMs.coerceIn(
+        MIN_LONG_PRESS_THRESHOLD_MS,
+        MAX_LONG_PRESS_THRESHOLD_MS
+    ),
+    volumeTriggerKey = VolumeTriggerKey.fromDbValue(volumeTriggerKey)
+)
+
+private fun TriggerSettings.toEntity(): TriggerSettingsEntity = TriggerSettingsEntity(
+    isVolumeTriggerEnabled = isVolumeTriggerEnabled,
+    longPressThresholdMs = longPressThresholdMs.coerceIn(
+        MIN_LONG_PRESS_THRESHOLD_MS,
+        MAX_LONG_PRESS_THRESHOLD_MS
+    ),
+    volumeTriggerKey = volumeTriggerKey.dbValue
+)
