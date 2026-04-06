@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
@@ -105,6 +106,38 @@ class FlashNoteOverlayPersistenceAndroidTest {
         vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
         assertEquals(1, repository.observeAllDesc().first().size)
         vm.discardOverlaySessionIfNeeded()
+        assertEquals(0, repository.observeAllDesc().first().size)
+    }
+
+    @Test
+    fun overlayVolumeIdleAutosave_persistsAfterDelayWithoutSaveClick() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true,
+            overlayVolumeIdleAutosaveMs = 50L
+        )
+        vm.onDraftChange("idle persist")
+        delay(120)
+        val list = repository.observeAllDesc().first()
+        assertEquals(1, list.size)
+        assertEquals("idle persist", list.first().content)
+    }
+
+    @Test
+    fun overlayTileHasNoVolumeIdleAutosaveTimer() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_TILE,
+            enableOverlayAutoSave = true,
+            overlayVolumeIdleAutosaveMs = 50L
+        )
+        vm.onDraftChange("tile only")
+        delay(120)
         assertEquals(0, repository.observeAllDesc().first().size)
     }
 }
