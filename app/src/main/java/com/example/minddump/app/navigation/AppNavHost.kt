@@ -19,7 +19,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -42,9 +41,7 @@ import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.TriggerSettingsStore
 import com.example.minddump.settings.ui.TriggerSettingsScreen
 import com.example.minddump.trigger.domain.TriggerRouter
-import com.example.minddump.trigger.service.AccessibilityEventBridge
 import java.util.UUID
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 private const val ROUTE_SETTINGS = "settings"
@@ -68,14 +65,6 @@ fun AppNavHost(
     val coroutineScope = rememberCoroutineScope()
     val settings by settingsStore.settingsFlow.collectAsState(initial = TriggerSettings())
     val latestIntent by router.latestIntent.collectAsState()
-
-    LaunchedEffect(router, lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            AccessibilityEventBridge.events.collectLatest { event ->
-                router.routeFromTrigger(TRIGGER_SOURCE_VOLUME_KEY, event.traceId)
-            }
-        }
-    }
 
     LaunchedEffect(latestIntent?.traceId, lifecycleOwner) {
         val intent = latestIntent ?: return@LaunchedEffect

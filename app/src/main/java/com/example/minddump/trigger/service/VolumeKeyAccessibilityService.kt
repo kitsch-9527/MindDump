@@ -51,7 +51,6 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         eventCollectJob = scope.launch {
             triggerManager.events.collect { event ->
                 try {
-                    AccessibilityEventBridge.publish(event)
                     launchInputCard(event.traceId)
                 } catch (t: Throwable) {
                     Log.e(TAG, "volume_trigger_handling_failed", t)
