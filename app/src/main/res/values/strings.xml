@@ -25,6 +25,10 @@
     <string name="flash_note_list_title">历史记录</string>
     <string name="flash_note_list_empty">暂无记录。长按音量下键或从设置进入快速记录即可添加。</string>
     <string name="flash_note_list_back_cd">返回</string>
+    <string name="home_settings_cd">设置</string>
+    <string name="home_permission_banner_title">权限未就绪</string>
+    <string name="home_permission_banner_body">「辅助功能」或「悬浮窗」未开启时，快捷触发与悬浮输入可能不可用。可点击下方按钮跳转系统设置，或在右上角进入应用内设置查看详情。</string>
+    <string name="home_open_accessibility">去开启辅助功能</string>
     <string name="flash_note_list_open">查看历史记录</string>
     <string name="flash_note_list_card_hint">查看、编辑已保存的闪念。</string>
     <string name="overlay_test_button">测试悬浮窗输入</string>

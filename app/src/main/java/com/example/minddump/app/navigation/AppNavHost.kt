@@ -91,7 +91,7 @@ fun AppNavHost(
 
     NavHost(
         navController = navController,
-        startDestination = ROUTE_SETTINGS
+        startDestination = ROUTE_FLASH_NOTE_LIST
     ) {
         composable(ROUTE_SETTINGS) {
             var hasOverlayPermission by remember {
@@ -108,6 +108,7 @@ fun AppNavHost(
             }
             val isAccessibilityEnabled = statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
             TriggerSettingsScreen(
+                onBack = { navController.popBackStack() },
                 settings = settings,
                 isAccessibilityEnabled = isAccessibilityEnabled,
                 onTriggerEnableChanged = { enabled ->
@@ -158,20 +159,35 @@ fun AppNavHost(
                 },
                 onOpenFlashCapsulePrototype = {
                     navController.navigate(ROUTE_FLASH_CAPSULE_PROTOTYPE)
-                },
-                onOpenFlashNoteList = {
-                    navController.navigate(ROUTE_FLASH_NOTE_LIST)
                 }
             )
         }
         composable(ROUTE_FLASH_NOTE_LIST) {
+            var hasOverlayPermission by remember {
+                mutableStateOf(OverlayPermissionHelper.canDrawOverlays(context))
+            }
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        hasOverlayPermission = OverlayPermissionHelper.canDrawOverlays(context)
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            val isAccessibilityEnabled =
+                statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
             val listVm: FlashNoteListViewModel = viewModel(
                 factory = FlashNoteListViewModelFactory(AppModule.flashNoteRepository)
             )
             val items by listVm.items.collectAsState()
             FlashNoteListScreen(
                 items = items,
-                onBack = { navController.popBackStack() },
+                isAccessibilityEnabled = isAccessibilityEnabled,
+                hasOverlayPermission = hasOverlayPermission,
+                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                onOpenOverlaySettings = onOpenOverlaySettings,
+                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onOpenNote = { id ->
                     navController.navigate("flash_note_edit/$id")
                 }
@@ -195,16 +211,14 @@ fun AppNavHost(
                 source = source,
                 traceId = traceId,
                 editNoteId = null,
-                onCancel = { navController.navigate(ROUTE_SETTINGS) },
+                onCancel = { navController.popBackStack() },
                 onSaveSuccess = {
                     Toast.makeText(
                         context,
                         context.getString(R.string.flash_note_saved_toast),
                         Toast.LENGTH_SHORT
                     ).show()
-                    navController.navigate(ROUTE_SETTINGS) {
-                        popUpTo(ROUTE_SETTINGS) { inclusive = true }
-                    }
+                    navController.popBackStack()
                 }
             )
         }

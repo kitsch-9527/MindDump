@@ -1,16 +1,19 @@
 package com.example.minddump.feature.flashnote.ui
 
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,35 +39,31 @@ import java.util.Locale
 @Composable
 fun FlashNoteListScreen(
     items: List<FlashNoteItem>,
-    onBack: () -> Unit,
+    isAccessibilityEnabled: Boolean,
+    hasOverlayPermission: Boolean,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenNote: (Long) -> Unit
 ) {
+    val overlayDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission
+    val showPermissionBanner = !isAccessibilityEnabled || overlayDenied
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.flash_note_list_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.flash_note_list_back_cd)
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.home_settings_cd)
                         )
                     }
                 }
             )
         }
     ) { padding ->
-        if (items.isEmpty()) {
-            Text(
-                text = stringResource(R.string.flash_note_list_empty),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(24.dp)
-            )
-            return@Scaffold
-        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -72,8 +71,70 @@ fun FlashNoteListScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(16.dp)
         ) {
-            items(items, key = { it.id }) { item ->
-                FlashNoteListRow(item = item, onClick = { onOpenNote(item.id) })
+            if (showPermissionBanner) {
+                item {
+                    HomePermissionBanner(
+                        isAccessibilityEnabled = isAccessibilityEnabled,
+                        overlayDenied = overlayDenied,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        onOpenOverlaySettings = onOpenOverlaySettings
+                    )
+                }
+            }
+            if (items.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.flash_note_list_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+            } else {
+                items(items, key = { it.id }) { item ->
+                    FlashNoteListRow(item = item, onClick = { onOpenNote(item.id) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomePermissionBanner(
+    isAccessibilityEnabled: Boolean,
+    overlayDenied: Boolean,
+    onOpenAccessibilitySettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.home_permission_banner_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.home_permission_banner_body),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (!isAccessibilityEnabled) {
+                    Button(onClick = onOpenAccessibilitySettings) {
+                        Text(stringResource(R.string.home_open_accessibility))
+                    }
+                }
+                if (overlayDenied) {
+                    Button(onClick = onOpenOverlaySettings) {
+                        Text(stringResource(R.string.overlay_permission_open_settings))
+                    }
+                }
             }
         }
     }

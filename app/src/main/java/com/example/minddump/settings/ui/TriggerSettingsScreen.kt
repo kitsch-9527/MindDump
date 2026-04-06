@@ -9,12 +9,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,8 +30,10 @@ import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.settings.TriggerSettings
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TriggerSettingsScreen(
+    onBack: () -> Unit,
     settings: TriggerSettings,
     isAccessibilityEnabled: Boolean,
     onTriggerEnableChanged: (Boolean) -> Unit,
@@ -35,17 +44,32 @@ fun TriggerSettingsScreen(
     onOpenOverlaySettings: () -> Unit,
     onTestOverlayClick: () -> Unit,
     onTestOverlayOnDesktopClick: () -> Unit,
-    onOpenFlashCapsulePrototype: () -> Unit,
-    onOpenFlashNoteList: () -> Unit
+    onOpenFlashCapsulePrototype: () -> Unit
 ) {
     val scroll = rememberScrollState()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.home_settings_cd)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.flash_note_list_back_cd)
+                        )
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(scroll)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         Text(
             text = "快捷触发设置",
             style = MaterialTheme.typography.titleLarge
@@ -184,25 +208,6 @@ fun TriggerSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = stringResource(R.string.flash_note_list_open),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = stringResource(R.string.flash_note_list_card_hint),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Button(onClick = onOpenFlashNoteList) {
-                    Text(stringResource(R.string.flash_note_list_open))
-                }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
                     text = stringResource(R.string.flash_capsule_prototype_open),
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -214,6 +219,7 @@ fun TriggerSettingsScreen(
                     Text(stringResource(R.string.flash_capsule_prototype_open))
                 }
             }
+        }
         }
     }
 }
