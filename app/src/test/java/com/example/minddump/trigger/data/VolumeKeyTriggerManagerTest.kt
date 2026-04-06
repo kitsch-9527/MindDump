@@ -7,8 +7,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeKeyTriggerManagerTest {
@@ -66,5 +68,47 @@ class VolumeKeyTriggerManagerTest {
 
         val second = withTimeoutOrNull(100L) { manager.events.first() }
         assertNull(second)
+    }
+
+    @Test
+    fun shortPress_pressEndRequestsVolumeReplay() {
+        val manager = VolumeKeyTriggerManager(longPressThresholdMs = 300L)
+        manager.onPressStart(0L)
+        assertTrue(manager.onPressEnd(120L))
+    }
+
+    @Test
+    fun longPress_pressEndDoesNotRequestVolumeReplay() = runBlocking {
+        val manager = VolumeKeyTriggerManager(longPressThresholdMs = 300L)
+        val deferred = async(start = CoroutineStart.UNDISPATCHED) { manager.events.first() }
+        manager.onPressStart(0L)
+        val replay = manager.onPressEnd(400L)
+        assertNotNull(withTimeout(1_000L) { deferred.await() })
+        assertFalse(replay)
+    }
+
+    @Test
+    fun longPressViaRepeatedDown_pressEndDoesNotRequestVolumeReplay() = runBlocking {
+        val manager = VolumeKeyTriggerManager(longPressThresholdMs = 300L)
+        val deferred = async(start = CoroutineStart.UNDISPATCHED) { manager.events.first() }
+        manager.onPressStart(0L)
+        manager.onPressStart(120L)
+        manager.onPressStart(360L)
+        assertNotNull(withTimeout(1_000L) { deferred.await() })
+        assertFalse(manager.onPressEnd(500L))
+    }
+
+    @Test
+    fun updateThreshold_appliesToFollowingGesture() = runBlocking {
+        val manager = VolumeKeyTriggerManager(longPressThresholdMs = 650L)
+        manager.updateLongPressThresholdMs(900L)
+
+        manager.onPressStart(0L)
+        assertTrue(manager.onPressEnd(700L))
+
+        val deferred = async(start = CoroutineStart.UNDISPATCHED) { manager.events.first() }
+        manager.onPressStart(1_000L)
+        assertFalse(manager.onPressEnd(1_950L))
+        assertNotNull(withTimeout(1_000L) { deferred.await() })
     }
 }

@@ -18,6 +18,8 @@ data class TriggerSettings(
 )
 
 const val DEFAULT_LONG_PRESS_THRESHOLD_MS = 650L
+const val MIN_LONG_PRESS_THRESHOLD_MS = 50L
+const val MAX_LONG_PRESS_THRESHOLD_MS = 2_000L
 
 class TriggerSettingsStore(
     private val context: Context
@@ -30,7 +32,9 @@ class TriggerSettingsStore(
     val settingsFlow: Flow<TriggerSettings> = context.triggerSettingsDataStore.data.map { preferences ->
         TriggerSettings(
             isVolumeTriggerEnabled = preferences[Keys.VolumeTriggerEnabled] ?: false,
-            longPressThresholdMs = preferences[Keys.LongPressThresholdMs] ?: DEFAULT_LONG_PRESS_THRESHOLD_MS
+            longPressThresholdMs = (
+                preferences[Keys.LongPressThresholdMs] ?: DEFAULT_LONG_PRESS_THRESHOLD_MS
+                ).coerceIn(MIN_LONG_PRESS_THRESHOLD_MS, MAX_LONG_PRESS_THRESHOLD_MS)
         )
     }
 
@@ -42,7 +46,8 @@ class TriggerSettingsStore(
 
     suspend fun setLongPressThresholdMs(thresholdMs: Long) {
         context.triggerSettingsDataStore.edit { preferences ->
-            preferences[Keys.LongPressThresholdMs] = thresholdMs
+            preferences[Keys.LongPressThresholdMs] =
+                thresholdMs.coerceIn(MIN_LONG_PRESS_THRESHOLD_MS, MAX_LONG_PRESS_THRESHOLD_MS)
         }
     }
 }

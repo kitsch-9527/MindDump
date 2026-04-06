@@ -33,13 +33,6 @@ class CapsuleOverlayController(
     private var pendingDetach: Runnable? = null
 
     fun show(traceId: String, sourceLabel: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            Log.w(
-                TAG,
-                "overlay_unsupported_api code=${ErrorCode.CAPSULE_OVERLAY_UNSUPPORTED_API} sdk=${Build.VERSION.SDK_INT}"
-            )
-            return false
-        }
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Log.w(TAG, "show must run on main thread")
             return false
@@ -59,7 +52,6 @@ class CapsuleOverlayController(
                 true
             } else {
                 attach(traceId, sourceLabel)
-                true
             }
         } catch (e: Exception) {
             Log.e(
@@ -95,6 +87,13 @@ class CapsuleOverlayController(
     }
 
     private fun attach(traceId: String, sourceLabel: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            Log.w(
+                TAG,
+                "overlay_unsupported_api code=${ErrorCode.CAPSULE_OVERLAY_UNSUPPORTED_API} sdk=${Build.VERSION.SDK_INT}"
+            )
+            return false
+        }
         val cv = ComposeView(service)
         uiState.value = CapsuleOverlayUiState(traceId = traceId, sourceLabel = sourceLabel)
         visibleProgress.value = 0f

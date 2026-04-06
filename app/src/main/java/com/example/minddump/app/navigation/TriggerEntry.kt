@@ -2,6 +2,8 @@ package com.example.minddump.app.navigation
 
 const val EXTRA_TRIGGER_SOURCE = "extra_trigger_source"
 const val EXTRA_TRIGGER_TRACE_ID = "extra_trigger_trace_id"
+/** When true, [com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity] shows a compat hint. */
+const val EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT = "extra_flash_note_overlay_fallback_hint"
 
 const val TRIGGER_SOURCE_VOLUME_KEY = "volume_key"
 const val TRIGGER_SOURCE_TILE = "tile"

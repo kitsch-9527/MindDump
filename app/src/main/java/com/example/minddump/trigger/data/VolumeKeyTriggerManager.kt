@@ -10,10 +10,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 class VolumeKeyTriggerManager(
-    private val longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
+    longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
 ) : TriggerManager {
     private val eventFlow = MutableSharedFlow<TriggerEvent>(extraBufferCapacity = 8)
     override val events: Flow<TriggerEvent> = eventFlow.asSharedFlow()
+    private var longPressThresholdMs: Long = normalizeThreshold(longPressThresholdMs)
 
     private var state: PressState = PressState.Idle
     private var pressStartedAtMs: Long? = null
@@ -31,17 +32,30 @@ class VolumeKeyTriggerManager(
         alreadyTriggered = false
     }
 
-    override fun onPressEnd(timestampMs: Long) {
-        val start = pressStartedAtMs ?: return reset()
-        if (!emitIfLongPressed(timestampMs, start)) {
+    override fun onPressEnd(timestampMs: Long): Boolean {
+        val start = pressStartedAtMs ?: run {
+            reset()
+            return false
+        }
+        val wasLongPressAlready = alreadyTriggered
+        val emittedNow = emitIfLongPressed(timestampMs, start)
+        val duration = timestampMs - start
+        val shouldReplayShortPress =
+            !emittedNow && !wasLongPressAlready && duration < longPressThresholdMs
+        if (!emittedNow) {
             state = PressState.Cancelled
         }
         reset()
+        return shouldReplayShortPress
     }
 
     override fun cancelCurrentPress() {
         state = PressState.Cancelled
         reset()
+    }
+
+    fun updateLongPressThresholdMs(thresholdMs: Long) {
+        longPressThresholdMs = normalizeThreshold(thresholdMs)
     }
 
     private fun reset() {
@@ -63,6 +77,15 @@ class VolumeKeyTriggerManager(
             )
         )
         return true
+    }
+
+    private fun normalizeThreshold(value: Long): Long {
+        return value.coerceIn(MIN_THRESHOLD_MS, MAX_THRESHOLD_MS)
+    }
+
+    companion object {
+        private const val MIN_THRESHOLD_MS = 50L
+        private const val MAX_THRESHOLD_MS = 2_000L
     }
 }
 

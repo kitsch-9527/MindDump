@@ -7,6 +7,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,20 +39,24 @@ fun AppNavHost(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val lifecycleOwner = context as LifecycleOwner
     val coroutineScope = rememberCoroutineScope()
     val settings by settingsStore.settingsFlow.collectAsState(initial = TriggerSettings())
     val latestIntent by router.latestIntent.collectAsState()
 
-    LaunchedEffect(router) {
-        launch {
+    LaunchedEffect(router, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             AccessibilityEventBridge.events.collectLatest { event ->
                 router.routeFromTrigger(TRIGGER_SOURCE_VOLUME_KEY, event.traceId)
             }
         }
     }
 
-    LaunchedEffect(latestIntent?.traceId) {
+    LaunchedEffect(latestIntent?.traceId, lifecycleOwner) {
         val intent = latestIntent ?: return@LaunchedEffect
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            return@LaunchedEffect
+        }
         val source = intent.source.name.lowercase()
         navController.navigate("flash_note/$source/${intent.traceId}") {
             launchSingleTop = true

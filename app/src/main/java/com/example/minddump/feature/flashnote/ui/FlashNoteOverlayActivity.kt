@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.example.minddump.R
+import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.ui.theme.MindDumpTheme
 
@@ -18,6 +19,14 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureLockscreenBehavior()
+
+        if (intent?.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false) == true) {
+            Toast.makeText(
+                this,
+                getString(R.string.capsule_overlay_attach_failed),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
 
         val sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: "volume_key"
         setContent {
