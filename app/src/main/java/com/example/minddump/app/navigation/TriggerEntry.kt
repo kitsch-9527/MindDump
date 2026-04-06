@@ -8,3 +8,5 @@ const val EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT = "extra_flash_note_overlay_fal
 const val TRIGGER_SOURCE_VOLUME_KEY = "volume_key"
 const val TRIGGER_SOURCE_TILE = "tile"
 const val TRIGGER_SOURCE_NOTIFICATION = "notification"
+/** 主界面列表「添加记录」入口，用于导航参数与持久化来源映射。 */
+const val TRIGGER_SOURCE_HOME_LIST = "home_list"

@@ -179,6 +179,9 @@ fun AppNavHost(
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onOpenNote = { id ->
                     navController.navigate("flash_note_edit/$id")
+                },
+                onAddNote = {
+                    navController.navigate("flash_note/$TRIGGER_SOURCE_HOME_LIST/${UUID.randomUUID()}")
                 }
             )
         }
@@ -245,13 +248,21 @@ private fun FlashNoteEditorRoute(
     val context = LocalContext.current
     val app = context.applicationContext as Application
     val key = if (editNoteId != null) "edit-$editNoteId" else "new-$traceId"
+    val newNoteDisplaySource =
+        if (editNoteId != null) {
+            null
+        } else if (source == TRIGGER_SOURCE_HOME_LIST) {
+            context.getString(R.string.flash_note_source_home)
+        } else {
+            source
+        }
     val vm: FlashNoteViewModel = viewModel(
         key = key,
         factory = FlashNoteViewModelFactory(
             app,
             AppModule.flashNoteRepository,
             editNoteId,
-            if (editNoteId == null) source else null
+            newNoteDisplaySource
         )
     )
     val draft by vm.draft.collectAsState()

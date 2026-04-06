@@ -1,5 +1,6 @@
 package com.example.minddump.feature.flashnote.data
 
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_HOME_LIST
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
@@ -64,6 +65,7 @@ class FlashNoteRepository(
         fun navSourceToPersistedSource(navSourceKey: String): String =
             when (navSourceKey) {
                 "volume_key" -> "volume_key_long_press"
+                TRIGGER_SOURCE_HOME_LIST -> "manual"
                 else -> navSourceKey
             }
 
