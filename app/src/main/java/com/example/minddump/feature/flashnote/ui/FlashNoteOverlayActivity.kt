@@ -1,10 +1,13 @@
 package com.example.minddump.feature.flashnote.ui
 
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +28,7 @@ import java.util.UUID
 class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applySystemBarStyleForUiMode()
         AppModule.init(applicationContext)
         configureLockscreenBehavior()
 
@@ -89,6 +93,27 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
+        }
+    }
+
+    /**
+     * Translucent overlay sits on top of arbitrary apps; the status bar still reflects this window.
+     * Without an explicit appearance, some devices draw light (white) clock/icons in day mode, so
+     * the time disappears on bright backgrounds. [android.view.WindowInsetsController]
+     * light-appearance = dark icons on the status bar.
+     */
+    private fun applySystemBarStyleForUiMode() {
+        val nightMode =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !nightMode
+            isAppearanceLightNavigationBars = !nightMode
         }
     }
 }
