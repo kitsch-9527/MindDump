@@ -27,9 +27,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 
-private val CapsuleWidthMin = 280.dp
-private val CapsuleWidthMax = 340.dp
-
 @Composable
 fun CapsuleOverlayContent(
     state: CapsuleOverlayUiState,
@@ -48,7 +45,7 @@ fun CapsuleOverlayContent(
 
     Card(
         modifier = Modifier
-            .widthIn(min = CapsuleWidthMin, max = CapsuleWidthMax)
+            .fillMaxWidth()
             .graphicsLayer {
                 translationX = (1f - slideProgress) * slidePx
                 alpha = slideProgress

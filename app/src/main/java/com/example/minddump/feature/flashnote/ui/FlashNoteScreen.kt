@@ -60,8 +60,9 @@ fun FlashNoteScreen(
     ) {
         Surface(
             modifier = Modifier
-                .padding(top = 48.dp, end = 12.dp)
-                .widthIn(max = 560.dp),
+                .padding(top = 48.dp)
+                .padding(horizontal = 12.dp)
+                .fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
             tonalElevation = 6.dp
         ) {

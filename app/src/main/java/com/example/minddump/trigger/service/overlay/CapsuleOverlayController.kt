@@ -165,8 +165,10 @@ class CapsuleOverlayController(
         }
 
         val marginPx = (12f * service.resources.displayMetrics.density).toInt()
+        val screenWidthPx = service.resources.displayMetrics.widthPixels
+        val overlayWidthPx = (screenWidthPx - 2 * marginPx).coerceAtLeast(marginPx * 2)
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWidthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
