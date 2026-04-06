@@ -18,7 +18,11 @@ import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.di.AppModule
+import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+import com.example.minddump.settings.MAX_VOLUME_IDLE_AUTOSAVE_MS
+import com.example.minddump.settings.MIN_VOLUME_IDLE_AUTOSAVE_MS
 import com.example.minddump.ui.theme.MindDumpTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -30,19 +34,25 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
     private lateinit var sourceLabel: String
 
+    private var overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+
     private val vm: FlashNoteViewModel by viewModels {
         FlashNoteViewModelFactory(
             application,
             AppModule.flashNoteRepository,
             null,
             sourceLabel,
-            enableOverlayAutoSave = true
+            enableOverlayAutoSave = true,
+            overlayVolumeIdleAutosaveMs = overlayVolumeIdleAutosaveMs
         )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppModule.init(applicationContext)
+        overlayVolumeIdleAutosaveMs = runBlocking {
+            AppModule.settingsStore.settingsFlow.first().volumeIdleAutosaveMs
+        }.coerceIn(MIN_VOLUME_IDLE_AUTOSAVE_MS, MAX_VOLUME_IDLE_AUTOSAVE_MS)
         sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
             ?: getString(R.string.overlay_test_source_label)
 

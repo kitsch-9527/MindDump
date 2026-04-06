@@ -121,6 +121,11 @@ fun AppNavHost(
                         settingsStore.setLongPressThresholdMs(thresholdMs)
                     }
                 },
+                onVolumeIdleAutosaveMinutesChanged = { minutes ->
+                    coroutineScope.launch {
+                        settingsStore.setVolumeIdleAutosaveMs(minutes * 60_000L)
+                    }
+                },
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onShowFallbackEntry = onShowFallbackEntry,
                 hasOverlayPermission = hasOverlayPermission,

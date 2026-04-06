@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.example.minddump.R
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.VolumeTriggerKey
@@ -41,6 +42,7 @@ fun TriggerSettingsScreen(
     onTriggerEnableChanged: (Boolean) -> Unit,
     onTriggerKeyChanged: (VolumeTriggerKey) -> Unit,
     onThresholdChanged: (Long) -> Unit,
+    onVolumeIdleAutosaveMinutesChanged: (Int) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onShowFallbackEntry: () -> Unit,
     hasOverlayPermission: Boolean,
@@ -125,6 +127,33 @@ fun TriggerSettingsScreen(
                     value = settings.longPressThresholdMs.toFloat(),
                     onValueChange = { onThresholdChanged(it.toLong()) },
                     valueRange = 500f..800f,
+                    enabled = settings.isVolumeTriggerEnabled
+                )
+                Text(
+                    text = stringResource(R.string.trigger_volume_idle_autosave_title),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = stringResource(R.string.trigger_volume_idle_autosave_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                val idleMinutes =
+                    (settings.volumeIdleAutosaveMs / 60_000L).toInt().coerceIn(0, 30)
+                Text(
+                    text = if (idleMinutes == 0) {
+                        stringResource(R.string.trigger_volume_idle_autosave_off)
+                    } else {
+                        stringResource(R.string.trigger_volume_idle_autosave_minutes, idleMinutes)
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Slider(
+                    value = idleMinutes.toFloat(),
+                    onValueChange = {
+                        onVolumeIdleAutosaveMinutesChanged(it.roundToInt().coerceIn(0, 30))
+                    },
+                    valueRange = 0f..30f,
+                    steps = 29,
                     enabled = settings.isVolumeTriggerEnabled
                 )
                 Text(

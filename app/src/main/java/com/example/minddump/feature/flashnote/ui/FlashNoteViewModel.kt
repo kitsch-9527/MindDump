@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
+import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import com.example.minddump.feature.flashnote.data.EmptyNoteContentException
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.trimmedNonBlankContent
@@ -26,9 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Default idle auto-save interval for volume-key overlay when the user does not tap save. */
-private const val OVERLAY_VOLUME_IDLE_AUTOSAVE_MS_DEFAULT = 180_000L
-
 class FlashNoteViewModel(
     application: Application,
     private val repository: FlashNoteRepository,
@@ -36,7 +34,7 @@ class FlashNoteViewModel(
     newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
     /** Idle auto-save delay after last edit for volume-key overlay only; default 3 minutes. */
-    private val overlayVolumeIdleAutosaveMs: Long = OVERLAY_VOLUME_IDLE_AUTOSAVE_MS_DEFAULT
+    private val overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 ) : AndroidViewModel(application) {
 
     private val overlaySourceLabel: String? =
@@ -67,6 +65,8 @@ class FlashNoteViewModel(
     private var activeNoteId: Long? = null
     private var lastPersistedTrimmed: String? = null
     private var draftNoteIdCreatedThisSession: Long? = null
+    /** After explicit cancel: skip [flushOverlayDraftNow] so onStop does not re-insert the draft. */
+    private var overlaySessionDiscarded: Boolean = false
 
     init {
         val id = initialEditNoteId
@@ -128,6 +128,7 @@ class FlashNoteViewModel(
 
     suspend fun flushOverlayDraftNow(overlaySourceLabel: String) {
         if (!enableOverlayAutoSave) return
+        if (overlaySessionDiscarded) return
         overlayAutoSaveJob?.cancel()
         overlayVolumeIdleAutosaveJob?.cancel()
         overlaySaveMutex.withLock {
@@ -141,6 +142,7 @@ class FlashNoteViewModel(
 
     suspend fun discardOverlaySessionIfNeeded() {
         if (!enableOverlayAutoSave) return
+        overlaySessionDiscarded = true
         overlayAutoSaveJob?.cancel()
         overlayVolumeIdleAutosaveJob?.cancel()
         overlaySaveMutex.withLock {
@@ -245,7 +247,7 @@ class FlashNoteViewModelFactory(
     private val initialEditNoteId: Long?,
     private val newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
-    private val overlayVolumeIdleAutosaveMs: Long = OVERLAY_VOLUME_IDLE_AUTOSAVE_MS_DEFAULT
+    private val overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {

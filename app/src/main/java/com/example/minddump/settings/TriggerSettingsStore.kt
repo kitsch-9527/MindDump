@@ -29,15 +29,22 @@ enum class VolumeTriggerKey(
     }
 }
 
-data class TriggerSettings(
-    val isVolumeTriggerEnabled: Boolean = false,
-    val longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS,
-    val volumeTriggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN
-)
-
 const val DEFAULT_LONG_PRESS_THRESHOLD_MS = 650L
 const val MIN_LONG_PRESS_THRESHOLD_MS = 50L
 const val MAX_LONG_PRESS_THRESHOLD_MS = 2_000L
+
+/** 0 = only debounced / onStop flush, no idle timer. */
+const val DEFAULT_VOLUME_IDLE_AUTOSAVE_MS = 180_000L
+const val MIN_VOLUME_IDLE_AUTOSAVE_MS = 0L
+const val MAX_VOLUME_IDLE_AUTOSAVE_MS = 30 * 60 * 1000L
+
+data class TriggerSettings(
+    val isVolumeTriggerEnabled: Boolean = false,
+    val longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS,
+    val volumeTriggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN,
+    /** Idle auto-save after last edit for volume-key quick capture; 0 disables the timer. */
+    val volumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+)
 
 class TriggerSettingsStore(
     private val dao: TriggerSettingsDao
@@ -69,6 +76,13 @@ class TriggerSettingsStore(
         }
     }
 
+    suspend fun setVolumeIdleAutosaveMs(ms: Long) {
+        val normalized = ms.coerceIn(MIN_VOLUME_IDLE_AUTOSAVE_MS, MAX_VOLUME_IDLE_AUTOSAVE_MS)
+        updateSettings { current ->
+            current.copy(volumeIdleAutosaveMs = normalized)
+        }
+    }
+
     private suspend fun updateSettings(transform: (TriggerSettings) -> TriggerSettings) {
         withContext(Dispatchers.IO) {
             val current = dao.getById(SINGLETON_SETTINGS_ID)?.toDomain() ?: TriggerSettings()
@@ -84,7 +98,11 @@ private fun TriggerSettingsEntity.toDomain(): TriggerSettings = TriggerSettings(
         MIN_LONG_PRESS_THRESHOLD_MS,
         MAX_LONG_PRESS_THRESHOLD_MS
     ),
-    volumeTriggerKey = VolumeTriggerKey.fromDbValue(volumeTriggerKey)
+    volumeTriggerKey = VolumeTriggerKey.fromDbValue(volumeTriggerKey),
+    volumeIdleAutosaveMs = volumeIdleAutosaveMs.coerceIn(
+        MIN_VOLUME_IDLE_AUTOSAVE_MS,
+        MAX_VOLUME_IDLE_AUTOSAVE_MS
+    )
 )
 
 private fun TriggerSettings.toEntity(): TriggerSettingsEntity = TriggerSettingsEntity(
@@ -93,5 +111,9 @@ private fun TriggerSettings.toEntity(): TriggerSettingsEntity = TriggerSettingsE
         MIN_LONG_PRESS_THRESHOLD_MS,
         MAX_LONG_PRESS_THRESHOLD_MS
     ),
-    volumeTriggerKey = volumeTriggerKey.dbValue
+    volumeTriggerKey = volumeTriggerKey.dbValue,
+    volumeIdleAutosaveMs = volumeIdleAutosaveMs.coerceIn(
+        MIN_VOLUME_IDLE_AUTOSAVE_MS,
+        MAX_VOLUME_IDLE_AUTOSAVE_MS
+    )
 )

@@ -54,4 +54,8 @@
     <string name="flash_capsule_prototype_collapsed_label">闪念</string>
     <string name="flash_capsule_prototype_accessibility_toolbar">闪念工具条</string>
     <string name="flash_capsule_prototype_accessibility_capsule_list">闪念列表</string>
+    <string name="trigger_volume_idle_autosave_title">空闲自动保存（音量键快速记录）</string>
+    <string name="trigger_volume_idle_autosave_hint">停止输入达到下方时长后自动写入数据库。设为 0 时仅使用输入停顿保存与离开界面时保存。</string>
+    <string name="trigger_volume_idle_autosave_off">已关闭（仅防抖与离开界面时保存）</string>
+    <string name="trigger_volume_idle_autosave_minutes">%d 分钟</string>
 </resources>

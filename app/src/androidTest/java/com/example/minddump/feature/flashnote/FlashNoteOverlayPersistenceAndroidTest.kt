@@ -110,6 +110,43 @@ class FlashNoteOverlayPersistenceAndroidTest {
     }
 
     @Test
+    fun overlayDiscard_thenFlushDoesNotReinsert() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true
+        )
+        vm.onDraftChange("cancel me")
+        vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
+        assertEquals(1, repository.observeAllDesc().first().size)
+        vm.discardOverlaySessionIfNeeded()
+        assertEquals(0, repository.observeAllDesc().first().size)
+        vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
+        assertEquals(
+            "onStop flush after cancel must not re-insert",
+            0,
+            repository.observeAllDesc().first().size
+        )
+    }
+
+    @Test
+    fun overlayDiscard_beforePersist_flushDoesNotInsert() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true
+        )
+        vm.onDraftChange("abandon without debounce")
+        vm.discardOverlaySessionIfNeeded()
+        vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
+        assertEquals(0, repository.observeAllDesc().first().size)
+    }
+
+    @Test
     fun overlayVolumeIdleAutosave_persistsAfterDelayWithoutSaveClick() = runBlocking {
         val vm = FlashNoteViewModel(
             app,

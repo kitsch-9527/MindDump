@@ -11,7 +11,7 @@ import com.example.minddump.settings.data.local.TriggerSettingsEntity
 
 @Database(
     entities = [FlashNoteEntity::class, TriggerSettingsEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MindDumpDatabase : RoomDatabase() {
@@ -45,11 +45,21 @@ abstract class MindDumpDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    ALTER TABLE trigger_settings ADD COLUMN volumeIdleAutosaveMs INTEGER NOT NULL DEFAULT 180000
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context): MindDumpDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 MindDumpDatabase::class.java,
                 "mind_dump.db"
-            ).addMigrations(MIGRATION_1_2).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
     }
 }
