@@ -86,16 +86,22 @@ fun AppNavHost(
             var hasOverlayPermission by remember {
                 mutableStateOf(OverlayPermissionHelper.canDrawOverlays(context))
             }
+            var isAccessibilityEnabled by remember {
+                mutableStateOf(
+                    statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
+                )
+            }
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         hasOverlayPermission = OverlayPermissionHelper.canDrawOverlays(context)
+                        isAccessibilityEnabled =
+                            statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
-            val isAccessibilityEnabled = statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
             TriggerSettingsScreen(
                 onBack = { navController.popBackStack() },
                 settings = settings,
@@ -155,17 +161,22 @@ fun AppNavHost(
             var hasOverlayPermission by remember {
                 mutableStateOf(OverlayPermissionHelper.canDrawOverlays(context))
             }
+            var isAccessibilityEnabled by remember {
+                mutableStateOf(
+                    statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
+                )
+            }
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         hasOverlayPermission = OverlayPermissionHelper.canDrawOverlays(context)
+                        isAccessibilityEnabled =
+                            statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
-            val isAccessibilityEnabled =
-                statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
             val listVm: FlashNoteListViewModel = viewModel(
                 factory = FlashNoteListViewModelFactory(AppModule.flashNoteRepository)
             )
