@@ -12,6 +12,7 @@ import com.example.minddump.app.navigation.AppNavHost
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.di.AppModule
+import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.trigger.service.TriggerNotificationEntry
 import java.util.UUID
 import com.example.minddump.ui.theme.MindDumpTheme
@@ -31,6 +32,9 @@ class MainActivity : ComponentActivity() {
                     statusChecker = AppModule.accessibilityStatusChecker,
                     onOpenAccessibilitySettings = {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onOpenOverlaySettings = {
+                        OverlayPermissionHelper.openManageOverlayPermission(this)
                     },
                     onShowFallbackEntry = {
                         TriggerNotificationEntry.show(this)

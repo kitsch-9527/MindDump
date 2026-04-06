@@ -1,11 +1,14 @@
 package com.example.minddump.settings.ui
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.minddump.R
 import com.example.minddump.settings.TriggerSettings
 
 @Composable
@@ -25,11 +30,17 @@ fun TriggerSettingsScreen(
     onTriggerEnableChanged: (Boolean) -> Unit,
     onThresholdChanged: (Long) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
-    onShowFallbackEntry: () -> Unit
+    onShowFallbackEntry: () -> Unit,
+    hasOverlayPermission: Boolean,
+    onOpenOverlaySettings: () -> Unit,
+    onTestOverlayClick: () -> Unit,
+    onTestOverlayOnDesktopClick: () -> Unit
 ) {
+    val scroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(scroll)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -88,6 +99,81 @@ fun TriggerSettingsScreen(
 
         Button(onClick = onShowFallbackEntry) {
             Text("显示降级通知入口")
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.overlay_permission_card_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = if (hasOverlayPermission) {
+                            stringResource(R.string.overlay_permission_status_granted)
+                        } else {
+                            stringResource(R.string.overlay_permission_status_denied)
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (!hasOverlayPermission) {
+                        Text(
+                            text = stringResource(R.string.overlay_permission_card_body),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Button(onClick = onOpenOverlaySettings) {
+                        Text(
+                            if (hasOverlayPermission) {
+                                stringResource(R.string.overlay_permission_open_system_settings)
+                            } else {
+                                stringResource(R.string.overlay_permission_open_settings)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.overlay_test_button),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.overlay_test_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onTestOverlayClick) {
+                    Text(stringResource(R.string.overlay_test_button))
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.overlay_desktop_test_button),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.overlay_desktop_test_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onTestOverlayOnDesktopClick) {
+                    Text(stringResource(R.string.overlay_desktop_test_button))
+                }
+            }
         }
     }
 }

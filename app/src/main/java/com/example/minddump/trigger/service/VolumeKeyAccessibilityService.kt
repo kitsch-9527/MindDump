@@ -45,6 +45,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         ensureKeyFilterFlag()
         eventCollectJob?.cancel()
         eventCollectJob = scope.launch {
@@ -164,6 +165,9 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         settingsCollectJob?.cancel()
         cancelLongPressCheck()
         endVolumeGestureHold()
+        if (instance === this) {
+            instance = null
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -202,6 +206,10 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         private const val TAG = "VolumeKeyA11yService"
         private const val SHORT_PRESS_VOLUME_DEBOUNCE_MS = 100L
         private const val VOLUME_RESTORE_INTERVAL_MS = 50L
+
+        @Volatile
+        var instance: VolumeKeyAccessibilityService? = null
+            private set
     }
 }
 

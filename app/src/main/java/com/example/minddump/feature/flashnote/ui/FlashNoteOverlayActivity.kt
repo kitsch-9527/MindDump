@@ -11,9 +11,8 @@ import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.ui.theme.MindDumpTheme
 
 /**
- * Full-screen overlay activity used when the volume-key path cannot show the side capsule
- * (for example pre-Android 11 or overlay attach failure). The primary path is the accessibility
- * overlay capsule on supported devices.
+ * Translucent activity that presents [FlashNoteScreen] over the current task (same UI as the
+ * volume-key quick-capture path). Used for triggers and for the settings "test floating input" action.
  */
 class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

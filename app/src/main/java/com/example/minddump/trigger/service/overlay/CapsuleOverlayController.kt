@@ -32,10 +32,10 @@ class CapsuleOverlayController(
     private val visibleProgress = mutableStateOf(0f)
     private var pendingDetach: Runnable? = null
 
-    fun show(traceId: String, sourceLabel: String): Boolean {
+    fun show(traceId: String, sourceLabel: String): CapsuleOverlayShowResult {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Log.w(TAG, "show must run on main thread")
-            return false
+            return CapsuleOverlayShowResult.WrongThread
         }
         return try {
             pendingDetach?.let { mainHandler.removeCallbacks(it) }
@@ -49,7 +49,7 @@ class CapsuleOverlayController(
                     errorMessage = null
                 )
                 visibleProgress.value = 1f
-                true
+                CapsuleOverlayShowResult.Success
             } else {
                 attach(traceId, sourceLabel)
             }
@@ -59,7 +59,7 @@ class CapsuleOverlayController(
                 "overlay_attach_failed code=${ErrorCode.CAPSULE_OVERLAY_ATTACH_FAILED}",
                 e
             )
-            false
+            CapsuleOverlayShowResult.AttachFailed
         }
     }
 
@@ -86,13 +86,13 @@ class CapsuleOverlayController(
         detach()
     }
 
-    private fun attach(traceId: String, sourceLabel: String): Boolean {
+    private fun attach(traceId: String, sourceLabel: String): CapsuleOverlayShowResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             Log.w(
                 TAG,
                 "overlay_unsupported_api code=${ErrorCode.CAPSULE_OVERLAY_UNSUPPORTED_API} sdk=${Build.VERSION.SDK_INT}"
             )
-            return false
+            return CapsuleOverlayShowResult.UnsupportedApi
         }
         val cv = ComposeView(service)
         uiState.value = CapsuleOverlayUiState(traceId = traceId, sourceLabel = sourceLabel)
@@ -151,10 +151,19 @@ class CapsuleOverlayController(
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
-        windowManager.addView(cv, params)
+        try {
+            windowManager.addView(cv, params)
+        } catch (e: SecurityException) {
+            Log.e(
+                TAG,
+                "overlay_add_security code=${ErrorCode.CAPSULE_OVERLAY_ATTACH_FAILED}",
+                e
+            )
+            return CapsuleOverlayShowResult.OverlayPermissionDenied
+        }
         composeView = cv
         cv.post { visibleProgress.value = 1f }
-        return true
+        return CapsuleOverlayShowResult.Success
     }
 
     private fun detach() {
