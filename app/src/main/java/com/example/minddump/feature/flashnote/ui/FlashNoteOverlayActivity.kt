@@ -54,7 +54,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 val draft by vm.draft.collectAsState()
                 val isSaving by vm.isSaving.collectAsState()
                 val error by vm.errorMessage.collectAsState()
-                val displaySource by vm.displaySource.collectAsState()
 
                 val activity = this@FlashNoteOverlayActivity
                 LaunchedEffect(vm) {
@@ -73,7 +72,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
                 FlashNoteScreen(
                     titleText = titleText,
-                    sourceLabel = displaySource,
                     draft = draft,
                     onDraftChange = vm::onDraftChange,
                     primaryButtonLabel = primaryLabel,

@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun FlashNoteScreen(
     titleText: String,
-    sourceLabel: String,
     draft: String,
     onDraftChange: (String) -> Unit,
     primaryButtonLabel: String,
@@ -37,7 +36,6 @@ fun FlashNoteScreen(
         Surface(modifier = Modifier.fillMaxSize()) {
             FlashNoteContent(
                 titleText = titleText,
-                sourceLabel = sourceLabel,
                 note = draft,
                 onNoteChange = onDraftChange,
                 primaryButtonLabel = primaryButtonLabel,
@@ -68,7 +66,6 @@ fun FlashNoteScreen(
         ) {
             FlashNoteContent(
                 titleText = titleText,
-                sourceLabel = sourceLabel,
                 note = draft,
                 onNoteChange = onDraftChange,
                 primaryButtonLabel = primaryButtonLabel,
@@ -89,7 +86,6 @@ fun FlashNoteScreen(
 @Composable
 private fun FlashNoteContent(
     titleText: String,
-    sourceLabel: String,
     note: String,
     onNoteChange: (String) -> Unit,
     primaryButtonLabel: String,
@@ -108,10 +104,6 @@ private fun FlashNoteContent(
         Text(
             text = titleText,
             style = MaterialTheme.typography.titleLarge
-        )
-        Text(
-            text = "来源: $sourceLabel",
-            style = MaterialTheme.typography.bodySmall
         )
         OutlinedTextField(
             value = note,

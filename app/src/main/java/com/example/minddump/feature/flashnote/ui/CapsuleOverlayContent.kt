@@ -66,11 +66,6 @@ fun CapsuleOverlayContent(
                 text = stringResource(R.string.capsule_title),
                 style = MaterialTheme.typography.titleMedium
             )
-            Text(
-                text = stringResource(R.string.capsule_source_format, state.sourceLabel),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             OutlinedTextField(
                 value = state.noteText,
                 onValueChange = onNoteChange,

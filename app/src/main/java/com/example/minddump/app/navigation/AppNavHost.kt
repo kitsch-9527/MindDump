@@ -285,7 +285,6 @@ private fun FlashNoteEditorRoute(
     val draft by vm.draft.collectAsState()
     val isSaving by vm.isSaving.collectAsState()
     val error by vm.errorMessage.collectAsState()
-    val displaySource by vm.displaySource.collectAsState()
 
     LaunchedEffect(vm) {
         vm.saveSucceeded.collect {
@@ -302,7 +301,6 @@ private fun FlashNoteEditorRoute(
 
     FlashNoteScreen(
         titleText = titleText,
-        sourceLabel = displaySource.ifBlank { source },
         draft = draft,
         onDraftChange = vm::onDraftChange,
         primaryButtonLabel = primaryLabel,

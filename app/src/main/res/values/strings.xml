@@ -15,7 +15,6 @@
     <string name="capsule_fallback_hint">若侧边胶囊不可用，请使用通知或快捷设置中的「立即记录」</string>
     <string name="flash_note_input_label">输入闪念内容</string>
     <string name="flash_note_save">保存</string>
-    <string name="capsule_source_format">来源: %1$s</string>
     <string name="flash_note_saved_toast">已保存</string>
     <string name="flash_note_title_new">快速记录</string>
     <string name="flash_note_title_edit">编辑记录</string>
