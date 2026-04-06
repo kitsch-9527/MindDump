@@ -1,0 +1,74 @@
+package com.example.minddump.trigger.data
+
+import com.example.minddump.core.model.TriggerEvent
+import com.example.minddump.core.model.TriggerSource
+import com.example.minddump.settings.DEFAULT_LONG_PRESS_THRESHOLD_MS
+import com.example.minddump.trigger.domain.TriggerManager
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
+class VolumeKeyTriggerManager(
+    private val longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
+) : TriggerManager {
+    private val eventFlow = MutableSharedFlow<TriggerEvent>(extraBufferCapacity = 8)
+    override val events: Flow<TriggerEvent> = eventFlow.asSharedFlow()
+
+    private var state: PressState = PressState.Idle
+    private var pressStartedAtMs: Long? = null
+    private var alreadyTriggered: Boolean = false
+
+    override fun onPressStart(timestampMs: Long) {
+        val start = pressStartedAtMs
+        if ((state == PressState.Pressing || state == PressState.Triggered) && start != null) {
+            emitIfLongPressed(timestampMs, start)
+            return
+        }
+
+        state = PressState.Pressing
+        pressStartedAtMs = timestampMs
+        alreadyTriggered = false
+    }
+
+    override fun onPressEnd(timestampMs: Long) {
+        val start = pressStartedAtMs ?: return reset()
+        if (!emitIfLongPressed(timestampMs, start)) {
+            state = PressState.Cancelled
+        }
+        reset()
+    }
+
+    override fun cancelCurrentPress() {
+        state = PressState.Cancelled
+        reset()
+    }
+
+    private fun reset() {
+        state = PressState.Idle
+        pressStartedAtMs = null
+        alreadyTriggered = false
+    }
+
+    private fun emitIfLongPressed(nowMs: Long, startMs: Long): Boolean {
+        val duration = nowMs - startMs
+        if (duration < longPressThresholdMs || alreadyTriggered) return false
+
+        state = PressState.Triggered
+        alreadyTriggered = true
+        eventFlow.tryEmit(
+            TriggerEvent(
+                source = TriggerSource.VOLUME_KEY,
+                traceId = UUID.randomUUID().toString()
+            )
+        )
+        return true
+    }
+}
+
+private enum class PressState {
+    Idle,
+    Pressing,
+    Triggered,
+    Cancelled
+}

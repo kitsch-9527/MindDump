@@ -1,0 +1,106 @@
+package com.example.minddump.feature.flashnote.ui
+
+import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.example.minddump.R
+
+private val CapsuleWidthMin = 280.dp
+private val CapsuleWidthMax = 340.dp
+
+@Composable
+fun CapsuleOverlayContent(
+    state: CapsuleOverlayUiState,
+    visibleProgress: Float,
+    onNoteChange: (String) -> Unit,
+    onCancel: () -> Unit,
+    onSave: () -> Unit
+) {
+    val slideProgress by animateFloatAsState(
+        targetValue = visibleProgress,
+        animationSpec = tween(durationMillis = 220),
+        label = "capsuleSlide"
+    )
+    val density = LocalDensity.current
+    val slidePx = with(density) { 48.dp.toPx() }
+
+    Card(
+        modifier = Modifier
+            .widthIn(min = CapsuleWidthMin, max = CapsuleWidthMax)
+            .graphicsLayer {
+                translationX = (1f - slideProgress) * slidePx
+                alpha = slideProgress
+            },
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(
+                alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.88f else 0.92f
+            )
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.capsule_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.capsule_source_format, state.sourceLabel),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = state.noteText,
+                onValueChange = onNoteChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 240.dp),
+                enabled = !state.isSaving,
+                label = { Text(stringResource(R.string.flash_note_input_label)) },
+                isError = state.errorMessage != null,
+                supportingText = state.errorMessage?.let { { Text(it) } }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onCancel, enabled = !state.isSaving) {
+                    Text(stringResource(R.string.capsule_close))
+                }
+                Button(
+                    onClick = onSave,
+                    enabled = !state.isSaving,
+                    modifier = Modifier.widthIn(min = 96.dp)
+                ) {
+                    Text(stringResource(R.string.flash_note_save))
+                }
+            }
+        }
+    }
+}
