@@ -287,12 +287,14 @@ private fun FlashNoteListRow(
         ) {
             Text(
                 text = item.content,
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = dateFormat.format(Date(item.updatedAt)),
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
