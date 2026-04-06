@@ -41,7 +41,7 @@ class FlashNoteViewModelAndroidTest {
         vm.onDraftChange(" \t ")
         vm.saveForNavSource("volume_key")
         var waited = 0
-        while (vm.isSaving.value && waited < 500) {
+        while (vm.errorMessage.value == null && waited < 2_000) {
             delay(10)
             waited += 10
         }

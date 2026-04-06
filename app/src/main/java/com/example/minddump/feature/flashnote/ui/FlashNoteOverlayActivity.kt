@@ -7,29 +7,46 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.lifecycleScope
 import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
-import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.di.AppModule
 import com.example.minddump.ui.theme.MindDumpTheme
-import java.util.UUID
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * Translucent activity that presents [FlashNoteScreen] over the current task (same UI as the
  * volume-key quick-capture path). Used for triggers and for the settings "test floating input" action.
  */
 class FlashNoteOverlayActivity : ComponentActivity() {
+
+    private lateinit var sourceLabel: String
+
+    private val vm: FlashNoteViewModel by viewModels {
+        FlashNoteViewModelFactory(
+            application,
+            AppModule.flashNoteRepository,
+            null,
+            sourceLabel,
+            enableOverlayAutoSave = true
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applySystemBarStyleForUiMode()
         AppModule.init(applicationContext)
+        sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
+            ?: getString(R.string.overlay_test_source_label)
+
+        applySystemBarStyleForUiMode()
         configureLockscreenBehavior()
 
         if (intent?.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false) == true) {
@@ -40,21 +57,8 @@ class FlashNoteOverlayActivity : ComponentActivity() {
             ).show()
         }
 
-        val sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
-            ?: getString(R.string.overlay_test_source_label)
-        val traceId = intent?.getStringExtra(EXTRA_TRIGGER_TRACE_ID) ?: UUID.randomUUID().toString()
-
         setContent {
             MindDumpTheme {
-                val vm: FlashNoteViewModel = viewModel(
-                    key = traceId,
-                    factory = FlashNoteViewModelFactory(
-                        application,
-                        AppModule.flashNoteRepository,
-                        null,
-                        sourceLabel
-                    )
-                )
                 val draft by vm.draft.collectAsState()
                 val isSaving by vm.isSaving.collectAsState()
                 val error by vm.errorMessage.collectAsState()
@@ -82,11 +86,23 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     isSaving = isSaving,
                     errorMessage = error,
                     isOverlay = true,
-                    onCancel = { activity.finish() },
-                    onSaveClick = { vm.saveForOverlaySource(sourceLabel) }
+                    onCancel = {
+                        activity.lifecycleScope.launch {
+                            vm.discardOverlaySessionIfNeeded()
+                            activity.finish()
+                        }
+                    },
+                    onSaveClick = { vm.saveForOverlaySource(activity.sourceLabel) }
                 )
             }
         }
+    }
+
+    override fun onStop() {
+        runBlocking {
+            vm.flushOverlayDraftNow(sourceLabel)
+        }
+        super.onStop()
     }
 
     private fun configureLockscreenBehavior() {

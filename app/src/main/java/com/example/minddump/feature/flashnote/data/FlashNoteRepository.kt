@@ -65,6 +65,44 @@ class FlashNoteRepository(
             }
         }
 
+    /**
+     * Insert or update a draft for overlay quick-capture. Empty [rawContent] does not insert and
+     * does not update an existing row (caller keeps the last persisted id if any).
+     */
+    suspend fun upsertDraft(id: Long?, rawContent: String, source: String): Result<Long?> =
+        withContext(Dispatchers.IO) {
+            val content = trimmedNonBlankContent(rawContent)
+            if (content == null) {
+                return@withContext Result.success(id)
+            }
+            try {
+                if (id == null) {
+                    val now = System.currentTimeMillis()
+                    val entity = FlashNoteEntity(
+                        id = 0,
+                        content = content,
+                        source = source,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    Result.success(dao.insert(entity))
+                } else {
+                    val existing = dao.getById(id)
+                        ?: return@withContext Result.failure(NoteNotFoundException(id))
+                    val now = System.currentTimeMillis()
+                    val updated = existing.copy(
+                        content = content,
+                        updatedAt = now
+                    )
+                    val rows = dao.update(updated)
+                    if (rows == 0) Result.failure(NoteNotFoundException(id))
+                    else Result.success(id)
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
     companion object {
         fun navSourceToPersistedSource(navSourceKey: String): String =
             when (navSourceKey) {

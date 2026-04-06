@@ -1,0 +1,110 @@
+package com.example.minddump.feature.flashnote
+
+import android.app.Application
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
+import com.example.minddump.feature.flashnote.data.FlashNoteRepository
+import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
+import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class FlashNoteOverlayPersistenceAndroidTest {
+
+    private lateinit var db: MindDumpDatabase
+    private lateinit var repository: FlashNoteRepository
+    private lateinit var app: Application
+
+    @Before
+    fun setup() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        app = context.applicationContext as Application
+        db = Room.inMemoryDatabaseBuilder(context, MindDumpDatabase::class.java).build()
+        repository = FlashNoteRepository(db.flashNoteDao())
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun upsertDraft_insertsThenUpdates() = runBlocking {
+        val r1 = repository.upsertDraft(null, "  first  ", "volume_key_long_press")
+        val id = r1.getOrNull()
+        requireNotNull(id)
+        val r2 = repository.upsertDraft(id, "second", "volume_key_long_press")
+        assertEquals(id, r2.getOrNull())
+        val item = repository.getById(id)
+        assertEquals("second", item?.content)
+    }
+
+    @Test
+    fun upsertDraft_emptyDoesNotInsert() = runBlocking {
+        val r = repository.upsertDraft(null, "   ", "volume_key_long_press")
+        assertNull(r.getOrNull())
+        assertEquals(0, repository.observeAllDesc().first().size)
+    }
+
+    @Test
+    fun overlayFlush_persistsWithoutDebounceWait() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true
+        )
+        vm.onDraftChange("flush me")
+        vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
+        val list = repository.observeAllDesc().first()
+        assertEquals(1, list.size)
+        assertEquals("flush me", list.first().content)
+    }
+
+    @Test
+    fun overlayDebounce_persistsLatestAfterQuietWindow() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true
+        )
+        vm.onDraftChange("a")
+        delay(200)
+        vm.onDraftChange("ab")
+        delay(200)
+        vm.onDraftChange("abc")
+        delay(700)
+        val list = repository.observeAllDesc().first()
+        assertEquals(1, list.size)
+        assertEquals("abc", list.first().content)
+    }
+
+    @Test
+    fun overlayDiscard_removesSessionDraft() = runBlocking {
+        val vm = FlashNoteViewModel(
+            app,
+            repository,
+            null,
+            TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true
+        )
+        vm.onDraftChange("to discard")
+        vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
+        assertEquals(1, repository.observeAllDesc().first().size)
+        vm.discardOverlaySessionIfNeeded()
+        assertEquals(0, repository.observeAllDesc().first().size)
+    }
+}
