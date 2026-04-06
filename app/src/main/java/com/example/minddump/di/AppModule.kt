@@ -1,6 +1,7 @@
 package com.example.minddump.di
 
 import android.content.Context
+import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.settings.AccessibilityStatusChecker
 import com.example.minddump.settings.TriggerSettingsStore
 import com.example.minddump.trigger.domain.TriggerRouter
@@ -18,6 +19,10 @@ object AppModule {
 
     val accessibilityStatusChecker: AccessibilityStatusChecker by lazy {
         AccessibilityStatusChecker(requireContext())
+    }
+
+    val flashNoteRepository: FlashNoteRepository by lazy {
+        RepositoryModule.provideFlashNoteRepository(requireContext())
     }
 
     fun init(context: Context) {

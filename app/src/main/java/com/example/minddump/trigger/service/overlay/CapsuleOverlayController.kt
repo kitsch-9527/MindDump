@@ -15,13 +15,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import com.example.minddump.R
 import com.example.minddump.core.common.error.ErrorCode
+import com.example.minddump.di.RepositoryModule
+import com.example.minddump.feature.flashnote.data.EmptyNoteContentException
+import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayContent
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayUiState
 import com.example.minddump.ui.theme.MindDumpTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class CapsuleOverlayController(
     private val service: AccessibilityService
 ) {
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val repository: FlashNoteRepository by lazy {
+        RepositoryModule.provideFlashNoteRepository(service)
+    }
     private val windowManager: WindowManager =
         service.getSystemService(WindowManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -81,9 +93,35 @@ class CapsuleOverlayController(
             service.mainExecutor.execute { dispose() }
             return
         }
+        saveScope.cancel()
         pendingDetach?.let { mainHandler.removeCallbacks(it) }
         pendingDetach = null
         detach()
+    }
+
+    private fun performSave() {
+        val snapshot = uiState.value
+        if (snapshot.isSaving) return
+        uiState.value = snapshot.copy(isSaving = true, errorMessage = null)
+        saveScope.launch {
+            val source = FlashNoteRepository.overlaySourceLabelToPersistedSource(snapshot.sourceLabel)
+            val result = repository.insertNew(snapshot.noteText, source)
+            if (result.isSuccess) {
+                Toast.makeText(
+                    service,
+                    service.getString(R.string.flash_note_saved_toast),
+                    Toast.LENGTH_SHORT
+                ).show()
+                hide()
+            } else {
+                val msg = when (result.exceptionOrNull()) {
+                    is EmptyNoteContentException ->
+                        service.getString(R.string.flash_note_error_empty)
+                    else -> service.getString(R.string.flash_note_error_save_failed)
+                }
+                uiState.value = uiState.value.copy(isSaving = false, errorMessage = msg)
+            }
+        }
     }
 
     private fun attach(traceId: String, sourceLabel: String): CapsuleOverlayShowResult {
@@ -112,15 +150,7 @@ class CapsuleOverlayController(
                         )
                     },
                     onCancel = { hide() },
-                    onSave = {
-                        uiState.value = uiState.value.copy(isSaving = true)
-                        Toast.makeText(
-                            service,
-                            service.getString(R.string.flash_note_saved_toast),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        hide()
-                    }
+                    onSave = { performSave() }
                 )
             }
         }

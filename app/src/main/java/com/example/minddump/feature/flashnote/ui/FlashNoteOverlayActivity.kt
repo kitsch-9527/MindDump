@@ -5,10 +5,18 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
+import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
+import com.example.minddump.di.AppModule
 import com.example.minddump.ui.theme.MindDumpTheme
+import java.util.UUID
 
 /**
  * Translucent activity that presents [FlashNoteScreen] over the current task (same UI as the
@@ -17,6 +25,7 @@ import com.example.minddump.ui.theme.MindDumpTheme
 class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppModule.init(applicationContext)
         configureLockscreenBehavior()
 
         if (intent?.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false) == true) {
@@ -27,21 +36,52 @@ class FlashNoteOverlayActivity : ComponentActivity() {
             ).show()
         }
 
-        val sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: "volume_key"
+        val sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
+            ?: getString(R.string.overlay_test_source_label)
+        val traceId = intent?.getStringExtra(EXTRA_TRIGGER_TRACE_ID) ?: UUID.randomUUID().toString()
+
         setContent {
             MindDumpTheme {
-                FlashNoteScreen(
-                    sourceLabel = sourceLabel,
-                    isOverlay = true,
-                    onCancel = { finish() },
-                    onSave = {
+                val vm: FlashNoteViewModel = viewModel(
+                    key = traceId,
+                    factory = FlashNoteViewModelFactory(
+                        application,
+                        AppModule.flashNoteRepository,
+                        null,
+                        sourceLabel
+                    )
+                )
+                val draft by vm.draft.collectAsState()
+                val isSaving by vm.isSaving.collectAsState()
+                val error by vm.errorMessage.collectAsState()
+                val displaySource by vm.displaySource.collectAsState()
+
+                val activity = this@FlashNoteOverlayActivity
+                LaunchedEffect(vm) {
+                    vm.saveSucceeded.collect {
                         Toast.makeText(
-                            this,
-                            getString(R.string.flash_note_saved_toast),
+                            activity,
+                            activity.getString(R.string.flash_note_saved_toast),
                             Toast.LENGTH_SHORT
                         ).show()
-                        finish()
+                        activity.finish()
                     }
+                }
+
+                val titleText = stringResource(R.string.flash_note_title_new)
+                val primaryLabel = stringResource(R.string.flash_note_save)
+
+                FlashNoteScreen(
+                    titleText = titleText,
+                    sourceLabel = displaySource,
+                    draft = draft,
+                    onDraftChange = vm::onDraftChange,
+                    primaryButtonLabel = primaryLabel,
+                    isSaving = isSaving,
+                    errorMessage = error,
+                    isOverlay = true,
+                    onCancel = { activity.finish() },
+                    onSaveClick = { vm.saveForOverlaySource(sourceLabel) }
                 )
             }
         }

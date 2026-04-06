@@ -1,5 +1,6 @@
 package com.example.minddump.app.navigation
 
+import android.app.Application
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -14,19 +15,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.minddump.R
+import com.example.minddump.di.AppModule
 import com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeDemoScreen
+import com.example.minddump.feature.flashnote.ui.FlashNoteListScreen
+import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModel
+import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModelFactory
 import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
 import com.example.minddump.feature.flashnote.ui.FlashNoteScreen
+import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
+import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
 import com.example.minddump.settings.AccessibilityStatusChecker
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
@@ -40,6 +49,8 @@ import kotlinx.coroutines.launch
 
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_FLASH_NOTE = "flash_note/{source}/{traceId}"
+private const val ROUTE_FLASH_NOTE_LIST = "flash_note_list"
+private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}"
 private const val ROUTE_FLASH_CAPSULE_PROTOTYPE = "flash_capsule_prototype"
 
 @Composable
@@ -147,6 +158,22 @@ fun AppNavHost(
                 },
                 onOpenFlashCapsulePrototype = {
                     navController.navigate(ROUTE_FLASH_CAPSULE_PROTOTYPE)
+                },
+                onOpenFlashNoteList = {
+                    navController.navigate(ROUTE_FLASH_NOTE_LIST)
+                }
+            )
+        }
+        composable(ROUTE_FLASH_NOTE_LIST) {
+            val listVm: FlashNoteListViewModel = viewModel(
+                factory = FlashNoteListViewModelFactory(AppModule.flashNoteRepository)
+            )
+            val items by listVm.items.collectAsState()
+            FlashNoteListScreen(
+                items = items,
+                onBack = { navController.popBackStack() },
+                onOpenNote = { id ->
+                    navController.navigate("flash_note_edit/$id")
                 }
             )
         }
@@ -163,10 +190,13 @@ fun AppNavHost(
             )
         ) { entry ->
             val source = entry.arguments?.getString("source") ?: TRIGGER_SOURCE_NOTIFICATION
-            FlashNoteScreen(
-                sourceLabel = source,
+            val traceId = entry.arguments?.getString("traceId") ?: UUID.randomUUID().toString()
+            FlashNoteEditorRoute(
+                source = source,
+                traceId = traceId,
+                editNoteId = null,
                 onCancel = { navController.navigate(ROUTE_SETTINGS) },
-                onSave = {
+                onSaveSuccess = {
                     Toast.makeText(
                         context,
                         context.getString(R.string.flash_note_saved_toast),
@@ -178,5 +208,79 @@ fun AppNavHost(
                 }
             )
         }
+        composable(
+            route = ROUTE_FLASH_NOTE_EDIT,
+            arguments = listOf(navArgument("noteId") { type = NavType.LongType })
+        ) { entry ->
+            val noteId = entry.arguments?.getLong("noteId") ?: return@composable
+            FlashNoteEditorRoute(
+                source = "",
+                traceId = "edit-$noteId",
+                editNoteId = noteId,
+                onCancel = { navController.popBackStack() },
+                onSaveSuccess = {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.flash_note_saved_toast),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    navController.popBackStack()
+                }
+            )
+        }
     }
+}
+
+@Composable
+private fun FlashNoteEditorRoute(
+    source: String,
+    traceId: String,
+    editNoteId: Long?,
+    onCancel: () -> Unit,
+    onSaveSuccess: () -> Unit
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as Application
+    val key = if (editNoteId != null) "edit-$editNoteId" else "new-$traceId"
+    val vm: FlashNoteViewModel = viewModel(
+        key = key,
+        factory = FlashNoteViewModelFactory(
+            app,
+            AppModule.flashNoteRepository,
+            editNoteId,
+            if (editNoteId == null) source else null
+        )
+    )
+    val draft by vm.draft.collectAsState()
+    val isSaving by vm.isSaving.collectAsState()
+    val error by vm.errorMessage.collectAsState()
+    val displaySource by vm.displaySource.collectAsState()
+
+    LaunchedEffect(vm) {
+        vm.saveSucceeded.collect {
+            onSaveSuccess()
+        }
+    }
+
+    val titleText = stringResource(
+        if (vm.isEditMode) R.string.flash_note_title_edit else R.string.flash_note_title_new
+    )
+    val primaryLabel = stringResource(
+        if (vm.isEditMode) R.string.flash_note_save_update else R.string.flash_note_save
+    )
+
+    FlashNoteScreen(
+        titleText = titleText,
+        sourceLabel = displaySource.ifBlank { source },
+        draft = draft,
+        onDraftChange = vm::onDraftChange,
+        primaryButtonLabel = primaryLabel,
+        isSaving = isSaving,
+        errorMessage = error,
+        isOverlay = false,
+        onCancel = onCancel,
+        onSaveClick = {
+            vm.saveForNavSource(source.ifBlank { TRIGGER_SOURCE_NOTIFICATION })
+        }
+    )
 }

@@ -35,7 +35,8 @@ fun TriggerSettingsScreen(
     onOpenOverlaySettings: () -> Unit,
     onTestOverlayClick: () -> Unit,
     onTestOverlayOnDesktopClick: () -> Unit,
-    onOpenFlashCapsulePrototype: () -> Unit
+    onOpenFlashCapsulePrototype: () -> Unit,
+    onOpenFlashNoteList: () -> Unit
 ) {
     val scroll = rememberScrollState()
     Column(
@@ -173,6 +174,25 @@ fun TriggerSettingsScreen(
                 )
                 Button(onClick = onTestOverlayOnDesktopClick) {
                     Text(stringResource(R.string.overlay_desktop_test_button))
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.flash_note_list_open),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.flash_note_list_card_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onOpenFlashNoteList) {
+                    Text(stringResource(R.string.flash_note_list_open))
                 }
             }
         }

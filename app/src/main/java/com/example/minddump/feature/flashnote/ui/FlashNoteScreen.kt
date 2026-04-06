@@ -16,32 +16,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun FlashNoteScreen(
+    titleText: String,
     sourceLabel: String,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    primaryButtonLabel: String,
+    isSaving: Boolean,
+    errorMessage: String?,
     isOverlay: Boolean = false,
     onCancel: () -> Unit,
-    onSave: (String) -> Unit
+    onSaveClick: () -> Unit
 ) {
-    val note = remember { mutableStateOf("") }
     if (!isOverlay) {
         Surface(modifier = Modifier.fillMaxSize()) {
             FlashNoteContent(
+                titleText = titleText,
                 sourceLabel = sourceLabel,
-                note = note.value,
-                onNoteChange = { note.value = it },
+                note = draft,
+                onNoteChange = onDraftChange,
+                primaryButtonLabel = primaryButtonLabel,
+                isSaving = isSaving,
+                errorMessage = errorMessage,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp),
                 textFieldExpandsInColumn = true,
                 onCancel = onCancel,
-                onSave = { onSave(note.value) }
+                onSave = onSaveClick
             )
         }
         return
@@ -59,16 +66,20 @@ fun FlashNoteScreen(
             tonalElevation = 6.dp
         ) {
             FlashNoteContent(
+                titleText = titleText,
                 sourceLabel = sourceLabel,
-                note = note.value,
-                onNoteChange = { note.value = it },
+                note = draft,
+                onNoteChange = onDraftChange,
+                primaryButtonLabel = primaryButtonLabel,
+                isSaving = isSaving,
+                errorMessage = errorMessage,
                 modifier = Modifier.padding(16.dp),
                 textFieldExpandsInColumn = false,
                 textFieldModifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 140.dp, max = 280.dp),
                 onCancel = onCancel,
-                onSave = { onSave(note.value) }
+                onSave = onSaveClick
             )
         }
     }
@@ -76,9 +87,13 @@ fun FlashNoteScreen(
 
 @Composable
 private fun FlashNoteContent(
+    titleText: String,
     sourceLabel: String,
     note: String,
     onNoteChange: (String) -> Unit,
+    primaryButtonLabel: String,
+    isSaving: Boolean,
+    errorMessage: String?,
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
@@ -90,7 +105,7 @@ private fun FlashNoteContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            text = "快速记录",
+            text = titleText,
             style = MaterialTheme.typography.titleLarge
         )
         Text(
@@ -107,21 +122,25 @@ private fun FlashNoteContent(
             } else {
                 textFieldModifier
             },
-            label = { Text("输入闪念内容") }
+            enabled = !isSaving,
+            label = { Text("输入闪念内容") },
+            isError = errorMessage != null,
+            supportingText = errorMessage?.let { { Text(it) } }
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onCancel) {
+            TextButton(onClick = onCancel, enabled = !isSaving) {
                 Text("取消")
             }
             Button(
                 onClick = onSave,
+                enabled = !isSaving,
                 modifier = Modifier.widthIn(min = 96.dp)
             ) {
-                Text("保存")
+                Text(primaryButtonLabel)
             }
         }
     }
