@@ -58,15 +58,4 @@
     <string name="trigger_volume_idle_autosave_hint">停止输入达到下方时长后自动写入数据库。设为 0 时仅使用输入停顿保存与离开界面时保存。</string>
     <string name="trigger_volume_idle_autosave_off">已关闭（仅防抖与离开界面时保存）</string>
     <string name="trigger_volume_idle_autosave_minutes">%d 分钟</string>
-    <string name="volume_fg_service_channel">熄屏音量键测试</string>
-    <string name="volume_fg_service_title">熄屏音量键监听已开启</string>
-    <string name="volume_fg_service_content">用于 OPPO 机型前台服务广播监听验证，可在设置页停止。</string>
-    <string name="volume_fg_test_title">OPPO 熄屏音量监听测试（前台服务）</string>
-    <string name="volume_fg_test_hint">启动后会在熄屏时监听音量变化广播，检测到连续按键后触发快速记录。该方案用于兼容性验证，可能受系统策略限制。</string>
-    <string name="volume_fg_test_status_running">状态：运行中</string>
-    <string name="volume_fg_test_status_stopped">状态：未运行</string>
-    <string name="volume_fg_test_start">启动测试服务</string>
-    <string name="volume_fg_test_stop">停止测试服务</string>
-    <string name="volume_fg_test_open_battery">电池优化白名单设置</string>
-    <string name="volume_fg_test_grant_notification">授权通知权限（Android 13+）</string>
 </resources>

@@ -1,31 +1,23 @@
 package com.example.minddump
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.content.ContextCompat
 import com.example.minddump.app.navigation.AppNavHost
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.di.AppModule
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.trigger.service.TriggerNotificationEntry
-import com.example.minddump.trigger.service.VolumeKeyBroadcastForegroundService
 import java.util.UUID
 import com.example.minddump.ui.theme.MindDumpTheme
 
 class MainActivity : ComponentActivity() {
-    private val requestNotificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* no-op */ }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppModule.init(applicationContext)
@@ -46,18 +38,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onShowFallbackEntry = {
                         TriggerNotificationEntry.show(this)
-                    },
-                    onStartVolumeFgService = {
-                        VolumeKeyBroadcastForegroundService.start(this)
-                    },
-                    onStopVolumeFgService = {
-                        VolumeKeyBroadcastForegroundService.stop(this)
-                    },
-                    onOpenBatteryOptimizationSettings = {
-                        VolumeKeyBroadcastForegroundService.openBatteryOptimizationSettings(this)
-                    },
-                    onRequestNotificationPermission = {
-                        requestNotificationPermissionIfNeeded()
                     }
                 )
             }
@@ -97,17 +77,5 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 }

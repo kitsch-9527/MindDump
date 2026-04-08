@@ -3,9 +3,6 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
@@ -41,11 +38,6 @@
             android:taskAffinity=""
             android:theme="@style/Theme.MindDump.Overlay"
             tools:targetApi="o_mr1" />
-
-        <service
-            android:name=".trigger.service.VolumeKeyBroadcastForegroundService"
-            android:enabled="true"
-            android:exported="false" />
 
         <service
             android:name=".trigger.service.VolumeKeyAccessibilityService"
