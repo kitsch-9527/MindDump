@@ -26,4 +26,5 @@ class VolumeKeyAccessibilityServiceTest {
         val clazz = Class.forName("com.example.minddump.trigger.service.overlay.CapsuleOverlayController")
         assertNotNull(clazz)
     }
+
 }

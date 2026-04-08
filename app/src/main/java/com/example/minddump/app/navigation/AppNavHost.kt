@@ -40,6 +40,7 @@ import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.TriggerSettingsStore
 import com.example.minddump.settings.ui.TriggerSettingsScreen
+import com.example.minddump.trigger.service.VolumeKeyBroadcastForegroundService
 import com.example.minddump.trigger.domain.TriggerRouter
 import java.util.UUID
 import kotlinx.coroutines.launch
@@ -57,7 +58,11 @@ fun AppNavHost(
     statusChecker: AccessibilityStatusChecker,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
-    onShowFallbackEntry: () -> Unit
+    onShowFallbackEntry: () -> Unit,
+    onStartVolumeFgService: () -> Unit,
+    onStopVolumeFgService: () -> Unit,
+    onOpenBatteryOptimizationSettings: () -> Unit,
+    onRequestNotificationPermission: () -> Unit
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -91,12 +96,16 @@ fun AppNavHost(
                     statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
                 )
             }
+            var isVolumeFgServiceRunning by remember {
+                mutableStateOf(VolumeKeyBroadcastForegroundService.isRunning())
+            }
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         hasOverlayPermission = OverlayPermissionHelper.canDrawOverlays(context)
                         isAccessibilityEnabled =
                             statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
+                        isVolumeFgServiceRunning = VolumeKeyBroadcastForegroundService.isRunning()
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -164,7 +173,18 @@ fun AppNavHost(
                 },
                 onOpenFlashCapsulePrototype = {
                     navController.navigate(ROUTE_FLASH_CAPSULE_PROTOTYPE)
-                }
+                },
+                isVolumeFgServiceRunning = isVolumeFgServiceRunning,
+                onStartVolumeFgService = {
+                    onStartVolumeFgService()
+                    isVolumeFgServiceRunning = true
+                },
+                onStopVolumeFgService = {
+                    onStopVolumeFgService()
+                    isVolumeFgServiceRunning = false
+                },
+                onOpenBatteryOptimizationSettings = onOpenBatteryOptimizationSettings,
+                onRequestNotificationPermission = onRequestNotificationPermission
             )
         }
         composable(ROUTE_FLASH_NOTE_LIST) {

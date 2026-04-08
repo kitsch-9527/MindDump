@@ -7,6 +7,7 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -44,11 +45,13 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private var settingsCollectJob: Job? = null
     private var longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
     private var triggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN
+    private var wakeFallbackRunnable: Runnable? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         ensureKeyFilterFlag()
+        Log.i(TAG, "service_connected keyFilterFlagApplied")
         eventCollectJob?.cancel()
         eventCollectJob = scope.launch {
             triggerManager.events.collect { event ->
@@ -69,6 +72,10 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 longPressThresholdMs = thresholdMs
                 triggerKey = settings.volumeTriggerKey
                 triggerManager.updateLongPressThresholdMs(thresholdMs)
+                Log.i(
+                    TAG,
+                    "trigger_settings_updated key=$triggerKey longPressThresholdMs=$longPressThresholdMs"
+                )
             }
         }
     }
@@ -81,21 +88,31 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode != triggerKey.toKeyCode()) return super.onKeyEvent(event)
+        val eventTimestampMs = resolveEventTimestampMs(event)
 
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
+                Log.d(
+                    TAG,
+                    "key_down keyCode=${event.keyCode} repeat=${event.repeatCount} eventTs=${event.eventTime} resolvedTs=$eventTimestampMs"
+                )
                 if (event.repeatCount == 0) {
                     beginVolumeGestureHold()
                     triggerKeyPressed = true
                     scheduleLongPressCheck()
                 }
-                triggerManager.onPressStart(event.eventTime)
+                triggerManager.onPressStart(eventTimestampMs)
             }
             KeyEvent.ACTION_UP -> {
+                Log.d(
+                    TAG,
+                    "key_up keyCode=${event.keyCode} eventTs=${event.eventTime} resolvedTs=$eventTimestampMs"
+                )
                 triggerKeyPressed = false
                 cancelLongPressCheck()
                 endVolumeGestureHold()
-                if (triggerManager.onPressEnd(event.eventTime)) {
+                if (triggerManager.onPressEnd(eventTimestampMs)) {
+                    Log.d(TAG, "short_press_detected replaying_volume")
                     replayVolumeIfNotDebounced()
                 }
             }
@@ -112,6 +129,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         cancelLongPressCheck()
         val r = Runnable {
             if (!triggerKeyPressed) return@Runnable
+            Log.d(TAG, "long_press_check_fired thresholdMs=$longPressThresholdMs")
             triggerManager.onPressStart(SystemClock.uptimeMillis())
         }
         longPressCheckRunnable = r
@@ -121,6 +139,20 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private fun cancelLongPressCheck() {
         longPressCheckRunnable?.let { volumeRestoreHandler.removeCallbacks(it) }
         longPressCheckRunnable = null
+    }
+
+    /**
+     * Some devices can report stale/invalid key event times while screen is off and locked.
+     * Use uptime fallback so long-press duration math remains reliable.
+     */
+    private fun resolveEventTimestampMs(event: KeyEvent): Long {
+        val nowMs = SystemClock.uptimeMillis()
+        val eventTimeMs = event.eventTime
+        return if (eventTimeMs in (nowMs - EVENT_TIME_MAX_DRIFT_MS)..(nowMs + EVENT_TIME_FUTURE_TOLERANCE_MS)) {
+            eventTimeMs
+        } else {
+            nowMs
+        }
     }
 
     /**
@@ -167,9 +199,11 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        Log.w(TAG, "service_destroyed")
         eventCollectJob?.cancel()
         settingsCollectJob?.cancel()
         cancelLongPressCheck()
+        cancelWakeFallbackCheck()
         endVolumeGestureHold()
         if (instance === this) {
             instance = null
@@ -180,9 +214,13 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     private fun ensureKeyFilterFlag() {
         val info = serviceInfo ?: return
-        if (info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS != 0) return
+        if (info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS != 0) {
+            Log.i(TAG, "key_filter_flag_already_enabled")
+            return
+        }
         info.flags = info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
         serviceInfo = info
+        Log.i(TAG, "key_filter_flag_enabled_dynamically")
     }
 
     private fun launchInputCard(traceId: String) {
@@ -202,16 +240,40 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
             putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, overlayFallback)
         }
         try {
+            Log.i(TAG, "launch_overlay_start traceId=$traceId")
             startActivity(intent)
+            scheduleWakeFallbackCheck(traceId)
         } catch (_: Exception) {
-            TriggerNotificationEntry.show(this)
+            Log.w(TAG, "launch_overlay_failed traceId=$traceId; showing fallback notification")
+            TriggerNotificationEntry.showWakeFallback(this, traceId)
         }
+    }
+
+    private fun scheduleWakeFallbackCheck(traceId: String) {
+        cancelWakeFallbackCheck()
+        val r = Runnable {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isInteractive) {
+                Log.w(TAG, "screen_still_off_after_launch traceId=$traceId; posting wake fallback")
+                TriggerNotificationEntry.showWakeFallback(this, traceId)
+            }
+        }
+        wakeFallbackRunnable = r
+        volumeRestoreHandler.postDelayed(r, WAKE_FALLBACK_CHECK_DELAY_MS)
+    }
+
+    private fun cancelWakeFallbackCheck() {
+        wakeFallbackRunnable?.let { volumeRestoreHandler.removeCallbacks(it) }
+        wakeFallbackRunnable = null
     }
 
     companion object {
         private const val TAG = "VolumeKeyA11yService"
         private const val SHORT_PRESS_VOLUME_DEBOUNCE_MS = 100L
         private const val VOLUME_RESTORE_INTERVAL_MS = 50L
+        private const val EVENT_TIME_MAX_DRIFT_MS = 60_000L
+        private const val EVENT_TIME_FUTURE_TOLERANCE_MS = 5_000L
+        private const val WAKE_FALLBACK_CHECK_DELAY_MS = 900L
 
         @Volatile
         var instance: VolumeKeyAccessibilityService? = null

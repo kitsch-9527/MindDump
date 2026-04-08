@@ -12,11 +12,14 @@ import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
+import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
 import java.util.UUID
 
 object TriggerNotificationEntry {
     private const val CHANNEL_ID = "minddump_trigger_fallback"
+    private const val WAKE_CHANNEL_ID = "minddump_trigger_wake_fallback"
     private const val NOTIFICATION_ID = 1001
+    private const val WAKE_NOTIFICATION_ID = 1002
 
     fun show(context: Context) {
         ensureChannel(context)
@@ -59,6 +62,33 @@ object TriggerNotificationEntry {
         manager.notify(NOTIFICATION_ID, notification)
     }
 
+    fun showWakeFallback(context: Context, traceId: String) {
+        ensureWakeChannel(context)
+        val overlayIntent = Intent(context, FlashNoteOverlayActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_NOTIFICATION)
+            putExtra(EXTRA_TRIGGER_TRACE_ID, traceId.ifBlank { UUID.randomUUID().toString() })
+        }
+        val fullScreenIntent = PendingIntent.getActivity(
+            context,
+            2,
+            overlayIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, WAKE_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(context.getString(R.string.fallback_notification_title))
+            .setContentText(context.getString(R.string.fallback_notification_content))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setContentIntent(fullScreenIntent)
+            .setFullScreenIntent(fullScreenIntent, true)
+            .build()
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(WAKE_NOTIFICATION_ID, notification)
+    }
+
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -67,6 +97,19 @@ object TriggerNotificationEntry {
             context.getString(R.string.fallback_notification_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT
         )
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun ensureWakeChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            WAKE_CHANNEL_ID,
+            context.getString(R.string.fallback_notification_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
         manager.createNotificationChannel(channel)
     }
 }

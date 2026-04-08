@@ -49,7 +49,12 @@ fun TriggerSettingsScreen(
     onOpenOverlaySettings: () -> Unit,
     onTestOverlayClick: () -> Unit,
     onTestOverlayOnDesktopClick: () -> Unit,
-    onOpenFlashCapsulePrototype: () -> Unit
+    onOpenFlashCapsulePrototype: () -> Unit,
+    isVolumeFgServiceRunning: Boolean,
+    onStartVolumeFgService: () -> Unit,
+    onStopVolumeFgService: () -> Unit,
+    onOpenBatteryOptimizationSettings: () -> Unit,
+    onRequestNotificationPermission: () -> Unit
 ) {
     val scroll = rememberScrollState()
     Scaffold(
@@ -271,6 +276,46 @@ fun TriggerSettingsScreen(
                 )
                 Button(onClick = onOpenFlashCapsulePrototype) {
                     Text(stringResource(R.string.flash_capsule_prototype_open))
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.volume_fg_test_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.volume_fg_test_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = if (isVolumeFgServiceRunning) {
+                        stringResource(R.string.volume_fg_test_status_running)
+                    } else {
+                        stringResource(R.string.volume_fg_test_status_stopped)
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = onStartVolumeFgService) {
+                        Text(stringResource(R.string.volume_fg_test_start))
+                    }
+                    Button(onClick = onStopVolumeFgService) {
+                        Text(stringResource(R.string.volume_fg_test_stop))
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Button(onClick = onRequestNotificationPermission) {
+                        Text(stringResource(R.string.volume_fg_test_grant_notification))
+                    }
+                }
+                Button(onClick = onOpenBatteryOptimizationSettings) {
+                    Text(stringResource(R.string.volume_fg_test_open_battery))
                 }
             }
         }
