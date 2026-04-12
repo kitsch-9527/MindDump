@@ -5,6 +5,12 @@ const val EXTRA_TRIGGER_TRACE_ID = "extra_trigger_trace_id"
 /** When true, [com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity] shows a compat hint. */
 const val EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT = "extra_flash_note_overlay_fallback_hint"
 
+/** Long-press volume capture: hold-to-talk until physical volume key is released. */
+const val EXTRA_VOLUME_HOLD_VOICE = "extra_volume_hold_voice"
+
+/** Session id paired with [VolumeHoldVoiceNotifier] for late overlay subscription. */
+const val EXTRA_VOLUME_HOLD_SESSION_ID = "extra_volume_hold_session_id"
+
 const val TRIGGER_SOURCE_VOLUME_KEY = "volume_key"
 const val TRIGGER_SOURCE_TILE = "tile"
 const val TRIGGER_SOURCE_NOTIFICATION = "notification"

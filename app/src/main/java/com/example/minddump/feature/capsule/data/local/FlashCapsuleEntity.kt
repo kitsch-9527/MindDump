@@ -27,6 +27,8 @@ data class FlashCapsuleEntity(
     val syncStatus: String,
     /** One of [ContentModeValues]. */
     val contentMode: String,
+    /** Absolute path to a local WAV recording, if any. */
+    val voiceRecordingPath: String? = null,
 )
 
 object CapsuleTypeValues {

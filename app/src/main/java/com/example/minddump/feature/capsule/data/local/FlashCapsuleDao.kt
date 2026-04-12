@@ -47,4 +47,13 @@ interface FlashCapsuleDao {
     /** Hard delete; child reminders are removed via ON DELETE CASCADE. */
     @Query("DELETE FROM flash_capsules WHERE id = :id")
     fun deleteById(id: Long): Int
+
+    @Query(
+        """
+        UPDATE flash_capsules
+        SET voiceRecordingPath = :path, updatedAt = :updatedAt
+        WHERE id = :id
+        """,
+    )
+    fun updateVoiceRecordingPath(id: Long, path: String?, updatedAt: Long): Int
 }

@@ -24,8 +24,14 @@ import com.example.minddump.feature.flashnote.data.trimmedNonBlankContent
 import com.example.minddump.feature.flashnote.domain.FlashNoteItem
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.domain.toFlashNoteItem
+import com.example.minddump.feature.quickinput.SherpaOfflineVoiceCapture
 import com.example.minddump.feature.quickinput.VoiceRecognitionManager
+import com.example.minddump.feature.quickinput.VoiceRecordingPcmToWav
+import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
+import com.example.minddump.trigger.data.VolumeHoldVoiceNotifier
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -98,6 +104,12 @@ class FlashNoteViewModel(
 
     private var voiceContributionInSession: Boolean = false
     private var voiceManager: VoiceRecognitionManager? = null
+    private val sherpaVoice: SherpaOfflineVoiceCapture? =
+        if (isCapsuleBackend && SherpaOnnxModelInstaller.isModelInstalled(application)) {
+            SherpaOfflineVoiceCapture(application)
+        } else {
+            null
+        }
     /** Activity (or other UI context) for [SpeechRecognizer] binding; falls back to application. */
     private var speechRecognizerHostContext: Context? = null
 
@@ -162,6 +174,16 @@ class FlashNoteViewModel(
     /** After explicit cancel: skip [flushOverlayDraftNow] so onStop does not re-insert the draft. */
     private var overlaySessionDiscarded: Boolean = false
 
+    private var volumeHoldVoiceRequested: Boolean = false
+    private var volumeHoldSessionId: Long = -1L
+    private var overlayVolumeHoldActive: Boolean = false
+    private var volumeHoldDraftPrefix: String = ""
+    private var volumeHoldPcmTemp: File? = null
+    private var volumeHoldReleaseCollectJob: Job? = null
+
+    private val _volumeHoldParams = MutableStateFlow(false to -1L)
+    val volumeHoldParams: StateFlow<Pair<Boolean, Long>> = _volumeHoldParams.asStateFlow()
+
     init {
         val id = initialEditNoteId
         if (id != null) {
@@ -177,6 +199,12 @@ class FlashNoteViewModel(
                         applyLoadedCapsule(capsule)
                     }
                 }
+            }
+        }
+        val offlineCapture = sherpaVoice
+        if (offlineCapture != null) {
+            viewModelScope.launch(Dispatchers.Default) {
+                offlineCapture.ensureEngineLoaded()
             }
         }
     }
@@ -243,20 +271,192 @@ class FlashNoteViewModel(
         navAutoSaveSourceKey = sourceKey
     }
 
+    fun bindVolumeHoldSession(requested: Boolean, sessionId: Long) {
+        volumeHoldReleaseCollectJob?.cancel()
+        volumeHoldReleaseCollectJob = null
+        volumeHoldVoiceRequested = requested && sessionId > 0L
+        volumeHoldSessionId = if (volumeHoldVoiceRequested) sessionId else -1L
+        _volumeHoldParams.value = volumeHoldVoiceRequested to volumeHoldSessionId
+        if (!volumeHoldVoiceRequested || !enableOverlayAutoSave) return
+        volumeHoldReleaseCollectJob = viewModelScope.launch {
+            delay(80)
+            if (VolumeHoldVoiceNotifier.consumeKeyUpIfMatches(volumeHoldSessionId)) {
+                onVolumeHoldKeyReleased()
+            }
+            VolumeHoldVoiceNotifier.volumeKeyReleased.collect { releasedSid ->
+                if (releasedSid == volumeHoldSessionId) {
+                    onVolumeHoldKeyReleased()
+                }
+            }
+        }
+    }
+
+    fun startVolumeHoldVoiceCapture() {
+        if (!enableOverlayAutoSave || !volumeHoldVoiceRequested) return
+        if (_editorMode.value != ContentModeValues.NOTE) {
+            _errorMessage.value =
+                getApplication<Application>().getString(R.string.volume_hold_note_mode_only)
+            return
+        }
+        val sv = sherpaVoice ?: return
+        if (!sv.isModelInstalled()) {
+            _errorMessage.value =
+                getApplication<Application>().getString(R.string.volume_hold_offline_required)
+            return
+        }
+        if (overlayVolumeHoldActive) return
+        viewModelScope.launch {
+            if (!sv.ensureEngineLoaded()) {
+                _errorMessage.value =
+                    getApplication<Application>().getString(R.string.volume_hold_offline_required)
+                return@launch
+            }
+            overlayVolumeHoldActive = true
+            voiceContributionInSession = true
+            volumeHoldDraftPrefix = _draft.value
+            val dir = File(getApplication<Application>().filesDir, "voice_captures").apply { mkdirs() }
+            val pcm = File(dir, "hold_${System.currentTimeMillis()}.pcm")
+            volumeHoldPcmTemp = pcm
+            _isVoiceListening.value = true
+            _errorMessage.value = null
+            val started = sv.startContinuousRecording(
+                pcmOutputFile = pcm,
+                onPartialText = { display ->
+                    _draft.value = mergeVolumeHoldDisplay(volumeHoldDraftPrefix, display)
+                    _errorMessage.value = null
+                    if (overlaySourceLabel != null) {
+                        scheduleOverlayDebouncedSave()
+                        scheduleVolumeKeyIdleAutosaveIfNeeded()
+                    }
+                },
+                onError = {
+                    overlayVolumeHoldActive = false
+                    _isVoiceListening.value = false
+                    cancelVolumeHoldPcmScratchFile()
+                    _errorMessage.value =
+                        getApplication<Application>().getString(R.string.capsule_voice_error)
+                },
+            )
+            if (!started) {
+                overlayVolumeHoldActive = false
+                _isVoiceListening.value = false
+                cancelVolumeHoldPcmScratchFile()
+                _errorMessage.value =
+                    getApplication<Application>().getString(R.string.capsule_voice_unavailable)
+            }
+        }
+    }
+
+    fun onVolumeHoldKeyReleased() {
+        if (!enableOverlayAutoSave || !volumeHoldVoiceRequested) return
+        if (!overlayVolumeHoldActive) return
+        overlayVolumeHoldActive = false
+        sherpaVoice?.stopRecording()
+        _isVoiceListening.value = false
+        val pcm = volumeHoldPcmTemp
+        volumeHoldPcmTemp = null
+        if (pcm == null || !pcm.isFile) return
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val len = pcm.length()
+                if (len < 1600L) {
+                    pcm.delete()
+                    return@launch
+                }
+                val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
+                VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000).fold(
+                    onSuccess = {
+                        val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
+                        val id = activeNoteId ?: draftNoteIdCreatedThisSession
+                        if (repo != null && id != null) {
+                            repo.updateVoiceRecordingPath(id, wav.absolutePath)
+                        } else {
+                            wav.delete()
+                        }
+                    },
+                    onFailure = {
+                        pcm.delete()
+                    },
+                )
+            } catch (_: Exception) {
+                pcm.delete()
+            }
+        }
+    }
+
+    private fun mergeVolumeHoldDisplay(prefix: String, transcript: String): String {
+        val t = transcript.trim()
+        if (t.isEmpty()) return prefix
+        val p = prefix.trimEnd()
+        return if (p.isEmpty()) t else "$p $t"
+    }
+
+    private fun cancelVolumeHoldPcmScratchFile() {
+        volumeHoldPcmTemp?.delete()
+        volumeHoldPcmTemp = null
+    }
+
+    private fun stopVolumeHoldVoiceForSessionReset() {
+        if (overlayVolumeHoldActive) {
+            overlayVolumeHoldActive = false
+            sherpaVoice?.stopRecording()
+            _isVoiceListening.value = false
+        }
+        cancelVolumeHoldPcmScratchFile()
+    }
+
     fun onVoiceToggle() {
         if (!isCapsuleBackend) return
         if (_isVoiceListening.value) {
-            voiceManager?.stopListening()
-            _isVoiceListening.value = false
+            if (overlayVolumeHoldActive) {
+                onVolumeHoldKeyReleased()
+            } else {
+                sherpaVoice?.stopRecording()
+                voiceManager?.stopListening()
+                _isVoiceListening.value = false
+            }
             return
         }
+        _errorMessage.value = null
+        val sv = sherpaVoice
+        if (sv != null) {
+            viewModelScope.launch {
+                if (!sv.ensureEngineLoaded()) {
+                    startSystemVoiceRecognizerForToggle()
+                    return@launch
+                }
+                val started = sv.startRecording(
+                    onPartialText = { },
+                    onFinalText = { text ->
+                        appendVoiceFinal(text)
+                        sv.stopRecording()
+                        _isVoiceListening.value = false
+                    },
+                    onError = {
+                        sv.stopRecording()
+                        _isVoiceListening.value = false
+                        _errorMessage.value =
+                            getApplication<Application>().getString(R.string.capsule_voice_error)
+                    },
+                )
+                if (started) {
+                    _isVoiceListening.value = true
+                } else {
+                    startSystemVoiceRecognizerForToggle()
+                }
+            }
+            return
+        }
+        startSystemVoiceRecognizerForToggle()
+    }
+
+    private fun startSystemVoiceRecognizerForToggle() {
         val manager = ensureVoiceManager() ?: return
         if (!manager.isAvailable()) {
             _errorMessage.value =
                 getApplication<Application>().getString(R.string.capsule_voice_unavailable)
             return
         }
-        _errorMessage.value = null
         val host = speechRecognizerHostContext ?: getApplication<Application>()
         if (!manager.startListening(host)) {
             _errorMessage.value =
@@ -637,6 +837,10 @@ class FlashNoteViewModel(
         if (!enableOverlayAutoSave) return
         overlayAutoSaveJob?.cancel()
         overlayVolumeIdleAutosaveJob?.cancel()
+        volumeHoldReleaseCollectJob?.cancel()
+        volumeHoldReleaseCollectJob = null
+        stopVolumeHoldVoiceForSessionReset()
+        sherpaVoice?.stopRecording()
         voiceManager?.stopListening()
         _isVoiceListening.value = false
         voiceContributionInSession = false
@@ -815,6 +1019,10 @@ class FlashNoteViewModel(
     override fun onCleared() {
         navEditAutoSaveJob?.cancel()
         speechRecognizerHostContext = null
+        volumeHoldReleaseCollectJob?.cancel()
+        volumeHoldReleaseCollectJob = null
+        stopVolumeHoldVoiceForSessionReset()
+        sherpaVoice?.release()
         voiceManager?.stopListening()
         voiceManager = null
         super.onCleared()

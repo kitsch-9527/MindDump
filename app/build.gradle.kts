@@ -16,7 +16,7 @@ private val sherpaOnnxAarFile: File =
 
 /** Bundled into APK as `assets/models/...` (see SherpaOnnxModelInstaller). */
 private val sherpaAsrModelArchiveName =
-    "sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2"
+    "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
 private val sherpaAsrModelArchiveUrl =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$sherpaAsrModelArchiveName"
 private val sherpaAsrModelAssetFile: File =

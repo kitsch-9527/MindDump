@@ -15,4 +15,5 @@ data class FlashCapsule(
     val noteId: String?,
     val syncStatus: String,
     val contentMode: String,
+    val voiceRecordingPath: String? = null,
 )

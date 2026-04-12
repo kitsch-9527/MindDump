@@ -52,6 +52,7 @@ import com.example.minddump.feature.flashnote.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
 import com.example.minddump.settings.AccessibilityStatusChecker
+import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.TriggerSettingsStore
@@ -347,7 +348,10 @@ private fun FlashNoteEditorRoute(
     val reminders by vm.reminders.collectAsState()
     val reminderScheduledText = stringResource(R.string.reminder_scheduled)
     val isNewNoteRoute = !vm.isEditMode
-    val voiceAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
+    val voiceAvailable = remember(context) {
+        SpeechRecognizer.isRecognitionAvailable(context) ||
+            SherpaOnnxModelInstaller.isModelInstalled(context)
+    }
     val requestRecordAudio = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->

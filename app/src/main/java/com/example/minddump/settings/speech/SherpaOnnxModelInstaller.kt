@@ -24,33 +24,23 @@ internal object SherpaOnnxModelInstaller {
     const val PROGRESS_INDETERMINATE_DOWNLOAD = -1
     const val PROGRESS_EXTRACTING = -2
 
-    /** Streaming Zipformer transducer, Chinese + English mixed (see sherpa-onnx ASR model list). */
-    const val MODEL_DIR_NAME = "sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16"
+    /**
+     * Non-streaming SenseVoice ASR (中英日韩粤). Punctuation comes from inverse text normalization (ITN);
+     * see sherpa-onnx SenseVoice pretrained docs (`use_itn` / `useInverseTextNormalization`).
+     */
+    const val MODEL_DIR_NAME = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17"
     /**
      * Place the model archive at:
-     * app/src/main/assets/models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
+     * app/src/main/assets/models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
      */
     private const val BUNDLED_MODEL_ASSET_PATH =
-        "models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2"
+        "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
     private const val MODEL_ARCHIVE =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" +
-            "sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2"
+            "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
 
     fun modelDirectory(context: Context): File =
         File(context.filesDir, "sherpa_onnx_models/$MODEL_DIR_NAME")
-
-    private data class RequiredModelFile(
-        val name: String,
-        val minBytes: Long,
-    )
-
-    private val requiredModelFiles = listOf(
-        // Protect against partial extraction/download being treated as "installed".
-        RequiredModelFile("encoder-epoch-99-avg-1.int8.onnx", 10L * 1024 * 1024),
-        RequiredModelFile("decoder-epoch-99-avg-1.onnx", 1L * 1024 * 1024),
-        RequiredModelFile("joiner-epoch-99-avg-1.int8.onnx", 512L * 1024),
-        RequiredModelFile("tokens.txt", 1024L),
-    )
 
     fun isModelInstalled(context: Context): Boolean {
         val dir = modelDirectory(context)
@@ -76,7 +66,7 @@ internal object SherpaOnnxModelInstaller {
             return@withContext Result.success(Unit)
         }
         modelsRoot.mkdirs()
-        val archiveFile = File(context.cacheDir, "sherpa_streaming_bilingual_zh_en.tar.bz2")
+        val archiveFile = File(context.cacheDir, "sherpa_sense_voice_int8_2024_07_17.tar.bz2")
         val tempExtractRoot = context.cacheDir.resolve("sherpa_extract_tmp_${System.currentTimeMillis()}")
         try {
             runCatching {
@@ -196,10 +186,15 @@ internal object SherpaOnnxModelInstaller {
 
     private fun isModelDirectoryComplete(dir: File): Boolean {
         if (!dir.isDirectory) return false
-        return requiredModelFiles.all { file ->
-            val f = File(dir, file.name)
-            f.isFile && f.length() >= file.minBytes
-        }
+        val tokens = File(dir, "tokens.txt")
+        if (!tokens.isFile || tokens.length() < 1024L) return false
+        val int8 = File(dir, "model.int8.onnx")
+        val fp32 = File(dir, "model.onnx")
+        // Guard against partial downloads/extracts (approximate minimum sizes).
+        val hasOnnx =
+            (int8.isFile && int8.length() >= 20L * 1024 * 1024) ||
+                (fp32.isFile && fp32.length() >= 40L * 1024 * 1024)
+        return hasOnnx
     }
 
     /**

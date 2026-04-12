@@ -2,13 +2,13 @@
 
 Gradle task `downloadSherpaAsrModel` runs before `preBuild` and downloads the archive into:
 
-- `app/src/main/assets/models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2`
+- `app/src/main/assets/models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2`
 
 So the install package includes the compressed model without committing the large file to Git (see root `.gitignore`).
 
 Source URL (official release):
 
-- `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2`
+- `https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2`
 
 ## Manual override
 

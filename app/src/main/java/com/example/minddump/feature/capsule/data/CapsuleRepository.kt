@@ -11,6 +11,7 @@ import com.example.minddump.feature.capsule.data.local.TodoItemEntity
 import com.example.minddump.feature.capsule.domain.FlashCapsule
 import com.example.minddump.feature.capsule.domain.TodoItem
 import com.example.minddump.feature.capsule.domain.TodoProgress
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -227,8 +228,22 @@ class CapsuleRepository(
     }
 
     suspend fun deleteHardById(id: Long) = withContext(Dispatchers.IO) {
+        capsuleDao.getById(id)?.voiceRecordingPath?.let { path ->
+            runCatching { File(path).delete() }
+        }
         capsuleDao.deleteById(id)
     }
+
+    suspend fun updateVoiceRecordingPath(id: Long, path: String?): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (capsuleDao.getById(id) == null) {
+                return@withContext Result.failure(CapsuleNotFoundException(id))
+            }
+            val now = System.currentTimeMillis()
+            val rows = capsuleDao.updateVoiceRecordingPath(id, path, now)
+            if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+            else Result.success(Unit)
+        }
 
     fun observeDeletedDesc(): Flow<List<FlashCapsule>> =
         capsuleDao.observeDeletedDesc().map { list -> list.map { it.toDomain() } }
@@ -365,6 +380,7 @@ private fun FlashCapsuleEntity.toDomain(): FlashCapsule = FlashCapsule(
     noteId = noteId,
     syncStatus = syncStatus,
     contentMode = contentMode,
+    voiceRecordingPath = voiceRecordingPath,
 )
 
 private fun TodoItemEntity.toDomain(): TodoItem = TodoItem(

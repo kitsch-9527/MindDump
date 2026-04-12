@@ -34,8 +34,11 @@ import androidx.core.content.ContextCompat
 import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
+import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.ui.theme.MindDumpTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -64,6 +67,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
             ?: getString(R.string.overlay_test_source_label)
 
+        vm.bindVolumeHoldSession(
+            intent?.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) == true,
+            intent?.getLongExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L) ?: -1L,
+        )
+
         applySystemBarStyleForUiMode()
         configureLockscreenBehavior()
 
@@ -91,15 +99,44 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 val editorMode by vm.editorMode.collectAsState()
                 val isVoiceListening by vm.isVoiceListening.collectAsState()
                 val voiceAvailable = remember(context) {
-                    SpeechRecognizer.isRecognitionAvailable(context)
+                    SpeechRecognizer.isRecognitionAvailable(context) ||
+                        SherpaOnnxModelInstaller.isModelInstalled(context)
                 }
                 val requestRecordAudio = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { granted ->
                     if (granted) vm.onVoiceToggle()
                 }
+                val requestHoldMic = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) {
+                        vm.startVolumeHoldVoiceCapture()
+                    } else {
+                        Toast.makeText(
+                            this@FlashNoteOverlayActivity,
+                            getString(R.string.volume_hold_mic_denied),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
 
                 val activity = this@FlashNoteOverlayActivity
+                val volumeHold by vm.volumeHoldParams.collectAsState()
+                LaunchedEffect(volumeHold) {
+                    val (req, sid) = volumeHold
+                    if (!req || sid <= 0L) return@LaunchedEffect
+                    when (
+                        ContextCompat.checkSelfPermission(
+                            activity,
+                            Manifest.permission.RECORD_AUDIO,
+                        )
+                    ) {
+                        PackageManager.PERMISSION_GRANTED -> vm.startVolumeHoldVoiceCapture()
+                        else -> requestHoldMic.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+
                 LaunchedEffect(vm) {
                     vm.saveSucceeded.collect {
                         Toast.makeText(
@@ -163,6 +200,10 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         runBlocking {
             vm.resetOverlaySessionForNewTrigger()
         }
+        vm.bindVolumeHoldSession(
+            intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false),
+            intent.getLongExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L),
+        )
         if (intent.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)) {
             Toast.makeText(
                 this,

@@ -16,12 +16,15 @@ import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.settings.DEFAULT_LONG_PRESS_THRESHOLD_MS
 import com.example.minddump.settings.MAX_LONG_PRESS_THRESHOLD_MS
 import com.example.minddump.settings.MIN_LONG_PRESS_THRESHOLD_MS
 import com.example.minddump.settings.TriggerSettingsStore
 import com.example.minddump.settings.VolumeTriggerKey
+import com.example.minddump.trigger.data.VolumeHoldVoiceNotifier
 import com.example.minddump.trigger.data.VolumeKeyTriggerManager
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -111,6 +114,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 triggerKeyPressed = false
                 cancelLongPressCheck()
                 endVolumeGestureHold()
+                VolumeHoldVoiceNotifier.notifyVolumeTriggerKeyUp()
                 if (triggerManager.onPressEnd(eventTimestampMs)) {
                     Log.d(TAG, "short_press_detected replaying_volume")
                     replayVolumeIfNotDebounced()
@@ -231,6 +235,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     /** Fallback when the accessibility overlay capsule cannot be shown (API or ROM). */
     private fun launchFlashNoteOverlayActivity(traceId: String, overlayFallback: Boolean = false) {
+        val holdSessionId = VolumeHoldVoiceNotifier.allocateSessionForLaunch()
         val intent = Intent(this, FlashNoteOverlayActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -238,6 +243,8 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
             putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_VOLUME_KEY)
             putExtra(EXTRA_TRIGGER_TRACE_ID, traceId)
             putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, overlayFallback)
+            putExtra(EXTRA_VOLUME_HOLD_VOICE, true)
+            putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, holdSessionId)
         }
         try {
             Log.i(TAG, "launch_overlay_start traceId=$traceId")

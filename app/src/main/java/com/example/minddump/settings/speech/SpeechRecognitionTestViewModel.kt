@@ -7,16 +7,16 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.k2fsa.sherpa.onnx.OnlineModelConfig
-import com.k2fsa.sherpa.onnx.OnlineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
-import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
-import com.k2fsa.sherpa.onnx.getEndpointConfig
+import com.k2fsa.sherpa.onnx.HomophoneReplacerConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.getFeatureConfig
-import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,19 +45,11 @@ enum class SherpaPhase {
 }
 
 class SpeechRecognitionTestViewModel(application: Application) : AndroidViewModel(application) {
-    private data class TransducerFiles(
-        val encoder: File,
-        val decoder: File,
-        val joiner: File,
-        val tokens: File,
-    )
-
-
     private val mainHandler = Handler(Looper.getMainLooper())
     private val _sherpaUi = MutableStateFlow(SherpaTestUiState())
     val sherpaUi: StateFlow<SherpaTestUiState> = _sherpaUi.asStateFlow()
 
-    private var recognizer: OnlineRecognizer? = null
+    private var recognizer: OfflineRecognizer? = null
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
     private val isRecording = AtomicBoolean(false)
@@ -152,32 +144,36 @@ class SpeechRecognitionTestViewModel(application: Application) : AndroidViewMode
             val loaded = withContext(Dispatchers.Default) {
                 runCatching {
                     val modelDir = SherpaOnnxModelInstaller.modelDirectory(getApplication())
-                    val files = resolveTransducerFiles(modelDir)
+                    val files = resolveSherpaOnnxOfflineAsrModelFiles(modelDir)
                         ?: error("Model files are incomplete. Please re-download the model.")
-                    val config = OnlineRecognizerConfig(
-                        featConfig = getFeatureConfig(sampleRate = 16_000, featureDim = 80),
-                        modelConfig = OnlineModelConfig(
-                            transducer = OnlineTransducerModelConfig(
-                                encoder = files.encoder.absolutePath,
-                                decoder = files.decoder.absolutePath,
-                                joiner = files.joiner.absolutePath,
-                            ),
-                            tokens = files.tokens.absolutePath,
-                            numThreads = 2,
-                            debug = false,
-                            provider = "cpu",
-                            modelType = "",
+                    val modelConfig = OfflineModelConfig(
+                        senseVoice = OfflineSenseVoiceModelConfig(
+                            model = files.model.absolutePath,
+                            language = "zh",
+                            useInverseTextNormalization = true,
                         ),
-                        endpointConfig = getEndpointConfig(),
-                        enableEndpoint = true,
+                        tokens = files.tokens.absolutePath,
+                        numThreads = 2,
+                        debug = false,
+                        provider = "cpu",
+                        modelType = "",
+                    )
+                    val config = OfflineRecognizerConfig(
+                        featConfig = getFeatureConfig(sampleRate = 16_000, featureDim = 80),
+                        modelConfig = modelConfig,
+                        hr = HomophoneReplacerConfig(),
                         decodingMethod = "greedy_search",
+                        maxActivePaths = 4,
+                        hotwordsFile = "",
+                        hotwordsScore = 1.5f,
                         ruleFsts = "",
                         ruleFars = "",
+                        blankPenalty = 0.0f,
                     )
                     val old = recognizer
                     recognizer = null
                     old?.release()
-                    OnlineRecognizer(assetManager = null, config = config)
+                    OfflineRecognizer(assetManager = null, config = config)
                 }
             }
             loaded.fold(
@@ -201,37 +197,6 @@ class SpeechRecognitionTestViewModel(application: Application) : AndroidViewMode
                 },
             )
         }
-    }
-
-    private fun resolveTransducerFiles(modelDir: File): TransducerFiles? {
-        val tokens = File(modelDir, "tokens.txt").takeIf { it.isFile && it.length() > 0 } ?: return null
-        val decoder = File(modelDir, "decoder-epoch-99-avg-1.onnx")
-            .takeIf { it.isFile && it.length() > 0 } ?: return null
-        val int8Encoder = File(modelDir, "encoder-epoch-99-avg-1.int8.onnx")
-        val int8Joiner = File(modelDir, "joiner-epoch-99-avg-1.int8.onnx")
-        if (int8Encoder.isFile && int8Encoder.length() > 0 &&
-            int8Joiner.isFile && int8Joiner.length() > 0
-        ) {
-            return TransducerFiles(
-                encoder = int8Encoder,
-                decoder = decoder,
-                joiner = int8Joiner,
-                tokens = tokens,
-            )
-        }
-        val fp32Encoder = File(modelDir, "encoder-epoch-99-avg-1.onnx")
-        val fp32Joiner = File(modelDir, "joiner-epoch-99-avg-1.onnx")
-        if (fp32Encoder.isFile && fp32Encoder.length() > 0 &&
-            fp32Joiner.isFile && fp32Joiner.length() > 0
-        ) {
-            return TransducerFiles(
-                encoder = fp32Encoder,
-                decoder = decoder,
-                joiner = fp32Joiner,
-                tokens = tokens,
-            )
-        }
-        return null
     }
 
     /** Call after model already on disk (e.g. returning to screen). */
@@ -284,47 +249,64 @@ class SpeechRecognitionTestViewModel(application: Application) : AndroidViewMode
         }
 
         recordThread = Thread({
+            var acc = FloatArray(sampleRate * 5)
+            var accLen = 0
+            var lastLiveDecodeUptimeMs = 0L
             val bufferSize = (0.1 * sampleRate).toInt()
             val buffer = ShortArray(bufferSize)
-            val stream = rec.createStream()
-            var idx = 0
-            var lastCommitted = ""
             try {
                 while (isRecording.get()) {
                     val n = ar.read(buffer, 0, buffer.size)
                     if (n <= 0) continue
-                    val samples = FloatArray(n) { buffer[it] / 32768.0f }
-                    stream.acceptWaveform(samples, sampleRate)
-                    while (rec.isReady(stream)) {
-                        rec.decode(stream)
+                    if (accLen + n > acc.size) {
+                        acc = acc.copyOf((accLen + n) * 2)
                     }
-                    val endpoint = rec.isEndpoint(stream)
-                    var text = rec.getResult(stream).text
-                    if (endpoint) {
-                        rec.reset(stream)
-                        if (text.isNotBlank()) {
-                            lastCommitted = if (lastCommitted.isBlank()) {
-                                "$idx: $text"
-                            } else {
-                                "$lastCommitted\n$idx: $text"
+                    var w = accLen
+                    for (i in 0 until n) {
+                        acc[w++] = buffer[i] / 32768.0f
+                    }
+                    accLen = w
+                    val now = SystemClock.uptimeMillis()
+                    if (accLen >= MIN_SAMPLES_FOR_LIVE_DECODE &&
+                        now - lastLiveDecodeUptimeMs >= LIVE_DECODE_INTERVAL_MS
+                    ) {
+                        lastLiveDecodeUptimeMs = now
+                        val text = decodeSamples(rec, acc, accLen, sampleRate)
+                        mainHandler.post {
+                            _sherpaUi.update { st ->
+                                st.copy(liveText = text, historyText = "")
                             }
-                            idx++
-                            text = ""
-                        }
-                    }
-                    val live = text
-                    val hist = lastCommitted
-                    mainHandler.post {
-                        _sherpaUi.update { st ->
-                            st.copy(liveText = live, historyText = hist)
                         }
                     }
                 }
+                val text = decodeSamples(rec, acc, accLen, sampleRate)
+                mainHandler.post {
+                    _sherpaUi.update { st ->
+                        st.copy(liveText = text, historyText = "")
+                    }
+                }
             } finally {
-                stream.release()
             }
         }, "sherpa-asr").also { it.start() }
         return true
+    }
+
+    private fun decodeSamples(
+        rec: OfflineRecognizer,
+        samples: FloatArray,
+        sampleCount: Int,
+        sampleRate: Int,
+    ): String {
+        if (sampleCount <= 0) return ""
+        val chunk = samples.copyOf(sampleCount)
+        val stream = rec.createStream()
+        return try {
+            stream.acceptWaveform(chunk, sampleRate)
+            rec.decode(stream)
+            rec.getResult(stream).text.trim()
+        } finally {
+            stream.release()
+        }
     }
 
     private fun stopSherpaRecordingInternal() {
@@ -371,5 +353,10 @@ class SpeechRecognitionTestViewModel(application: Application) : AndroidViewMode
         audioRecord = null
         recognizer?.release()
         recognizer = null
+    }
+
+    companion object {
+        private const val LIVE_DECODE_INTERVAL_MS = 450L
+        private const val MIN_SAMPLES_FOR_LIVE_DECODE = 8000
     }
 }

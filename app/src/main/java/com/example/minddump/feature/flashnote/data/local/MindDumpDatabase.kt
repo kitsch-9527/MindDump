@@ -23,7 +23,7 @@ import com.example.minddump.settings.data.local.TriggerSettingsEntity
         ReminderEntity::class,
         TodoItemEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class MindDumpDatabase : RoomDatabase() {
@@ -181,6 +181,17 @@ abstract class MindDumpDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    ALTER TABLE flash_capsules
+                    ADD COLUMN voiceRecordingPath TEXT
+                    """.trimIndent(),
+                )
+            }
+        }
+
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // Remove deprecated trigger_settings.volumeIdleAutosaveMs column by table rebuild.
@@ -227,6 +238,7 @@ abstract class MindDumpDatabase : RoomDatabase() {
                 MIGRATION_3_4,
                 MIGRATION_4_5,
                 MIGRATION_5_6,
+                MIGRATION_6_7,
             ).build()
     }
 }
