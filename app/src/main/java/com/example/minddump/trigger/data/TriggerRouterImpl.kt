@@ -11,6 +11,9 @@ class TriggerRouterImpl : TriggerRouter {
     private val _latestIntent = MutableStateFlow<CaptureIntent?>(null)
     override val latestIntent: StateFlow<CaptureIntent?> = _latestIntent.asStateFlow()
 
+    private val _pendingCapsuleDetailId = MutableStateFlow<Long?>(null)
+    override val pendingCapsuleDetailId: StateFlow<Long?> = _pendingCapsuleDetailId.asStateFlow()
+
     override fun routeFromTrigger(source: String, traceId: String) {
         val resolvedSource = when (source) {
             "volume_key" -> TriggerSource.VOLUME_KEY
@@ -26,5 +29,13 @@ class TriggerRouterImpl : TriggerRouter {
 
     override fun consumeCurrentIntent() {
         _latestIntent.value = null
+    }
+
+    override fun requestOpenCapsuleDetail(capsuleId: Long) {
+        _pendingCapsuleDetailId.value = capsuleId
+    }
+
+    override fun consumePendingCapsuleDetail() {
+        _pendingCapsuleDetailId.value = null
     }
 }

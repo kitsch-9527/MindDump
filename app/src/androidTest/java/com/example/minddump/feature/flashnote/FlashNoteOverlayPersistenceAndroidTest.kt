@@ -8,6 +8,7 @@ import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
+import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import kotlinx.coroutines.delay
@@ -62,7 +63,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayFlush_persistsWithoutDebounceWait() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true
@@ -78,7 +79,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayDebounce_persistsLatestAfterQuietWindow() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true
@@ -98,7 +99,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayDiscard_removesSessionDraft() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true
@@ -114,7 +115,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayDiscard_thenFlushDoesNotReinsert() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true
@@ -136,7 +137,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayDiscard_beforePersist_flushDoesNotInsert() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true
@@ -151,7 +152,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayVolumeIdleAutosave_persistsAfterDelayWithoutSaveClick() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true,
@@ -168,7 +169,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayResetForNewTrigger_clearsDraftAndStartsNewPersistSession() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true
@@ -188,7 +189,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     fun overlayTileHasNoVolumeIdleAutosaveTimer() = runBlocking {
         val vm = FlashNoteViewModel(
             app,
-            repository,
+            QuickCaptureBackend.FlashNotes(repository),
             null,
             TRIGGER_SOURCE_TILE,
             enableOverlayAutoSave = true,

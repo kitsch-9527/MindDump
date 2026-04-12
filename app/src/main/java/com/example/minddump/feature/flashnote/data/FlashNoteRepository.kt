@@ -131,7 +131,8 @@ private fun FlashNoteEntity.toItem(): FlashNoteItem = FlashNoteItem(
     content = content,
     source = source,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    capsuleType = null,
 )
 
 class EmptyNoteContentException : Exception("empty_note_content")

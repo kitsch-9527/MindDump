@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         AppModule.init(applicationContext)
         updateLockscreenPresentation(intent)
         handleTriggerIntent(intent)
+        handleOpenCapsuleDetail(intent)
         enableEdgeToEdge()
         setContent {
             MindDumpTheme {
@@ -46,14 +47,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         updateLockscreenPresentation(intent)
         handleTriggerIntent(intent)
+        handleOpenCapsuleDetail(intent)
     }
 
     private fun handleTriggerIntent(intent: Intent?) {
         val source = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: return
         val traceId = intent.getStringExtra(EXTRA_TRIGGER_TRACE_ID) ?: UUID.randomUUID().toString()
         AppModule.triggerRouter.routeFromTrigger(source = source, traceId = traceId)
+    }
+
+    private fun handleOpenCapsuleDetail(intent: Intent?) {
+        val id = intent?.getLongExtra(EXTRA_OPEN_CAPSULE_DETAIL_ID, -1L) ?: -1L
+        if (id < 0L) return
+        AppModule.triggerRouter.requestOpenCapsuleDetail(id)
+        intent?.removeExtra(EXTRA_OPEN_CAPSULE_DETAIL_ID)
+    }
+
+    companion object {
+        const val EXTRA_OPEN_CAPSULE_DETAIL_ID = "com.example.minddump.extra.OPEN_CAPSULE_DETAIL_ID"
     }
 
     private fun updateLockscreenPresentation(intent: Intent?) {

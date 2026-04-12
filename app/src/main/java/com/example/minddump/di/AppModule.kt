@@ -1,6 +1,8 @@
 package com.example.minddump.di
 
 import android.content.Context
+import com.example.minddump.feature.capsule.data.CapsuleRepository
+import com.example.minddump.feature.capsule.data.ReminderRepository
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.settings.AccessibilityStatusChecker
 import com.example.minddump.settings.TriggerSettingsStore
@@ -23,6 +25,14 @@ object AppModule {
 
     val flashNoteRepository: FlashNoteRepository by lazy {
         RepositoryModule.provideFlashNoteRepository(requireContext())
+    }
+
+    val capsuleRepository: CapsuleRepository by lazy {
+        RepositoryModule.provideCapsuleRepository(requireContext())
+    }
+
+    val reminderRepository: ReminderRepository by lazy {
+        RepositoryModule.provideReminderRepository(requireContext())
     }
 
     fun init(context: Context) {

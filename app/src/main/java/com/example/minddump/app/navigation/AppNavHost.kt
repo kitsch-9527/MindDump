@@ -1,10 +1,15 @@
 package com.example.minddump.app.navigation
 
+import android.Manifest
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.SpeechRecognizer
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -15,7 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -27,12 +35,20 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.minddump.R
 import com.example.minddump.di.AppModule
+import com.example.minddump.feature.capsule.ui.CapsuleDetailScreen
+import com.example.minddump.feature.capsule.ui.CapsuleDetailViewModel
+import com.example.minddump.feature.capsule.ui.CapsuleDetailViewModelFactory
+import com.example.minddump.feature.capsule.ui.CapsuleTrashScreen
+import com.example.minddump.feature.capsule.ui.CapsuleTrashViewModel
+import com.example.minddump.feature.capsule.ui.CapsuleTrashViewModelFactory
 import com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeDemoScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteListScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModelFactory
 import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
 import com.example.minddump.feature.flashnote.ui.FlashNoteScreen
+import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
+import com.example.minddump.feature.flashnote.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
 import com.example.minddump.settings.AccessibilityStatusChecker
@@ -49,6 +65,10 @@ private const val ROUTE_FLASH_NOTE = "flash_note/{source}/{traceId}"
 private const val ROUTE_FLASH_NOTE_LIST = "flash_note_list"
 private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}"
 private const val ROUTE_FLASH_CAPSULE_PROTOTYPE = "flash_capsule_prototype"
+private const val ROUTE_CAPSULE_DETAIL = "capsule_detail/{capsuleId}"
+private const val ROUTE_CAPSULE_TRASH = "capsule_trash"
+
+private const val THIRTY_DAYS_MS: Long = 30L * 24 * 60 * 60 * 1000
 
 @Composable
 fun AppNavHost(
@@ -61,10 +81,12 @@ fun AppNavHost(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val lifecycleOwner = context as LifecycleOwner
     val coroutineScope = rememberCoroutineScope()
     val settings by settingsStore.settingsFlow.collectAsState(initial = TriggerSettings())
     val latestIntent by router.latestIntent.collectAsState()
+    val pendingCapsuleDetailId by router.pendingCapsuleDetailId.collectAsState()
 
     LaunchedEffect(latestIntent?.traceId, lifecycleOwner) {
         val intent = latestIntent ?: return@LaunchedEffect
@@ -78,11 +100,22 @@ fun AppNavHost(
         router.consumeCurrentIntent()
     }
 
+    LaunchedEffect(pendingCapsuleDetailId, lifecycleOwner) {
+        val id = pendingCapsuleDetailId ?: return@LaunchedEffect
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            return@LaunchedEffect
+        }
+        navController.navigate("capsule_detail/$id") { launchSingleTop = true }
+        router.consumePendingCapsuleDetail()
+    }
+
     NavHost(
         navController = navController,
         startDestination = ROUTE_FLASH_NOTE_LIST
     ) {
         composable(ROUTE_SETTINGS) {
+            val overlayTestSourceLabel = stringResource(R.string.overlay_test_source_label)
+            val overlayDesktopTestSourceLabel = stringResource(R.string.overlay_desktop_test_source_label)
             var hasOverlayPermission by remember {
                 mutableStateOf(OverlayPermissionHelper.canDrawOverlays(context))
             }
@@ -134,7 +167,7 @@ fun AppNavHost(
                     val intent = Intent(context, FlashNoteOverlayActivity::class.java).apply {
                         putExtra(
                             EXTRA_TRIGGER_SOURCE,
-                            context.getString(R.string.overlay_test_source_label)
+                            overlayTestSourceLabel,
                         )
                         putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
                         putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)
@@ -152,7 +185,7 @@ fun AppNavHost(
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                         putExtra(
                             EXTRA_TRIGGER_SOURCE,
-                            appContext.getString(R.string.overlay_desktop_test_source_label)
+                            overlayDesktopTestSourceLabel,
                         )
                         putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
                         putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)
@@ -188,9 +221,14 @@ fun AppNavHost(
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
             val listVm: FlashNoteListViewModel = viewModel(
-                factory = FlashNoteListViewModelFactory(AppModule.flashNoteRepository)
+                factory = FlashNoteListViewModelFactory(
+                    QuickCaptureBackend.Capsules(AppModule.capsuleRepository),
+                    AppModule.reminderRepository,
+                )
             )
             val items by listVm.items.collectAsState()
+            val searchQuery by listVm.searchQuery.collectAsState()
+            val typeFilter by listVm.capsuleTypeFilter.collectAsState()
             FlashNoteListScreen(
                 items = items,
                 isAccessibilityEnabled = isAccessibilityEnabled,
@@ -199,12 +237,115 @@ fun AppNavHost(
                 onOpenOverlaySettings = onOpenOverlaySettings,
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onOpenNote = { id ->
-                    navController.navigate("flash_note_edit/$id")
+                    navController.navigate("capsule_detail/$id")
                 },
                 onDeleteNote = { id -> listVm.deleteNote(id) },
                 onAddNote = {
                     navController.navigate("flash_note/$TRIGGER_SOURCE_HOME_LIST/${UUID.randomUUID()}")
+                },
+                searchQuery = searchQuery,
+                onSearchQueryChange = listVm::setSearchQuery,
+                typeFilter = typeFilter,
+                onTypeFilterChange = listVm::setCapsuleTypeFilter,
+                showCapsuleManagement = true,
+                onOpenTrash = { navController.navigate(ROUTE_CAPSULE_TRASH) },
+            )
+        }
+        composable(
+            route = ROUTE_CAPSULE_DETAIL,
+            arguments = listOf(navArgument("capsuleId") { type = NavType.LongType }),
+        ) { entry ->
+            val capsuleId = entry.arguments?.getLong("capsuleId") ?: return@composable
+            val reminderScheduledText = stringResource(R.string.reminder_scheduled)
+            val saveFailedText = stringResource(R.string.flash_note_error_save_failed)
+            val deleteDoneText = stringResource(R.string.capsule_detail_delete_done)
+            val detailVm: CapsuleDetailViewModel = viewModel(
+                key = "capsule-detail-$capsuleId",
+                factory = CapsuleDetailViewModelFactory(
+                    AppModule.capsuleRepository,
+                    AppModule.reminderRepository,
+                    capsuleId,
+                ),
+            )
+            val capsule by detailVm.capsule.collectAsState()
+            val reminders by detailVm.reminders.collectAsState()
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner, detailVm) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        detailVm.refresh()
+                    }
                 }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+            CapsuleDetailScreen(
+                capsule = capsule,
+                reminders = reminders,
+                onScheduleReminderAt = { millis ->
+                    detailVm.scheduleReminderAt(millis) { result ->
+                        if (result.isSuccess) {
+                            Toast.makeText(
+                                context,
+                                reminderScheduledText,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            val key = result.exceptionOrNull()?.message.orEmpty()
+                            val msgRes = when (key) {
+                                "time_too_soon" -> R.string.reminder_error_time_too_soon
+                                "capsule_deleted" -> R.string.reminder_error_capsule_deleted
+                                "capsule_missing" -> R.string.reminder_error_capsule_missing
+                                else -> R.string.flash_note_error_save_failed
+                            }
+                            Toast.makeText(
+                                context,
+                                resources.getString(msgRes),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+                onBack = { navController.popBackStack() },
+                onEdit = { navController.navigate("flash_note_edit/$capsuleId") },
+                onSoftDelete = {
+                    detailVm.softDelete { result ->
+                        if (result.isSuccess) {
+                            Toast.makeText(
+                                context,
+                                deleteDoneText,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            navController.popBackStack()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                saveFailedText,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+            )
+        }
+        composable(ROUTE_CAPSULE_TRASH) {
+            val purgeDoneText = stringResource(R.string.capsule_trash_purge_done)
+            val trashVm: CapsuleTrashViewModel = viewModel(
+                factory = CapsuleTrashViewModelFactory(AppModule.capsuleRepository),
+            )
+            val deleted by trashVm.deletedItems.collectAsState()
+            CapsuleTrashScreen(
+                items = deleted,
+                onBack = { navController.popBackStack() },
+                onRestore = { id -> trashVm.restore(id) },
+                onPurgeExpired = {
+                    trashVm.purgeSoftDeletedOlderThan(THIRTY_DAYS_MS)
+                    Toast.makeText(
+                        context,
+                        purgeDoneText,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                },
             )
         }
         composable(ROUTE_FLASH_CAPSULE_PROTOTYPE) {
@@ -221,6 +362,7 @@ fun AppNavHost(
         ) { entry ->
             val source = entry.arguments?.getString("source") ?: TRIGGER_SOURCE_NOTIFICATION
             val traceId = entry.arguments?.getString("traceId") ?: UUID.randomUUID().toString()
+            val savedToastText = stringResource(R.string.flash_note_saved_toast)
             FlashNoteEditorRoute(
                 source = source,
                 traceId = traceId,
@@ -229,7 +371,7 @@ fun AppNavHost(
                 onSaveSuccess = {
                     Toast.makeText(
                         context,
-                        context.getString(R.string.flash_note_saved_toast),
+                        savedToastText,
                         Toast.LENGTH_SHORT
                     ).show()
                     navController.popBackStack()
@@ -241,6 +383,7 @@ fun AppNavHost(
             arguments = listOf(navArgument("noteId") { type = NavType.LongType })
         ) { entry ->
             val noteId = entry.arguments?.getLong("noteId") ?: return@composable
+            val savedToastText = stringResource(R.string.flash_note_saved_toast)
             FlashNoteEditorRoute(
                 source = "",
                 traceId = "edit-$noteId",
@@ -249,7 +392,7 @@ fun AppNavHost(
                 onSaveSuccess = {
                     Toast.makeText(
                         context,
-                        context.getString(R.string.flash_note_saved_toast),
+                        savedToastText,
                         Toast.LENGTH_SHORT
                     ).show()
                     navController.popBackStack()
@@ -268,13 +411,15 @@ private fun FlashNoteEditorRoute(
     onSaveSuccess: () -> Unit
 ) {
     val context = LocalContext.current
+    val sourceHomeText = stringResource(R.string.flash_note_source_home)
     val app = context.applicationContext as Application
+    val captureBackend = remember { QuickCaptureBackend.Capsules(AppModule.capsuleRepository) }
     val key = if (editNoteId != null) "edit-$editNoteId" else "new-$traceId"
     val newNoteDisplaySource =
         if (editNoteId != null) {
             null
         } else if (source == TRIGGER_SOURCE_HOME_LIST) {
-            context.getString(R.string.flash_note_source_home)
+            sourceHomeText
         } else {
             source
         }
@@ -282,7 +427,7 @@ private fun FlashNoteEditorRoute(
         key = key,
         factory = FlashNoteViewModelFactory(
             app,
-            AppModule.flashNoteRepository,
+            captureBackend,
             editNoteId,
             newNoteDisplaySource
         )
@@ -290,6 +435,14 @@ private fun FlashNoteEditorRoute(
     val draft by vm.draft.collectAsState()
     val isSaving by vm.isSaving.collectAsState()
     val error by vm.errorMessage.collectAsState()
+    val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
+    val isVoiceListening by vm.isVoiceListening.collectAsState()
+    val voiceAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
+    val requestRecordAudio = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) vm.onVoiceToggle()
+    }
 
     LaunchedEffect(vm) {
         vm.saveSucceeded.collect {
@@ -312,6 +465,19 @@ private fun FlashNoteEditorRoute(
         isSaving = isSaving,
         errorMessage = error,
         isOverlay = false,
+        capsuleQuickInput = CapsuleQuickInputUi(
+            selectedType = selectedCapsuleType,
+            onTypeChange = vm::onSelectedCapsuleTypeChange,
+            isVoiceListening = isVoiceListening,
+            voiceAvailable = voiceAvailable,
+            onVoiceToggle = {
+                when {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
+                    else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+        ),
         onCancel = onCancel,
         onSaveClick = {
             vm.saveForNavSource(source.ifBlank { TRIGGER_SOURCE_NOTIFICATION })

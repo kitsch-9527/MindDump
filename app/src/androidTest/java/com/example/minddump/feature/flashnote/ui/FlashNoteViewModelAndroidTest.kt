@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.minddump.R
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
+import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -37,7 +38,12 @@ class FlashNoteViewModelAndroidTest {
 
     @Test
     fun saveWhitespace_setsEmptyErrorAndKeepsDraft() = runBlocking {
-        val vm = FlashNoteViewModel(app, repository, null, "volume_key")
+        val vm = FlashNoteViewModel(
+            app,
+            QuickCaptureBackend.FlashNotes(repository),
+            null,
+            "volume_key",
+        )
         vm.onDraftChange(" \t ")
         vm.saveForNavSource("volume_key")
         var waited = 0

@@ -16,7 +16,9 @@ import androidx.compose.ui.platform.ComposeView
 import com.example.minddump.R
 import com.example.minddump.core.common.error.ErrorCode
 import com.example.minddump.di.RepositoryModule
-import com.example.minddump.feature.flashnote.data.EmptyNoteContentException
+import com.example.minddump.feature.capsule.data.CapsuleRepository
+import com.example.minddump.feature.capsule.data.EmptyCapsuleContentException
+import com.example.minddump.feature.capsule.data.local.InputMethodValues
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayContent
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayUiState
@@ -31,8 +33,8 @@ class CapsuleOverlayController(
     private val service: AccessibilityService
 ) {
     private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val repository: FlashNoteRepository by lazy {
-        RepositoryModule.provideFlashNoteRepository(service)
+    private val capsuleRepository: CapsuleRepository by lazy {
+        RepositoryModule.provideCapsuleRepository(service)
     }
     private val windowManager: WindowManager =
         service.getSystemService(WindowManager::class.java)
@@ -58,7 +60,7 @@ class CapsuleOverlayController(
                     sourceLabel = sourceLabel,
                     noteText = "",
                     isSaving = false,
-                    errorMessage = null
+                    errorMessage = null,
                 )
                 visibleProgress.value = 1f
                 CapsuleOverlayShowResult.Success
@@ -77,7 +79,7 @@ class CapsuleOverlayController(
 
     fun hide() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            service.mainExecutor.execute { hide() }
+            mainHandler.post { hide() }
             return
         }
         if (composeView == null) return
@@ -90,7 +92,7 @@ class CapsuleOverlayController(
 
     fun dispose() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            service.mainExecutor.execute { dispose() }
+            mainHandler.post { dispose() }
             return
         }
         saveScope.cancel()
@@ -105,7 +107,12 @@ class CapsuleOverlayController(
         uiState.value = snapshot.copy(isSaving = true, errorMessage = null)
         saveScope.launch {
             val source = FlashNoteRepository.overlaySourceLabelToPersistedSource(snapshot.sourceLabel)
-            val result = repository.insertNew(snapshot.noteText, source)
+            val result = capsuleRepository.insertNew(
+                rawContent = snapshot.noteText,
+                capsuleType = snapshot.selectedCapsuleType,
+                inputMethod = InputMethodValues.MANUAL,
+                source = source,
+            )
             if (result.isSuccess) {
                 Toast.makeText(
                     service,
@@ -115,7 +122,7 @@ class CapsuleOverlayController(
                 hide()
             } else {
                 val msg = when (result.exceptionOrNull()) {
-                    is EmptyNoteContentException ->
+                    is EmptyCapsuleContentException ->
                         service.getString(R.string.flash_note_error_empty)
                     else -> service.getString(R.string.flash_note_error_save_failed)
                 }
@@ -147,6 +154,12 @@ class CapsuleOverlayController(
                         uiState.value = uiState.value.copy(
                             noteText = text,
                             errorMessage = null
+                        )
+                    },
+                    onCapsuleTypeChange = { type ->
+                        uiState.value = uiState.value.copy(
+                            selectedCapsuleType = type,
+                            errorMessage = null,
                         )
                     },
                     onCancel = { hide() },

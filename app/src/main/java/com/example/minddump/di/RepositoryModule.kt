@@ -1,6 +1,11 @@
 package com.example.minddump.di
 
 import android.content.Context
+import com.example.minddump.feature.capsule.data.CapsuleRepository
+import com.example.minddump.feature.capsule.data.ReminderRepository
+import com.example.minddump.feature.capsule.data.local.FlashCapsuleDao
+import com.example.minddump.feature.capsule.data.local.ReminderDao
+import com.example.minddump.feature.notification.ReminderScheduler
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.FlashNoteDao
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
@@ -22,6 +27,27 @@ object RepositoryModule {
     fun provideFlashNoteDao(context: Context): FlashNoteDao =
         provideMindDumpDatabase(context).flashNoteDao()
 
+    fun provideFlashCapsuleDao(context: Context): FlashCapsuleDao =
+        provideMindDumpDatabase(context).flashCapsuleDao()
+
+    fun provideReminderDao(context: Context): ReminderDao =
+        provideMindDumpDatabase(context).reminderDao()
+
     fun provideFlashNoteRepository(context: Context): FlashNoteRepository =
         FlashNoteRepository(provideFlashNoteDao(context))
+
+    fun provideCapsuleRepository(context: Context): CapsuleRepository =
+        CapsuleRepository(provideFlashCapsuleDao(context))
+
+    fun provideReminderScheduler(context: Context): ReminderScheduler =
+        ReminderScheduler(context.applicationContext)
+
+    fun provideReminderRepository(context: Context): ReminderRepository {
+        val app = context.applicationContext
+        return ReminderRepository(
+            provideReminderDao(app),
+            provideFlashCapsuleDao(app),
+            provideReminderScheduler(app),
+        )
+    }
 }

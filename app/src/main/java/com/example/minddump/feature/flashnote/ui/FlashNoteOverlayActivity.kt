@@ -1,25 +1,34 @@
 package com.example.minddump.feature.flashnote.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.speech.SpeechRecognizer
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.di.AppModule
+import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import com.example.minddump.settings.MAX_VOLUME_IDLE_AUTOSAVE_MS
 import com.example.minddump.settings.MIN_VOLUME_IDLE_AUTOSAVE_MS
@@ -41,7 +50,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     private val vm: FlashNoteViewModel by viewModels {
         FlashNoteViewModelFactory(
             application,
-            AppModule.flashNoteRepository,
+            QuickCaptureBackend.Capsules(AppModule.capsuleRepository),
             null,
             sourceLabel,
             enableOverlayAutoSave = true,
@@ -71,9 +80,20 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
         setContent {
             MindDumpTheme {
+                val context = LocalContext.current
                 val draft by vm.draft.collectAsState()
                 val isSaving by vm.isSaving.collectAsState()
                 val error by vm.errorMessage.collectAsState()
+                val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
+                val isVoiceListening by vm.isVoiceListening.collectAsState()
+                val voiceAvailable = remember(context) {
+                    SpeechRecognizer.isRecognitionAvailable(context)
+                }
+                val requestRecordAudio = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) vm.onVoiceToggle()
+                }
 
                 val activity = this@FlashNoteOverlayActivity
                 LaunchedEffect(vm) {
@@ -98,6 +118,21 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     isSaving = isSaving,
                     errorMessage = error,
                     isOverlay = true,
+                    capsuleQuickInput = CapsuleQuickInputUi(
+                        selectedType = selectedCapsuleType,
+                        onTypeChange = vm::onSelectedCapsuleTypeChange,
+                        isVoiceListening = isVoiceListening,
+                        voiceAvailable = voiceAvailable,
+                        onVoiceToggle = {
+                            when {
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO,
+                                ) == PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
+                                else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                    ),
                     onCancel = {
                         activity.lifecycleScope.launch {
                             vm.discardOverlaySessionIfNeeded()

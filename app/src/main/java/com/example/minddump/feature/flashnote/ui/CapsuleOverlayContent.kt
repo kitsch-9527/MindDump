@@ -26,14 +26,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
+import com.example.minddump.feature.capsule.ui.components.CapsuleColorPickerRow
 
 @Composable
 fun CapsuleOverlayContent(
     state: CapsuleOverlayUiState,
     visibleProgress: Float,
     onNoteChange: (String) -> Unit,
+    onCapsuleTypeChange: (String) -> Unit,
     onCancel: () -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
 ) {
     val slideProgress by animateFloatAsState(
         targetValue = visibleProgress,
@@ -65,6 +67,12 @@ fun CapsuleOverlayContent(
             Text(
                 text = stringResource(R.string.capsule_title),
                 style = MaterialTheme.typography.titleMedium
+            )
+            CapsuleColorPickerRow(
+                selectedType = state.selectedCapsuleType,
+                onTypeChange = onCapsuleTypeChange,
+                enabled = !state.isSaving,
+                modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = state.noteText,

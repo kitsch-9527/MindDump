@@ -8,13 +8,22 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
-import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
-import com.example.minddump.settings.MAX_VOLUME_IDLE_AUTOSAVE_MS
-import com.example.minddump.settings.MIN_VOLUME_IDLE_AUTOSAVE_MS
+import com.example.minddump.feature.capsule.data.EmptyCapsuleContentException
+import com.example.minddump.feature.capsule.data.ReminderRepository
+import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.InputMethodValues
+import com.example.minddump.feature.capsule.domain.FlashCapsule
 import com.example.minddump.feature.flashnote.data.EmptyNoteContentException
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.trimmedNonBlankContent
 import com.example.minddump.feature.flashnote.domain.FlashNoteItem
+import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
+import com.example.minddump.feature.flashnote.domain.toFlashNoteItem
+import com.example.minddump.feature.quickinput.VoiceRecognitionManager
+import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+import com.example.minddump.settings.MAX_VOLUME_IDLE_AUTOSAVE_MS
+import com.example.minddump.settings.MIN_VOLUME_IDLE_AUTOSAVE_MS
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,20 +33,26 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.OptIn
 
 class FlashNoteViewModel(
     application: Application,
-    private val repository: FlashNoteRepository,
+    private val backend: QuickCaptureBackend,
     private val initialEditNoteId: Long?,
     newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
     /** Idle auto-save delay after last edit for volume-key overlay only; default 3 minutes. */
-    idleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+    idleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS,
 ) : AndroidViewModel(application) {
+
+    private val isCapsuleBackend: Boolean = backend is QuickCaptureBackend.Capsules
 
     private var overlayVolumeIdleAutosaveMs: Long = idleAutosaveMs
 
@@ -45,12 +60,21 @@ class FlashNoteViewModel(
         if (enableOverlayAutoSave && initialEditNoteId == null) newNoteDisplaySource else null
 
     private val _displaySource = MutableStateFlow(
-        if (initialEditNoteId != null) "" else (newNoteDisplaySource ?: "")
+        if (initialEditNoteId != null) "" else (newNoteDisplaySource ?: ""),
     )
     val displaySource: StateFlow<String> = _displaySource.asStateFlow()
 
     private val _draft = MutableStateFlow("")
     val draft: StateFlow<String> = _draft.asStateFlow()
+
+    private val _selectedCapsuleType = MutableStateFlow(CapsuleTypeValues.GRAY)
+    val selectedCapsuleType: StateFlow<String> = _selectedCapsuleType.asStateFlow()
+
+    private val _isVoiceListening = MutableStateFlow(false)
+    val isVoiceListening: StateFlow<Boolean> = _isVoiceListening.asStateFlow()
+
+    private var voiceContributionInSession: Boolean = false
+    private var voiceManager: VoiceRecognitionManager? = null
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
@@ -76,10 +100,88 @@ class FlashNoteViewModel(
         val id = initialEditNoteId
         if (id != null) {
             viewModelScope.launch {
-                val item = repository.getById(id) ?: return@launch
-                _draft.value = item.content
-                _displaySource.value = item.source
+                when (backend) {
+                    is QuickCaptureBackend.FlashNotes -> {
+                        val item = backend.repository.getById(id) ?: return@launch
+                        _draft.value = item.content
+                        _displaySource.value = item.source
+                    }
+                    is QuickCaptureBackend.Capsules -> {
+                        val capsule = backend.repository.getById(id) ?: return@launch
+                        applyLoadedCapsule(capsule)
+                    }
+                }
             }
+        }
+    }
+
+    private fun applyLoadedCapsule(capsule: FlashCapsule) {
+        _draft.value = capsule.content
+        _displaySource.value = capsule.source
+        _selectedCapsuleType.value = capsule.capsuleType
+    }
+
+    fun onSelectedCapsuleTypeChange(type: String) {
+        if (!isCapsuleBackend) return
+        if (!isKnownCapsuleTypeForUi(type)) return
+        _selectedCapsuleType.value = type
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
+        }
+    }
+
+    fun onVoiceToggle() {
+        if (!isCapsuleBackend) return
+        if (_isVoiceListening.value) {
+            voiceManager?.stopListening()
+            _isVoiceListening.value = false
+            return
+        }
+        val manager = ensureVoiceManager() ?: return
+        if (!manager.isAvailable()) {
+            _errorMessage.value =
+                getApplication<Application>().getString(R.string.capsule_voice_unavailable)
+            return
+        }
+        _errorMessage.value = null
+        _isVoiceListening.value = true
+        manager.startListening()
+    }
+
+    private fun ensureVoiceManager(): VoiceRecognitionManager? {
+        if (!isCapsuleBackend) return null
+        if (voiceManager != null) return voiceManager
+        voiceManager = VoiceRecognitionManager(
+            context = getApplication(),
+            onPartialText = { },
+            onFinalText = { text ->
+                appendVoiceFinal(text)
+                voiceManager?.stopListening()
+                _isVoiceListening.value = false
+            },
+            onError = {
+                voiceManager?.stopListening()
+                _isVoiceListening.value = false
+                _errorMessage.value =
+                    getApplication<Application>().getString(R.string.capsule_voice_error)
+            },
+        )
+        return voiceManager
+    }
+
+    private fun appendVoiceFinal(text: String) {
+        val chunk = text.trim()
+        if (chunk.isEmpty()) return
+        voiceContributionInSession = true
+        val prefix = _draft.value.trimEnd()
+        val sep = if (prefix.isEmpty()) "" else " "
+        _draft.value = prefix + sep + chunk
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
     }
 
@@ -151,7 +253,10 @@ class FlashNoteViewModel(
         overlayVolumeIdleAutosaveJob?.cancel()
         overlaySaveMutex.withLock {
             val id = draftNoteIdCreatedThisSession ?: return@withLock
-            repository.deleteById(id)
+            when (backend) {
+                is QuickCaptureBackend.FlashNotes -> backend.repository.deleteById(id)
+                is QuickCaptureBackend.Capsules -> backend.repository.deleteHardById(id)
+            }
             activeNoteId = null
             draftNoteIdCreatedThisSession = null
             lastPersistedTrimmed = null
@@ -166,6 +271,9 @@ class FlashNoteViewModel(
         if (!enableOverlayAutoSave) return
         overlayAutoSaveJob?.cancel()
         overlayVolumeIdleAutosaveJob?.cancel()
+        voiceManager?.stopListening()
+        _isVoiceListening.value = false
+        voiceContributionInSession = false
         overlaySaveMutex.withLock {
             overlaySessionDiscarded = false
             activeNoteId = null
@@ -173,10 +281,11 @@ class FlashNoteViewModel(
             lastPersistedTrimmed = null
             overlayVolumeIdleAutosaveMs = newIdleAutosaveMs.coerceIn(
                 MIN_VOLUME_IDLE_AUTOSAVE_MS,
-                MAX_VOLUME_IDLE_AUTOSAVE_MS
+                MAX_VOLUME_IDLE_AUTOSAVE_MS,
             )
             _draft.value = ""
             _errorMessage.value = null
+            _selectedCapsuleType.value = CapsuleTypeValues.GRAY
         }
     }
 
@@ -189,26 +298,68 @@ class FlashNoteViewModel(
         if (trimmed == lastPersistedTrimmed && activeNoteId != null) {
             return Result.success(activeNoteId)
         }
-        return repository.upsertDraft(activeNoteId, _draft.value, source).also { result ->
-            result.onSuccess { newId ->
-                if (newId != null) {
-                    activeNoteId = newId
-                    if (draftNoteIdCreatedThisSession == null) {
-                        draftNoteIdCreatedThisSession = newId
-                    }
-                    lastPersistedTrimmed = trimmed
+        return when (backend) {
+            is QuickCaptureBackend.FlashNotes ->
+                backend.repository.upsertDraft(activeNoteId, _draft.value, source).also { result ->
+                    captureActiveIdFromUpsert(result, trimmed)
                 }
+            is QuickCaptureBackend.Capsules ->
+                backend.repository.upsertDraft(
+                    id = activeNoteId,
+                    rawContent = _draft.value,
+                    capsuleType = _selectedCapsuleType.value,
+                    inputMethod = resolveOverlayInputMethod(),
+                    source = source,
+                ).also { result ->
+                    captureActiveIdFromUpsert(result, trimmed)
+                }
+        }
+    }
+
+    private fun captureActiveIdFromUpsert(result: Result<Long?>, trimmed: String) {
+        result.onSuccess { newId ->
+            if (newId != null) {
+                activeNoteId = newId
+                if (draftNoteIdCreatedThisSession == null) {
+                    draftNoteIdCreatedThisSession = newId
+                }
+                lastPersistedTrimmed = trimmed
             }
         }
     }
 
+    private fun resolveOverlayInputMethod(): String =
+        if (!voiceContributionInSession) InputMethodValues.MANUAL else InputMethodValues.MIXED
+
+    private fun resolveNavInputMethod(): String = resolveOverlayInputMethod()
+
     fun saveForNavSource(navSourceKey: String) {
         performSave {
             val source = FlashNoteRepository.navSourceToPersistedSource(navSourceKey)
-            if (initialEditNoteId != null) {
-                repository.updateExisting(initialEditNoteId, _draft.value)
-            } else {
-                repository.insertNew(_draft.value, source)
+            when (backend) {
+                is QuickCaptureBackend.FlashNotes -> {
+                    if (initialEditNoteId != null) {
+                        backend.repository.updateExisting(initialEditNoteId, _draft.value)
+                    } else {
+                        backend.repository.insertNew(_draft.value, source)
+                    }
+                }
+                is QuickCaptureBackend.Capsules -> {
+                    if (initialEditNoteId != null) {
+                        backend.repository.updateExisting(
+                            initialEditNoteId,
+                            _draft.value,
+                            _selectedCapsuleType.value,
+                        )
+                    } else {
+                        backend.repository.insertNew(
+                            rawContent = _draft.value,
+                            capsuleType = _selectedCapsuleType.value,
+                            inputMethod = resolveNavInputMethod(),
+                            source = source,
+                        )
+                    }
+                }
             }
         }
     }
@@ -221,7 +372,7 @@ class FlashNoteViewModel(
             _errorMessage.value = null
             try {
                 if (trimmedNonBlankContent(_draft.value) == null) {
-                    _errorMessage.value = messageForSaveFailure(EmptyNoteContentException())
+                    _errorMessage.value = messageForSaveFailure(emptyContentThrowable())
                     return@launch
                 }
                 overlayAutoSaveJob?.cancel()
@@ -231,13 +382,16 @@ class FlashNoteViewModel(
                 }
                 result.fold(
                     onSuccess = { _saveSucceeded.emit(Unit) },
-                    onFailure = { e -> _errorMessage.value = messageForSaveFailure(e) }
+                    onFailure = { e -> _errorMessage.value = messageForSaveFailure(e) },
                 )
             } finally {
                 _isSaving.value = false
             }
         }
     }
+
+    private fun emptyContentThrowable(): Throwable =
+        if (isCapsuleBackend) EmptyCapsuleContentException() else EmptyNoteContentException()
 
     private fun performSave(block: suspend () -> Result<*>) {
         if (_isSaving.value) return
@@ -248,18 +402,24 @@ class FlashNoteViewModel(
             _isSaving.value = false
             result.fold(
                 onSuccess = { _saveSucceeded.emit(Unit) },
-                onFailure = { e -> _errorMessage.value = messageForSaveFailure(e) }
+                onFailure = { e -> _errorMessage.value = messageForSaveFailure(e) },
             )
         }
     }
 
     private fun messageForSaveFailure(e: Throwable): String =
         when (e) {
-            is EmptyNoteContentException ->
+            is EmptyNoteContentException, is EmptyCapsuleContentException ->
                 getApplication<Application>().getString(R.string.flash_note_error_empty)
             else ->
                 getApplication<Application>().getString(R.string.flash_note_error_save_failed)
         }
+
+    override fun onCleared() {
+        voiceManager?.stopListening()
+        voiceManager = null
+        super.onCleared()
+    }
 
     private companion object {
         const val TAG = "FlashNoteVM"
@@ -267,47 +427,99 @@ class FlashNoteViewModel(
     }
 }
 
+private fun isKnownCapsuleTypeForUi(value: String): Boolean =
+    value == CapsuleTypeValues.RED ||
+        value == CapsuleTypeValues.ORANGE ||
+        value == CapsuleTypeValues.YELLOW ||
+        value == CapsuleTypeValues.GREEN ||
+        value == CapsuleTypeValues.BLUE ||
+        value == CapsuleTypeValues.GRAY
+
 class FlashNoteViewModelFactory(
     private val application: Application,
-    private val repository: FlashNoteRepository,
+    private val backend: QuickCaptureBackend,
     private val initialEditNoteId: Long?,
     private val newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
-    private val overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+    private val overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         require(modelClass.isAssignableFrom(FlashNoteViewModel::class.java))
         return FlashNoteViewModel(
             application,
-            repository,
+            backend,
             initialEditNoteId,
             newNoteDisplaySource,
             enableOverlayAutoSave,
-            overlayVolumeIdleAutosaveMs
+            overlayVolumeIdleAutosaveMs,
         ) as T
     }
 }
 
+@OptIn(FlowPreview::class)
 class FlashNoteListViewModel(
-    private val repository: FlashNoteRepository
+    private val backend: QuickCaptureBackend,
+    private val reminderRepository: ReminderRepository? = null,
 ) : ViewModel() {
-    val items: StateFlow<List<FlashNoteItem>> = repository.observeAllDesc()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _capsuleTypeFilter = MutableStateFlow(CapsuleTypeValues.ALL)
+    val capsuleTypeFilter: StateFlow<String> = _capsuleTypeFilter.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val searchDebounced = _searchQuery
+        .debounce(250L)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    val items: StateFlow<List<FlashNoteItem>> = when (backend) {
+        is QuickCaptureBackend.FlashNotes ->
+            backend.repository.observeAllDesc()
+        is QuickCaptureBackend.Capsules ->
+            combine(
+                backend.repository.observeActiveDesc(),
+                _capsuleTypeFilter,
+                searchDebounced,
+            ) { capsules, typeKey, search ->
+                capsules.asSequence()
+                    .filter { typeKey == CapsuleTypeValues.ALL || it.capsuleType == typeKey }
+                    .filter {
+                        search.isBlank() || it.content.contains(search, ignoreCase = true)
+                    }
+                    .map { it.toFlashNoteItem() }
+                    .toList()
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun setCapsuleTypeFilter(typeKey: String) {
+        _capsuleTypeFilter.value = typeKey
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
 
     fun deleteNote(id: Long) {
         viewModelScope.launch {
-            repository.deleteById(id)
+            when (backend) {
+                is QuickCaptureBackend.FlashNotes -> backend.repository.deleteById(id)
+                is QuickCaptureBackend.Capsules -> {
+                    reminderRepository?.cancelAllForCapsule(id)
+                    backend.repository.softDeleteById(id)
+                }
+            }
         }
     }
 }
 
 class FlashNoteListViewModelFactory(
-    private val repository: FlashNoteRepository
+    private val backend: QuickCaptureBackend,
+    private val reminderRepository: ReminderRepository? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         require(modelClass.isAssignableFrom(FlashNoteListViewModel::class.java))
-        return FlashNoteListViewModel(repository) as T
+        return FlashNoteListViewModel(backend, reminderRepository) as T
     }
 }
