@@ -3,6 +3,7 @@ package com.example.minddump.feature.flashnote.ui
 import com.example.minddump.feature.capsule.data.local.ReminderEntity
 import com.example.minddump.feature.capsule.data.local.ReminderStatusValues
 import com.example.minddump.feature.capsule.domain.FlashCapsule
+import com.example.minddump.feature.capsule.domain.TodoItem
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
@@ -77,6 +78,20 @@ class MergeOverlayCapsuleItemsTest {
     }
 
     @Test
+    fun todoCapsule_mergesTodoLinesFromMap() {
+        val todoCap = capsule(id = 1L, createdAt = 10L, contentMode = ContentModeValues.TODO)
+        val todos = listOf(
+            TodoItem(10L, 1L, "a", 0, false, null),
+            TodoItem(11L, 1L, "b", 1, true, 99L),
+        )
+        val merged = mergeOverlayCapsuleItems(listOf(todoCap), emptyList(), mapOf(1L to todos))
+        assertEquals(2, merged.single().todoLines.size)
+        assertEquals(10L, merged.single().todoLines[0].itemId)
+        assertEquals("a", merged.single().todoLines[0].text)
+        assertTrue(merged.single().todoLines[1].isDone)
+    }
+
+    @Test
     fun mixedRemindersAndTodos_remindersFirstThenTodosByCreatedAtDesc() {
         val withR = capsule(id = 1L, createdAt = 999L)
         val plainNew = capsule(id = 2L, createdAt = 400L)
@@ -89,7 +104,11 @@ class MergeOverlayCapsuleItemsTest {
         assertEquals(listOf(1L, 2L, 3L), merged.map { it.capsuleId })
     }
 
-    private fun capsule(id: Long, createdAt: Long) = FlashCapsule(
+    private fun capsule(
+        id: Long,
+        createdAt: Long,
+        contentMode: String = ContentModeValues.NOTE,
+    ) = FlashCapsule(
         id = id,
         content = "c$id",
         capsuleType = CapsuleTypeValues.YELLOW,
@@ -100,7 +119,7 @@ class MergeOverlayCapsuleItemsTest {
         deletedAt = null,
         noteId = null,
         syncStatus = SyncStatusValues.LOCAL_ONLY,
-        contentMode = ContentModeValues.NOTE,
+        contentMode = contentMode,
     )
 
     private fun reminder(id: Long, capsuleId: Long, at: Long) = ReminderEntity(

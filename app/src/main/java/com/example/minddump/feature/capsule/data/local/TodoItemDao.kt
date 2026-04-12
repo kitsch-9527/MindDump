@@ -17,6 +17,19 @@ interface TodoItemDao {
     @Query("SELECT * FROM capsule_todo_items WHERE capsuleId = :capsuleId ORDER BY sortOrder ASC")
     fun listByCapsuleIdSync(capsuleId: Long): List<TodoItemEntity>
 
+    /**
+     * All todo rows for non-deleted capsules in TODO mode (for overlay feed checklist UI).
+     */
+    @Query(
+        """
+        SELECT t.* FROM capsule_todo_items t
+        INNER JOIN flash_capsules c ON c.id = t.capsuleId AND c.deletedAt IS NULL
+        WHERE c.contentMode = 'TODO'
+        ORDER BY t.capsuleId ASC, t.sortOrder ASC
+        """,
+    )
+    fun observeTodoItemsForActiveTodoCapsules(): Flow<List<TodoItemEntity>>
+
     @Query(
         """
         UPDATE capsule_todo_items

@@ -3,6 +3,16 @@ package com.example.minddump.feature.flashnote.ui
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.ReminderEntity
 import com.example.minddump.feature.capsule.domain.FlashCapsule
+import com.example.minddump.feature.capsule.domain.TodoItem
+
+/**
+ * One persisted todo line attached to an overlay feed item.
+ */
+data class OverlayTodoLine(
+    val itemId: Long,
+    val text: String,
+    val isDone: Boolean,
+)
 
 /**
  * Row model for the flash-capsule overlay info panel (B0 feed).
@@ -20,6 +30,8 @@ data class OverlayCapsuleItem(
     /** Earliest upcoming active reminder for this capsule, if any. */
     val nextActiveReminderId: Long?,
     val nextActiveReminderAtMillis: Long?,
+    /** Populated for [ContentModeValues.TODO] from `capsule_todo_items`; empty for notes. */
+    val todoLines: List<OverlayTodoLine> = emptyList(),
 ) {
     val hasUpcomingReminder: Boolean get() = nextActiveReminderId != null
 }
@@ -34,6 +46,7 @@ data class OverlayCapsuleItem(
 internal fun mergeOverlayCapsuleItems(
     capsules: List<FlashCapsule>,
     upcomingActiveReminders: List<ReminderEntity>,
+    todoByCapsule: Map<Long, List<TodoItem>> = emptyMap(),
 ): List<OverlayCapsuleItem> {
     if (capsules.isEmpty()) return emptyList()
     val activeIds = capsules.map { it.id }.toHashSet()
@@ -55,6 +68,16 @@ internal fun mergeOverlayCapsuleItems(
 
     fun FlashCapsule.toItem(): OverlayCapsuleItem {
         val next = byCapsule[id]
+        val todoLines =
+            if (contentMode == ContentModeValues.TODO) {
+                (todoByCapsule[id] ?: emptyList())
+                    .sortedBy { it.sortOrder }
+                    .map {
+                        OverlayTodoLine(itemId = it.id, text = it.content, isDone = it.isDone)
+                    }
+            } else {
+                emptyList()
+            }
         return OverlayCapsuleItem(
             capsuleId = id,
             content = content,
@@ -65,6 +88,7 @@ internal fun mergeOverlayCapsuleItems(
             createdAt = createdAt,
             nextActiveReminderId = next?.id,
             nextActiveReminderAtMillis = next?.remindAtMillis,
+            todoLines = todoLines,
         )
     }
     return withReminder.map { it.toItem() } + withoutReminder.map { it.toItem() }

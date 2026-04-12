@@ -39,7 +39,10 @@ import java.util.UUID
 class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
 
     private val overlayDemoVm: FlashCapsuleOverlayDemoViewModel by viewModels {
-        FlashCapsuleOverlayDemoViewModelFactory(AppModule.flashCapsuleOverlayFeedRepository)
+        FlashCapsuleOverlayDemoViewModelFactory(
+            AppModule.flashCapsuleOverlayFeedRepository,
+            AppModule.capsuleRepository,
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,11 +57,22 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
                 val items by overlayDemoVm.overlayItems.collectAsState()
                 FlashCapsulePrototypeDemoScreen(
                     items = items,
+                    onTodoItemDoneChange = overlayDemoVm::setTodoItemDone,
                     rootModifier = Modifier
                         .fillMaxHeight()
                         .wrapContentWidth(Alignment.End)
                         .background(Color.Transparent),
                     onNavigateBack = { finish() },
+                    onToolbarOpenMainApp = {
+                        startActivity(
+                            Intent(this@FlashCapsulePrototypeOverlayActivity, MainActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            },
+                        )
+                        finish()
+                    },
                     onOpenCapsuleDetail = { id ->
                         startActivity(
                             Intent(this@FlashCapsulePrototypeOverlayActivity, MainActivity::class.java).apply {

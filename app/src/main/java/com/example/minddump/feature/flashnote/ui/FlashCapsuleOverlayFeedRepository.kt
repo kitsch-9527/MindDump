@@ -26,6 +26,7 @@ class FlashCapsuleOverlayFeedRepository(
         return combine(
             capsuleRepository.observeActiveDesc(),
             remindersForCurrentWindow,
+            capsuleRepository.observeActiveTodoItemsByCapsule(),
             ::mergeOverlayCapsuleItems,
         )
     }

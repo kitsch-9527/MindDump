@@ -66,6 +66,10 @@
     <string name="flash_capsule_prototype_state_expanded">展开态</string>
     <string name="flash_capsule_prototype_state_collapsed">收起态</string>
     <string name="flash_capsule_prototype_accessibility_toolbar">胶囊工具条</string>
+    <string name="flash_capsule_prototype_accessibility_open_main_app">打开主界面并关闭工具条</string>
+    <string name="flash_capsule_prototype_accessibility_expand_all_todos">展开全部待办状态</string>
+    <string name="flash_capsule_prototype_accessibility_collapse_all_todos">收起全部待办状态</string>
+    <string name="flash_capsule_prototype_todo_checkbox_cd">待办「%1$s」，点按切换完成</string>
     <string name="flash_capsule_prototype_accessibility_capsule_list">闪念列表</string>
     <string name="flash_capsule_prototype_card_collapse">收起</string>
     <string name="flash_capsule_prototype_open_in_app">在应用中打开</string>
@@ -81,6 +85,8 @@
     <string name="todo_all_done">全部待办已完成</string>
     <string name="todo_empty_error">请至少输入一条待办</string>
     <string name="todo_progress_format">%1$d/%2$d 已完成</string>
+    <!-- 悬浮胶囊收起态：仅显示计数，不带「已完成」后缀 -->
+    <string name="todo_overlay_collapsed_progress">%1$d/%2$d</string>
     <string name="todo_to_note_confirm_title">将待办转换为普通笔记？</string>
     <string name="todo_to_note_confirm_message">转换后将不再保留勾选状态，待办会合并为普通文本。</string>
     <string name="todo_to_note_confirm_positive">继续转换</string>

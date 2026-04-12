@@ -30,6 +30,14 @@ class CapsuleRepository(
     fun observeActiveDesc(): Flow<List<FlashCapsule>> =
         capsuleDao.observeActiveDesc().map { list -> list.map { it.toDomain() } }
 
+    /** Todo lines grouped by capsule id for active TODO-mode capsules (overlay feed). */
+    fun observeActiveTodoItemsByCapsule(): Flow<Map<Long, List<TodoItem>>> =
+        todoItemDao.observeTodoItemsForActiveTodoCapsules().map { entities ->
+            entities.groupBy { it.capsuleId }.mapValues { (_, rows) ->
+                rows.map { it.toDomain() }
+            }
+        }
+
     suspend fun getById(id: Long): FlashCapsule? = withContext(Dispatchers.IO) {
         capsuleDao.getById(id)?.toDomain()
     }
