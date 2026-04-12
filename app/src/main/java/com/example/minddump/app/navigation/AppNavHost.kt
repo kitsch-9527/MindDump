@@ -34,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.minddump.R
+import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.capsule.ui.CapsuleDetailScreen
 import com.example.minddump.feature.capsule.ui.CapsuleDetailViewModel
@@ -448,6 +449,12 @@ private fun FlashNoteEditorRoute(
         vm.saveSucceeded.collect {
             onSaveSuccess()
         }
+    }
+
+    DisposableEffect(vm) {
+        val act = context.findActivityOrNull()
+        if (act != null) vm.setSpeechRecognizerHost(act)
+        onDispose { vm.setSpeechRecognizerHost(null) }
     }
 
     val titleText = stringResource(

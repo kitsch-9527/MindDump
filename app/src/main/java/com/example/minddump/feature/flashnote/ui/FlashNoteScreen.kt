@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
@@ -20,18 +21,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.ui.components.CapsuleColorPickerRow
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeInputLeadingA11y
 
 @Composable
 fun FlashNoteScreen(
@@ -127,6 +131,7 @@ private fun FlashNoteContent(
             text = titleText,
             style = MaterialTheme.typography.titleLarge,
         )
+        val selectedCapsuleType = capsuleQuickInput?.selectedType
         capsuleQuickInput?.let { q ->
             CapsuleQuickInputRow(
                 selectedType = q.selectedType,
@@ -134,8 +139,10 @@ private fun FlashNoteContent(
                 isVoiceListening = q.isVoiceListening,
                 voiceAvailable = q.voiceAvailable,
                 onVoiceToggle = q.onVoiceToggle,
+                isSaving = isSaving,
             )
         }
+        val accent = selectedCapsuleType?.let { capsuleTypeColor(it) }
         OutlinedTextField(
             value = note,
             onValueChange = onNoteChange,
@@ -147,6 +154,28 @@ private fun FlashNoteContent(
                 textFieldModifier
             },
             enabled = !isSaving,
+            minLines = if (textFieldExpandsInColumn) 4 else 5,
+            shape = RoundedCornerShape(18.dp),
+            leadingIcon = selectedCapsuleType?.let { t ->
+                {
+                    Icon(
+                        imageVector = capsuleTypeIcon(t),
+                        contentDescription = capsuleTypeInputLeadingA11y(t),
+                        tint = capsuleTypeColor(t),
+                    )
+                }
+            },
+            colors = if (accent != null) {
+                OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = accent.copy(alpha = 0.42f),
+                    cursorColor = accent,
+                    focusedLeadingIconColor = accent,
+                    unfocusedLeadingIconColor = accent.copy(alpha = 0.78f),
+                )
+            } else {
+                OutlinedTextFieldDefaults.colors()
+            },
             label = { Text(stringResource(R.string.flash_note_input_label)) },
             isError = errorMessage != null,
             supportingText = errorMessage?.let { { Text(it) } },
@@ -178,13 +207,11 @@ private fun CapsuleQuickInputRow(
     isVoiceListening: Boolean,
     voiceAvailable: Boolean,
     onVoiceToggle: () -> Unit,
+    isSaving: Boolean,
 ) {
-    val rowCd = stringResource(R.string.capsule_color_row_cd)
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = rowCd },
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -194,17 +221,22 @@ private fun CapsuleQuickInputRow(
             CapsuleColorPickerRow(
                 selectedType = selectedType,
                 onTypeChange = onTypeChange,
-                enabled = !isVoiceListening,
+                enabled = !isVoiceListening && !isSaving,
                 modifier = Modifier.weight(1f),
                 circleSize = 32.dp,
             )
+            // Do not tie enabled to isRecognitionAvailable: many ROMs report false while
+            // startListening still works, and a disabled button feels like "no response".
             IconButton(
                 onClick = onVoiceToggle,
-                enabled = voiceAvailable || isVoiceListening,
+                enabled = !isSaving,
             ) {
                 Icon(
                     imageVector = Icons.Filled.Mic,
                     contentDescription = stringResource(R.string.capsule_voice_cd),
+                    modifier = Modifier.alpha(
+                        if (voiceAvailable || isVoiceListening) 1f else 0.45f,
+                    ),
                 )
             }
         }

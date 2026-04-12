@@ -16,16 +16,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForSelection
+import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypePickerChipA11y
 
 private val DefaultPickerCircleSize = 28.dp
 private val DefaultPickerSpacing = 8.dp
@@ -48,10 +54,13 @@ fun CapsuleColorPickerRow(
     ) {
         types.forEach { type ->
             val selected = type == selectedType
+            val chipA11y = capsuleTypePickerChipA11y(type)
+            val iconSize = circleSize * 0.5f
             Box(
                 modifier = Modifier
                     .size(circleSize)
                     .clip(CircleShape)
+                    .semantics { contentDescription = chipA11y }
                     .background(capsuleTypeColor(type))
                     .then(
                         if (selected) {
@@ -61,7 +70,15 @@ fun CapsuleColorPickerRow(
                         },
                     )
                     .clickable(enabled = enabled) { onTypeChange(type) },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = capsuleTypeIcon(type),
+                    contentDescription = null,
+                    modifier = Modifier.size(iconSize),
+                    tint = capsuleSwatchIconTint(type),
+                )
+            }
         }
     }
 }

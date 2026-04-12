@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -54,6 +55,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -61,7 +64,10 @@ import com.example.minddump.R
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.ui.components.CapsuleStripCard
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForFilter
+import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeFilterChipA11y
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
 import com.example.minddump.feature.flashnote.domain.FlashNoteItem
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -249,22 +255,48 @@ private fun CapsuleTypeFilterRow(
     ) {
         CapsuleTypesForFilter.forEach { key ->
             if (key == CapsuleTypeValues.ALL) {
+                val allCd = stringResource(R.string.capsule_list_filter_all_a11y)
                 FilterChip(
                     selected = selected == key,
                     onClick = { onSelect(key) },
+                    modifier = Modifier.semantics { contentDescription = allCd },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.SelectAll,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
                     label = { Text(stringResource(R.string.capsule_list_filter_all)) },
                 )
             } else {
+                val chipCd = capsuleTypeFilterChipA11y(key)
+                val swatch = 22.dp
+                val iconInSwatch = swatch * 0.5f
                 FilterChip(
                     selected = selected == key,
                     onClick = { onSelect(key) },
+                    modifier = Modifier.semantics { contentDescription = chipCd },
                     label = {
                         Box(
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(capsuleTypeColor(key)),
-                        )
+                            modifier = Modifier.size(swatch),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clip(CircleShape)
+                                    .background(capsuleTypeColor(key)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = capsuleTypeIcon(key),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(iconInSwatch),
+                                    tint = capsuleSwatchIconTint(key),
+                                )
+                            }
+                        }
                     },
                 )
             }

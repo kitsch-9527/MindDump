@@ -7,6 +7,9 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.speech.SpeechRecognizer
 import android.view.WindowManager
 import android.widget.Toast
@@ -76,6 +79,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 getString(R.string.capsule_overlay_attach_failed),
                 Toast.LENGTH_SHORT
             ).show()
+        }
+
+        vm.setSpeechRecognizerHost(this)
+        if (savedInstanceState == null) {
+            pulseQuickCaptureTriggerFeedback()
         }
 
         setContent {
@@ -163,6 +171,12 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 Toast.LENGTH_SHORT
             ).show()
         }
+        pulseQuickCaptureTriggerFeedback()
+    }
+
+    override fun onDestroy() {
+        vm.setSpeechRecognizerHost(null)
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -183,6 +197,24 @@ class FlashNoteOverlayActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
         )
+    }
+
+    private fun pulseQuickCaptureTriggerFeedback() {
+        val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(VIBRATOR_SERVICE) as Vibrator
+        }
+        if (!vibrator.hasVibrator()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(45, VibrationEffect.DEFAULT_AMPLITUDE),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(45)
+        }
     }
 
     /**

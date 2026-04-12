@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,6 +30,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.ui.components.CapsuleColorPickerRow
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeInputLeadingA11y
 
 @Composable
 fun CapsuleOverlayContent(
@@ -74,6 +80,7 @@ fun CapsuleOverlayContent(
                 enabled = !state.isSaving,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val accent = capsuleTypeColor(state.selectedCapsuleType)
             OutlinedTextField(
                 value = state.noteText,
                 onValueChange = onNoteChange,
@@ -81,6 +88,22 @@ fun CapsuleOverlayContent(
                     .fillMaxWidth()
                     .heightIn(min = 120.dp, max = 240.dp),
                 enabled = !state.isSaving,
+                minLines = 5,
+                shape = RoundedCornerShape(18.dp),
+                leadingIcon = {
+                    Icon(
+                        imageVector = capsuleTypeIcon(state.selectedCapsuleType),
+                        contentDescription = capsuleTypeInputLeadingA11y(state.selectedCapsuleType),
+                        tint = accent,
+                    )
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = accent,
+                    unfocusedBorderColor = accent.copy(alpha = 0.42f),
+                    cursorColor = accent,
+                    focusedLeadingIconColor = accent,
+                    unfocusedLeadingIconColor = accent.copy(alpha = 0.78f),
+                ),
                 label = { Text(stringResource(R.string.flash_note_input_label)) },
                 isError = state.errorMessage != null,
                 supportingText = state.errorMessage?.let { { Text(it) } }

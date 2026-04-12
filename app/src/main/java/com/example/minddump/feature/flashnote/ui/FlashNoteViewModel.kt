@@ -1,6 +1,7 @@
 package com.example.minddump.feature.flashnote.ui
 
 import android.app.Application
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -75,6 +76,12 @@ class FlashNoteViewModel(
 
     private var voiceContributionInSession: Boolean = false
     private var voiceManager: VoiceRecognitionManager? = null
+    /** Activity (or other UI context) for [SpeechRecognizer] binding; falls back to application. */
+    private var speechRecognizerHostContext: Context? = null
+
+    fun setSpeechRecognizerHost(context: Context?) {
+        speechRecognizerHostContext = context
+    }
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
@@ -146,8 +153,13 @@ class FlashNoteViewModel(
             return
         }
         _errorMessage.value = null
+        val host = speechRecognizerHostContext ?: getApplication<Application>()
+        if (!manager.startListening(host)) {
+            _errorMessage.value =
+                getApplication<Application>().getString(R.string.capsule_voice_unavailable)
+            return
+        }
         _isVoiceListening.value = true
-        manager.startListening()
     }
 
     private fun ensureVoiceManager(): VoiceRecognitionManager? {
@@ -416,6 +428,7 @@ class FlashNoteViewModel(
         }
 
     override fun onCleared() {
+        speechRecognizerHostContext = null
         voiceManager?.stopListening()
         voiceManager = null
         super.onCleared()
