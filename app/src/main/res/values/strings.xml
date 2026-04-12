@@ -21,9 +21,7 @@
     <string name="flash_note_cancel">取消</string>
     <string name="flash_note_saved_toast">已保存</string>
     <string name="flash_note_title_new">快速记录</string>
-    <string name="flash_note_pure_edit_enter">纯编辑</string>
     <string name="flash_note_pure_edit_exit">完整</string>
-    <string name="flash_note_pure_edit_hint">隐藏语音与标题，仅保留类别与文本</string>
     <string name="flash_note_title_edit">编辑记录</string>
     <string name="flash_note_voice_waveform_cd">语音频谱图</string>
     <string name="flash_note_voice_play_cd">播放录音</string>

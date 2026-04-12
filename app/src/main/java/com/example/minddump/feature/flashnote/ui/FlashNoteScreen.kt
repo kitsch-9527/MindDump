@@ -10,10 +10,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +36,7 @@ import com.example.minddump.feature.capsule.ui.components.CapsuleRecordButton
 import com.example.minddump.feature.capsule.ui.components.CapsuleRecordButtonState
 import com.example.minddump.feature.capsule.ui.components.CapsuleCard
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
@@ -171,42 +177,7 @@ private fun FlashNoteContent(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (isOverlay && onPureEditModeChange != null) {
-            if (pureEditMode) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = { onPureEditModeChange(false) },
-                        enabled = !isSaving,
-                    ) {
-                        Text(stringResource(R.string.flash_note_pure_edit_exit))
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.flash_note_pure_edit_hint),
-                        style = CapsuleUiTextStyleTokens.capsuleMeta(),
-                        color = CapsuleUiColorTokens.textSecondary(),
-                        modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    )
-                    TextButton(
-                        onClick = { onPureEditModeChange(true) },
-                        enabled = !isSaving,
-                    ) {
-                        Text(stringResource(R.string.flash_note_pure_edit_enter))
-                    }
-                }
-            }
-        }
-        if (!pureEditMode || !isOverlay) {
+        if (!isOverlay) {
             Text(
                 text = titleText,
                 style = MaterialTheme.typography.titleLarge,
@@ -214,6 +185,12 @@ private fun FlashNoteContent(
         }
         val selectedCapsuleType = capsuleQuickInput?.selectedType
         capsuleQuickInput?.let { q ->
+            val pureEditExit =
+                if (isOverlay && pureEditMode && onPureEditModeChange != null) {
+                    { onPureEditModeChange(false) }
+                } else {
+                    null
+                }
             CapsuleQuickInputRow(
                 selectedType = q.selectedType,
                 onTypeChange = q.onTypeChange,
@@ -223,6 +200,7 @@ private fun FlashNoteContent(
                 onOpenVoiceSettings = q.onOpenVoiceSettings,
                 isSaving = isSaving,
                 voiceControlsVisible = !pureEditMode || !isOverlay,
+                onPureEditExit = pureEditExit,
             )
         }
         if (!isOverlay && reminders.isNotEmpty()) {
@@ -356,14 +334,21 @@ private fun CapsuleQuickInputRow(
     onOpenVoiceSettings: (() -> Unit)?,
     isSaving: Boolean,
     voiceControlsVisible: Boolean = true,
+    /** Overlay pure-edit: same slot as the mic; restores full chrome when tapped. */
+    onPureEditExit: (() -> Unit)? = null,
 ) {
+    val trailingForVoiceOrExit = voiceControlsVisible || onPureEditExit != null
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (voiceControlsVisible) Arrangement.SpaceBetween else Arrangement.Start,
+            horizontalArrangement = if (trailingForVoiceOrExit) {
+                Arrangement.SpaceBetween
+            } else {
+                Arrangement.Start
+            },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CapsuleColorPickerRow(
@@ -371,7 +356,7 @@ private fun CapsuleQuickInputRow(
                 onTypeChange = onTypeChange,
                 enabled = !isVoiceListening && !isSaving,
                 modifier = Modifier
-                    .then(if (voiceControlsVisible) Modifier.weight(1f) else Modifier.fillMaxWidth())
+                    .then(if (trailingForVoiceOrExit) Modifier.weight(1f) else Modifier.fillMaxWidth())
                     .widthIn(min = 220.dp),
                 circleSize = 32.dp,
             )
@@ -387,6 +372,21 @@ private fun CapsuleQuickInputRow(
                     onClick = onVoiceToggle,
                     contentDescription = stringResource(R.string.capsule_voice_cd),
                 )
+            } else if (onPureEditExit != null) {
+                val exitCd = stringResource(R.string.flash_note_pure_edit_exit)
+                IconButton(
+                    onClick = onPureEditExit,
+                    enabled = !isSaving,
+                    modifier = Modifier
+                        .widthIn(min = CapsuleUiTokens.Size.TouchMin)
+                        .size(CapsuleUiTokens.Size.TouchMin),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Fullscreen,
+                        contentDescription = exitCd,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (voiceControlsVisible && isVoiceListening) {
