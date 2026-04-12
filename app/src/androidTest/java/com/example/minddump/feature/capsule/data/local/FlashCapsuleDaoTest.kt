@@ -219,7 +219,7 @@ class FlashCapsuleDaoTest {
     }
 
     @Test
-    fun repository_convertTodoCapsuleToNote_mergesStateMarkers() = runBlocking {
+    fun repository_convertTodoCapsuleToNote_mergesPlainLinesWithoutCheckboxMarkers() = runBlocking {
         val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
         val result = repo.insertTodoCapsule(
             rawContent = "任务A\n任务B",
@@ -230,12 +230,12 @@ class FlashCapsuleDaoTest {
         val capsuleId = result.getOrThrow()
         val secondItemId = db.todoItemDao().listByCapsuleIdSync(capsuleId)[1].id
         repo.toggleTodoItemDone(secondItemId, true)
-        val converted = repo.convertTodoCapsuleToNote(capsuleId)
+        val converted = repo.convertTodoCapsuleToNote(capsuleId, CapsuleTypeValues.BLUE)
         assertTrue(converted.isSuccess)
         val row = capsuleDao.getById(capsuleId)!!
         assertEquals(ContentModeValues.NOTE, row.contentMode)
-        assertTrue(row.content.contains("[ ] 任务A"))
-        assertTrue(row.content.contains("[x] 任务B"))
+        assertEquals(CapsuleTypeValues.BLUE, row.capsuleType)
+        assertEquals("任务A\n任务B", row.content)
         assertTrue(db.todoItemDao().listByCapsuleIdSync(capsuleId).isEmpty())
     }
 }

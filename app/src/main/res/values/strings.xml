@@ -80,10 +80,6 @@
     <string name="todo_to_note_confirm_title">将待办转换为普通笔记？</string>
     <string name="todo_to_note_confirm_message">转换后将不再保留勾选状态，待办会合并为普通文本。</string>
     <string name="todo_to_note_confirm_positive">继续转换</string>
-    <string name="trigger_volume_idle_autosave_title">空闲自动保存（音量键快速记录）</string>
-    <string name="trigger_volume_idle_autosave_hint">停止输入达到下方时长后自动写入数据库。设为 0 时仅使用输入停顿保存与离开界面时保存。</string>
-    <string name="trigger_volume_idle_autosave_off">已关闭（仅防抖与离开界面时保存）</string>
-    <string name="trigger_volume_idle_autosave_minutes">%d 分钟</string>
     <string name="capsule_color_row_cd">胶囊颜色</string>
     <string name="capsule_color_word_red">红</string>
     <string name="capsule_color_word_orange">橙</string>

@@ -26,8 +26,6 @@ import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.domain.toFlashNoteItem
 import com.example.minddump.feature.quickinput.VoiceRecognitionManager
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
-import com.example.minddump.settings.MAX_VOLUME_IDLE_AUTOSAVE_MS
-import com.example.minddump.settings.MIN_VOLUME_IDLE_AUTOSAVE_MS
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,14 +53,12 @@ class FlashNoteViewModel(
     private val initialEditNoteId: Long?,
     newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
-    /** Idle auto-save delay after last edit for volume-key overlay only; default 3 minutes. */
-    idleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS,
     private val reminderRepository: ReminderRepository? = null,
 ) : AndroidViewModel(application) {
 
     private val isCapsuleBackend: Boolean = backend is QuickCaptureBackend.Capsules
 
-    private var overlayVolumeIdleAutosaveMs: Long = idleAutosaveMs
+    private var overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 
     private val overlaySourceLabel: String? =
         if (enableOverlayAutoSave && initialEditNoteId == null) newNoteDisplaySource else null
@@ -154,6 +150,12 @@ class FlashNoteViewModel(
     private val overlaySaveMutex = Mutex()
     private var overlayAutoSaveJob: Job? = null
     private var overlayVolumeIdleAutosaveJob: Job? = null
+    private var navEditAutoSaveJob: Job? = null
+    private val navEditSaveMutex = Mutex()
+    private var lastNavEditFingerprint: String? = null
+    private var navAutoSaveSourceKey: String? = null
+    private var navNewDraftId: Long? = null
+    private var navNewDraftContentMode: String? = null
     private var activeNoteId: Long? = null
     private var lastPersistedTrimmed: String? = null
     private var draftNoteIdCreatedThisSession: Long? = null
@@ -214,13 +216,18 @@ class FlashNoteViewModel(
         if (!isCapsuleBackend) return
         if (!isKnownCapsuleTypeForUi(type)) return
         val previous = _selectedCapsuleType.value
+        val previousMode = _editorMode.value
         if (previous == CapsuleTypeValues.ORANGE && type != CapsuleTypeValues.ORANGE) {
-            _draft.value = _todoRows.value.joinToString("\n") { it.text }
+            val fromTodos = _todoRows.value.joinToString("\n") { it.text }.trimEnd()
+            if (fromTodos.isNotEmpty()) {
+                _draft.value = fromTodos
+            }
             _todoRows.value = emptyList()
         }
         _selectedCapsuleType.value = type
         _editorMode.value =
             if (type == CapsuleTypeValues.ORANGE) ContentModeValues.TODO else ContentModeValues.NOTE
+        val modeChanged = previousMode != _editorMode.value
         _errorMessage.value = null
         if (type == CapsuleTypeValues.ORANGE && previous != CapsuleTypeValues.ORANGE) {
             ensureTodoRowsFromDraftOrBlank()
@@ -229,6 +236,11 @@ class FlashNoteViewModel(
             scheduleOverlayDebouncedSave()
             scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
+        scheduleNavEditAutoSaveIfNeeded(immediate = modeChanged)
+    }
+
+    fun configureNavAutoSaveSource(sourceKey: String?) {
+        navAutoSaveSourceKey = sourceKey
     }
 
     fun onVoiceToggle() {
@@ -307,6 +319,7 @@ class FlashNoteViewModel(
             scheduleOverlayDebouncedSave()
             scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
+        scheduleNavEditAutoSaveIfNeeded()
     }
 
     fun onTodoRowTextChange(rowId: Long, text: String) {
@@ -318,6 +331,7 @@ class FlashNoteViewModel(
             scheduleOverlayDebouncedSave()
             scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
+        scheduleNavEditAutoSaveIfNeeded()
     }
 
     fun onTodoRowToggle(rowId: Long) {
@@ -325,16 +339,7 @@ class FlashNoteViewModel(
         val row = _todoRows.value.find { it.rowId == rowId } ?: return
         if (row.text.isBlank()) return
         val newDone = !row.isDone
-        val serverId = row.serverItemId
-        val editId = initialEditNoteId
-        if (serverId != null && editId != null) {
-            val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
-            if (repo != null) {
-                viewModelScope.launch {
-                    repo.toggleTodoItemDone(serverId, newDone)
-                }
-            }
-        }
+        // Keep checklist status local until explicit save so Cancel can fully discard edits.
         _todoRows.update { list ->
             list.map { if (it.rowId == rowId) it.copy(isDone = newDone) else it }
         }
@@ -343,6 +348,7 @@ class FlashNoteViewModel(
             scheduleOverlayDebouncedSave()
             scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
+        scheduleNavEditAutoSaveIfNeeded()
     }
 
     fun onAddTodoRow() {
@@ -356,6 +362,7 @@ class FlashNoteViewModel(
             scheduleOverlayDebouncedSave()
             scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
+        scheduleNavEditAutoSaveIfNeeded()
     }
 
     fun onDraftChange(text: String) {
@@ -366,6 +373,7 @@ class FlashNoteViewModel(
             scheduleOverlayDebouncedSave()
             scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
+        scheduleNavEditAutoSaveIfNeeded()
     }
 
     private fun syncDraftFromTodoRows() {
@@ -402,6 +410,167 @@ class FlashNoteViewModel(
                     _errorMessage.value = messageForSaveFailure(e)
                 }
             }
+        }
+    }
+
+    private fun scheduleNavEditAutoSaveIfNeeded(immediate: Boolean = false) {
+        if (enableOverlayAutoSave) return
+        val id = initialEditNoteId
+        val sourceKey = navAutoSaveSourceKey
+        if (id == null && sourceKey == null) return
+        navEditAutoSaveJob?.cancel()
+        navEditAutoSaveJob = viewModelScope.launch {
+            if (!immediate) {
+                delay(NAV_EDIT_AUTOSAVE_DEBOUNCE_MS)
+            }
+            navEditSaveMutex.withLock {
+                persistNavAutoSaveLocked(id, sourceKey).onFailure { e ->
+                    Log.w(TAG, "nav edit auto-save failed", e)
+                    _errorMessage.value = messageForSaveFailure(e)
+                }
+            }
+        }
+    }
+
+    /** Called when leaving edit route to avoid losing last keystrokes during debounce window. */
+    fun flushNavEditAutosaveNow() {
+        if (enableOverlayAutoSave) return
+        val id = initialEditNoteId
+        val sourceKey = navAutoSaveSourceKey
+        if (id == null && sourceKey == null) return
+        navEditAutoSaveJob?.cancel()
+        viewModelScope.launch {
+            navEditSaveMutex.withLock {
+                persistNavAutoSaveLocked(id, sourceKey).onFailure { e ->
+                    Log.w(TAG, "nav edit flush failed", e)
+                    _errorMessage.value = messageForSaveFailure(e)
+                }
+            }
+        }
+    }
+
+    private suspend fun persistNavAutoSaveLocked(
+        editId: Long?,
+        sourceKey: String?,
+    ): Result<Unit> {
+        val fingerprint = buildNavEditFingerprint()
+        if (fingerprint == lastNavEditFingerprint) {
+            return Result.success(Unit)
+        }
+        val result = if (editId != null) {
+            persistNavExistingEditLocked(editId)
+        } else {
+            persistNavNewQuickDraftLocked(sourceKey)
+        }
+        result.onSuccess {
+            lastNavEditFingerprint = fingerprint
+            if (editId != null && _loadedContentMode.value != _editorMode.value) {
+                _loadedContentMode.value = _editorMode.value
+            }
+        }
+        return result
+    }
+
+    private suspend fun persistNavExistingEditLocked(editId: Long): Result<Unit> =
+        when (backend) {
+            is QuickCaptureBackend.FlashNotes ->
+                backend.repository.updateExisting(editId, _draft.value)
+            is QuickCaptureBackend.Capsules -> {
+                val editorMode = _editorMode.value
+                val loadedMode = _loadedContentMode.value
+                when {
+                    loadedMode == ContentModeValues.TODO &&
+                        editorMode == ContentModeValues.NOTE ->
+                        backend.repository.convertTodoCapsuleToNote(editId, _selectedCapsuleType.value)
+                    editorMode == ContentModeValues.TODO ->
+                        backend.repository.replaceTodoItems(editId, todoLineDraftsFromRows())
+                    else ->
+                        backend.repository.updateExisting(
+                            editId,
+                            _draft.value,
+                            _selectedCapsuleType.value,
+                        )
+                }
+            }
+        }
+
+    private suspend fun persistNavNewQuickDraftLocked(sourceKey: String?): Result<Unit> {
+        val navSource = sourceKey ?: return Result.success(Unit)
+        val persistedSource = FlashNoteRepository.navSourceToPersistedSource(navSource)
+        return when (backend) {
+            is QuickCaptureBackend.FlashNotes ->
+                backend.repository
+                    .upsertDraft(navNewDraftId, _draft.value, persistedSource)
+                    .map { newId ->
+                        if (newId != null) navNewDraftId = newId
+                        Unit
+                    }
+            is QuickCaptureBackend.Capsules -> {
+                val editorMode = _editorMode.value
+                val todoLines = todoLineDraftsFromRows()
+                if (editorMode == ContentModeValues.TODO) {
+                    if (todoLines.isEmpty()) return Result.success(Unit)
+                    val id = navNewDraftId
+                    if (id == null) {
+                        backend.repository.insertTodoCapsule(
+                            lines = todoLines,
+                            capsuleType = _selectedCapsuleType.value,
+                            inputMethod = resolveNavInputMethod(),
+                            source = persistedSource,
+                        ).map {
+                            navNewDraftId = it
+                            navNewDraftContentMode = ContentModeValues.TODO
+                            Unit
+                        }
+                    } else {
+                        backend.repository.replaceTodoItems(id, todoLines).map {
+                            navNewDraftContentMode = ContentModeValues.TODO
+                            Unit
+                        }
+                    }
+                } else {
+                    if (trimmedNonBlankContent(_draft.value) == null) return Result.success(Unit)
+                    val id = navNewDraftId
+                    if (id == null) {
+                        backend.repository.insertNew(
+                            rawContent = _draft.value,
+                            capsuleType = _selectedCapsuleType.value,
+                            inputMethod = resolveNavInputMethod(),
+                            source = persistedSource,
+                        ).map {
+                            navNewDraftId = it
+                            navNewDraftContentMode = ContentModeValues.NOTE
+                            Unit
+                        }
+                    } else if (navNewDraftContentMode == ContentModeValues.TODO) {
+                        backend.repository.convertTodoCapsuleToNote(
+                            capsuleId = id,
+                            newCapsuleType = _selectedCapsuleType.value,
+                        ).map {
+                            navNewDraftContentMode = ContentModeValues.NOTE
+                            Unit
+                        }
+                    } else {
+                        backend.repository.updateExisting(id, _draft.value, _selectedCapsuleType.value).map {
+                            navNewDraftContentMode = ContentModeValues.NOTE
+                            Unit
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildNavEditFingerprint(): String {
+        val mode = _editorMode.value
+        val type = _selectedCapsuleType.value
+        return if (mode == ContentModeValues.TODO) {
+            val rowsFingerprint = _todoRows.value.joinToString(separator = "|") { row ->
+                "${row.text.trim()}::${row.isDone}"
+            }
+            "mode=$mode;type=$type;rows=$rowsFingerprint"
+        } else {
+            "mode=$mode;type=$type;draft=${_draft.value.trim()}"
         }
     }
 
@@ -464,7 +633,7 @@ class FlashNoteViewModel(
      * [android.app.Activity.onNewIntent] path: same overlay Activity instance is reused
      * (e.g. SINGLE_TOP); clear in-memory draft and session ids so each trigger starts empty.
      */
-    suspend fun resetOverlaySessionForNewTrigger(newIdleAutosaveMs: Long) {
+    suspend fun resetOverlaySessionForNewTrigger() {
         if (!enableOverlayAutoSave) return
         overlayAutoSaveJob?.cancel()
         overlayVolumeIdleAutosaveJob?.cancel()
@@ -476,10 +645,7 @@ class FlashNoteViewModel(
             activeNoteId = null
             draftNoteIdCreatedThisSession = null
             lastPersistedTrimmed = null
-            overlayVolumeIdleAutosaveMs = newIdleAutosaveMs.coerceIn(
-                MIN_VOLUME_IDLE_AUTOSAVE_MS,
-                MAX_VOLUME_IDLE_AUTOSAVE_MS,
-            )
+            overlayVolumeIdleAutosaveMs = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
             _draft.value = ""
             _todoRows.value = emptyList()
             _errorMessage.value = null
@@ -571,7 +737,10 @@ class FlashNoteViewModel(
                                 Result.failure(IllegalStateException("todo_to_note_confirm_required"))
                             loadedMode == ContentModeValues.TODO &&
                                 editorMode == ContentModeValues.NOTE ->
-                                backend.repository.convertTodoCapsuleToNote(initialEditNoteId)
+                                backend.repository.convertTodoCapsuleToNote(
+                                    initialEditNoteId,
+                                    _selectedCapsuleType.value,
+                                )
                             editorMode == ContentModeValues.TODO ->
                                 backend.repository.replaceTodoItems(
                                     initialEditNoteId,
@@ -644,6 +813,7 @@ class FlashNoteViewModel(
         }
 
     override fun onCleared() {
+        navEditAutoSaveJob?.cancel()
         speechRecognizerHostContext = null
         voiceManager?.stopListening()
         voiceManager = null
@@ -653,6 +823,7 @@ class FlashNoteViewModel(
     private companion object {
         const val TAG = "FlashNoteVM"
         const val OVERLAY_AUTOSAVE_DEBOUNCE_MS = 600L
+        const val NAV_EDIT_AUTOSAVE_DEBOUNCE_MS = 450L
     }
 }
 
@@ -669,7 +840,6 @@ class FlashNoteViewModelFactory(
     private val initialEditNoteId: Long?,
     private val newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
-    private val overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS,
     private val reminderRepository: ReminderRepository? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
@@ -681,7 +851,6 @@ class FlashNoteViewModelFactory(
             initialEditNoteId,
             newNoteDisplaySource,
             enableOverlayAutoSave,
-            overlayVolumeIdleAutosaveMs,
             reminderRepository,
         ) as T
     }

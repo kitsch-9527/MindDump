@@ -10,7 +10,6 @@ data class TriggerSettingsEntity(
     val isVolumeTriggerEnabled: Boolean = false,
     val longPressThresholdMs: Long = 650L,
     val volumeTriggerKey: String = "volume_down",
-    val volumeIdleAutosaveMs: Long = 180_000L
 )
 
 const val SINGLETON_SETTINGS_ID = 1

@@ -31,17 +31,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
 import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
-import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
-import com.example.minddump.settings.MAX_VOLUME_IDLE_AUTOSAVE_MS
-import com.example.minddump.settings.MIN_VOLUME_IDLE_AUTOSAVE_MS
 import com.example.minddump.ui.theme.MindDumpTheme
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -53,8 +48,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
     private lateinit var sourceLabel: String
 
-    private var overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
-
     private val vm: FlashNoteViewModel by viewModels {
         FlashNoteViewModelFactory(
             application,
@@ -62,16 +55,12 @@ class FlashNoteOverlayActivity : ComponentActivity() {
             null,
             sourceLabel,
             enableOverlayAutoSave = true,
-            overlayVolumeIdleAutosaveMs = overlayVolumeIdleAutosaveMs
         )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppModule.init(applicationContext)
-        overlayVolumeIdleAutosaveMs = runBlocking {
-            AppModule.settingsStore.settingsFlow.first().volumeIdleAutosaveMs
-        }.coerceIn(MIN_VOLUME_IDLE_AUTOSAVE_MS, MAX_VOLUME_IDLE_AUTOSAVE_MS)
         sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
             ?: getString(R.string.overlay_test_source_label)
 
@@ -123,7 +112,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 }
 
                 val titleText = stringResource(R.string.flash_note_title_new)
-                val primaryLabel = stringResource(R.string.flash_note_save)
                 var pureEditMode by rememberSaveable { mutableStateOf(false) }
 
                 FlashNoteScreen(
@@ -134,7 +122,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     onTodoRowTextChange = vm::onTodoRowTextChange,
                     onTodoRowToggle = vm::onTodoRowToggle,
                     onAddTodoRow = vm::onAddTodoRow,
-                    primaryButtonLabel = primaryLabel,
                     isSaving = isSaving,
                     errorMessage = error,
                     editorMode = editorMode,
@@ -163,13 +150,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                             context.startActivity(appSettingsIntent)
                         },
                     ),
-                    onCancel = {
-                        activity.lifecycleScope.launch {
-                            vm.discardOverlaySessionIfNeeded()
-                            activity.finish()
-                        }
-                    },
-                    onSaveClick = { vm.saveForOverlaySource(activity.sourceLabel) }
                 )
             }
         }
@@ -178,13 +158,10 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        sourceLabel = intent.getStringExtra(EXTRA_TRIGGER_SOURCE)
+            ?: getString(R.string.overlay_test_source_label)
         runBlocking {
-            overlayVolumeIdleAutosaveMs = AppModule.settingsStore.settingsFlow.first()
-                .volumeIdleAutosaveMs
-                .coerceIn(MIN_VOLUME_IDLE_AUTOSAVE_MS, MAX_VOLUME_IDLE_AUTOSAVE_MS)
-            sourceLabel = intent.getStringExtra(EXTRA_TRIGGER_SOURCE)
-                ?: getString(R.string.overlay_test_source_label)
-            vm.resetOverlaySessionForNewTrigger(overlayVolumeIdleAutosaveMs)
+            vm.resetOverlaySessionForNewTrigger()
         }
         if (intent.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)) {
             Toast.makeText(

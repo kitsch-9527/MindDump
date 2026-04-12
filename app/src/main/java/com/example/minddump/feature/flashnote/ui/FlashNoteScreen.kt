@@ -5,16 +5,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +52,6 @@ fun FlashNoteScreen(
     onTodoRowTextChange: (Long, String) -> Unit = { _, _ -> },
     onTodoRowToggle: (Long) -> Unit = {},
     onAddTodoRow: () -> Unit = {},
-    primaryButtonLabel: String,
     isSaving: Boolean,
     errorMessage: String?,
     isOverlay: Boolean = false,
@@ -67,8 +63,6 @@ fun FlashNoteScreen(
     capsuleQuickInput: CapsuleQuickInputUi? = null,
     reminders: List<ReminderListUi> = emptyList(),
     onScheduleReminderAt: ((Long) -> Unit)? = null,
-    onCancel: () -> Unit,
-    onSaveClick: () -> Unit,
 ) {
     if (!isOverlay) {
         Surface(
@@ -85,7 +79,6 @@ fun FlashNoteScreen(
                 onTodoRowTextChange = onTodoRowTextChange,
                 onTodoRowToggle = onTodoRowToggle,
                 onAddTodoRow = onAddTodoRow,
-                primaryButtonLabel = primaryButtonLabel,
                 isSaving = isSaving,
                 errorMessage = errorMessage,
                 editorMode = editorMode,
@@ -99,8 +92,6 @@ fun FlashNoteScreen(
                     .fillMaxSize()
                     .padding(16.dp),
                 textFieldExpandsInColumn = true,
-                onCancel = onCancel,
-                onSave = onSaveClick,
             )
         }
         return
@@ -124,7 +115,6 @@ fun FlashNoteScreen(
                 onTodoRowTextChange = onTodoRowTextChange,
                 onTodoRowToggle = onTodoRowToggle,
                 onAddTodoRow = onAddTodoRow,
-                primaryButtonLabel = primaryButtonLabel,
                 isSaving = isSaving,
                 errorMessage = errorMessage,
                 editorMode = editorMode,
@@ -139,8 +129,6 @@ fun FlashNoteScreen(
                 textFieldModifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 140.dp, max = 280.dp),
-                onCancel = onCancel,
-                onSave = onSaveClick,
             )
         }
     }
@@ -155,7 +143,6 @@ private fun FlashNoteContent(
     onTodoRowTextChange: (Long, String) -> Unit,
     onTodoRowToggle: (Long) -> Unit,
     onAddTodoRow: () -> Unit,
-    primaryButtonLabel: String,
     isSaving: Boolean,
     errorMessage: String?,
     editorMode: String,
@@ -168,8 +155,6 @@ private fun FlashNoteContent(
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
-    onCancel: () -> Unit,
-    onSave: () -> Unit,
 ) {
     val activity = LocalContext.current as? ComponentActivity
     val reminderDateFormat = rememberFlashNoteReminderDateFormat()
@@ -348,23 +333,6 @@ private fun FlashNoteContent(
                     CapsuleUiColorTokens.State.Error
                 },
             )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onCancel, enabled = !isSaving) {
-                Text(stringResource(R.string.flash_note_cancel))
-            }
-            Spacer(modifier = Modifier.size(8.dp))
-            Button(
-                onClick = onSave,
-                enabled = !isSaving,
-                modifier = Modifier.widthIn(min = 96.dp),
-            ) {
-                Text(primaryButtonLabel)
-            }
         }
     }
 }

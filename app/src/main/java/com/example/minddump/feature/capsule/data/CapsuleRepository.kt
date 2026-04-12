@@ -315,17 +315,32 @@ class CapsuleRepository(
             }
         }
 
-    suspend fun convertTodoCapsuleToNote(capsuleId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+    /**
+     * Converts a todo capsule to a plain note: merges todo lines into [FlashCapsuleEntity.content]
+     * as plain text (no `[ ]` / `[x]` markers), sets [FlashCapsuleEntity.contentMode] to
+     * [ContentModeValues.NOTE], deletes todo rows, and persists [newCapsuleType] (the color the user
+     * picked when leaving 待办). Passing
+     * [CapsuleTypeValues.ORANGE] is coerced to [CapsuleTypeValues.BLUE] so a note never stays on the
+     * todo-only color while in note mode.
+     */
+    suspend fun convertTodoCapsuleToNote(
+        capsuleId: Long,
+        newCapsuleType: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         val existing = capsuleDao.getById(capsuleId)
             ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        if (!isKnownCapsuleType(newCapsuleType) || newCapsuleType == CapsuleTypeValues.ALL) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$newCapsuleType"))
+        }
+        val persistedCapsuleType =
+            if (newCapsuleType == CapsuleTypeValues.ORANGE) CapsuleTypeValues.BLUE else newCapsuleType
         val todoItems = todoItemDao.listByCapsuleIdSync(capsuleId)
-        val merged = todoItems.joinToString("\n") { item ->
-            if (item.isDone) "[x] ${item.content}" else "[ ] ${item.content}"
-        }.ifBlank { existing.content }
+        val merged = todoItems.joinToString("\n") { it.content }.ifBlank { existing.content }
         val now = System.currentTimeMillis()
         val rows = capsuleDao.update(
             existing.copy(
                 content = merged,
+                capsuleType = persistedCapsuleType,
                 contentMode = ContentModeValues.NOTE,
                 updatedAt = now,
             ),

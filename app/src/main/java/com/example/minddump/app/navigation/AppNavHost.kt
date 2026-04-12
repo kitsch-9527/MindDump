@@ -51,9 +51,6 @@ import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import com.example.minddump.settings.AccessibilityStatusChecker
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
@@ -157,11 +154,6 @@ fun AppNavHost(
                 onThresholdChanged = { thresholdMs ->
                     coroutineScope.launch {
                         settingsStore.setLongPressThresholdMs(thresholdMs)
-                    }
-                },
-                onVolumeIdleAutosaveMinutesChanged = { minutes ->
-                    coroutineScope.launch {
-                        settingsStore.setVolumeIdleAutosaveMs(minutes * 60_000L)
                     }
                 },
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
@@ -285,20 +277,10 @@ fun AppNavHost(
         ) { entry ->
             val source = entry.arguments?.getString("source") ?: TRIGGER_SOURCE_NOTIFICATION
             val traceId = entry.arguments?.getString("traceId") ?: UUID.randomUUID().toString()
-            val savedToastText = stringResource(R.string.flash_note_saved_toast)
             FlashNoteEditorRoute(
                 source = source,
                 traceId = traceId,
                 editNoteId = null,
-                onCancel = { navController.popBackStack() },
-                onSaveSuccess = {
-                    Toast.makeText(
-                        context,
-                        savedToastText,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    navController.popBackStack()
-                }
             )
         }
         composable(
@@ -306,20 +288,10 @@ fun AppNavHost(
             arguments = listOf(navArgument("noteId") { type = NavType.LongType })
         ) { entry ->
             val noteId = entry.arguments?.getLong("noteId") ?: return@composable
-            val savedToastText = stringResource(R.string.flash_note_saved_toast)
             FlashNoteEditorRoute(
                 source = "",
                 traceId = "edit-$noteId",
                 editNoteId = noteId,
-                onCancel = { navController.popBackStack() },
-                onSaveSuccess = {
-                    Toast.makeText(
-                        context,
-                        savedToastText,
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    navController.popBackStack()
-                }
             )
         }
     }
@@ -330,8 +302,6 @@ private fun FlashNoteEditorRoute(
     source: String,
     traceId: String,
     editNoteId: Long?,
-    onCancel: () -> Unit,
-    onSaveSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -366,8 +336,7 @@ private fun FlashNoteEditorRoute(
     val editorMode by vm.editorMode.collectAsState()
     val reminders by vm.reminders.collectAsState()
     val reminderScheduledText = stringResource(R.string.reminder_scheduled)
-    val needTodoToNoteConfirm by vm.requiresTodoToNoteConversionConfirm.collectAsState()
-    var showTodoToNoteConfirm by remember { mutableStateOf(false) }
+    val isNewNoteRoute = !vm.isEditMode
     val voiceAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
     val requestRecordAudio = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -375,25 +344,22 @@ private fun FlashNoteEditorRoute(
         if (granted) vm.onVoiceToggle()
     }
 
-    LaunchedEffect(vm) {
-        vm.saveSucceeded.collect {
-            onSaveSuccess()
-        }
-    }
-
     DisposableEffect(vm) {
         val act = context.findActivityOrNull()
         if (act != null) vm.setSpeechRecognizerHost(act)
-        onDispose { vm.setSpeechRecognizerHost(null) }
+        vm.configureNavAutoSaveSource(
+            if (isNewNoteRoute) source.ifBlank { TRIGGER_SOURCE_NOTIFICATION } else null,
+        )
+        onDispose {
+            vm.flushNavEditAutosaveNow()
+            vm.configureNavAutoSaveSource(null)
+            vm.setSpeechRecognizerHost(null)
+        }
     }
 
     val titleText = stringResource(
         if (vm.isEditMode) R.string.flash_note_title_edit else R.string.flash_note_title_new
     )
-    val primaryLabel = stringResource(
-        if (vm.isEditMode) R.string.flash_note_save_update else R.string.flash_note_save
-    )
-
     FlashNoteScreen(
         titleText = titleText,
         draft = draft,
@@ -402,7 +368,6 @@ private fun FlashNoteEditorRoute(
         onTodoRowTextChange = vm::onTodoRowTextChange,
         onTodoRowToggle = vm::onTodoRowToggle,
         onAddTodoRow = vm::onAddTodoRow,
-        primaryButtonLabel = primaryLabel,
         isSaving = isSaving,
         errorMessage = error,
         editorMode = editorMode,
@@ -452,38 +417,5 @@ private fun FlashNoteEditorRoute(
                 }
             }
         } else null,
-        onCancel = onCancel,
-        onSaveClick = {
-            if (needTodoToNoteConfirm) {
-                showTodoToNoteConfirm = true
-            } else {
-                vm.saveForNavSource(source.ifBlank { TRIGGER_SOURCE_NOTIFICATION })
-            }
-        }
     )
-    if (showTodoToNoteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showTodoToNoteConfirm = false },
-            title = { Text(stringResource(R.string.todo_to_note_confirm_title)) },
-            text = { Text(stringResource(R.string.todo_to_note_confirm_message)) },
-            dismissButton = {
-                TextButton(onClick = { showTodoToNoteConfirm = false }) {
-                    Text(stringResource(R.string.flash_note_cancel))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showTodoToNoteConfirm = false
-                        vm.saveForNavSource(
-                            source.ifBlank { TRIGGER_SOURCE_NOTIFICATION },
-                            allowTodoToNoteConversion = true,
-                        )
-                    },
-                ) {
-                    Text(stringResource(R.string.todo_to_note_confirm_positive))
-                }
-            },
-        )
-    }
 }
