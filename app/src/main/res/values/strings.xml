@@ -36,6 +36,10 @@
     <string name="flash_note_list_swipe_delete_cd">删除</string>
     <string name="flash_note_list_back_cd">返回</string>
     <string name="home_settings_cd">设置</string>
+    <string name="trigger_volume_hold_autorecord_title">长按音量键后自动录音</string>
+    <string name="trigger_volume_hold_autorecord_hint">0 表示仅打开编辑，不自动开始按住说话。大于 0 时在界面就绪后再等待相应毫秒才开始录音；若在此期间已松开音量键，则只进入纯编辑。</string>
+    <string name="trigger_volume_hold_autorecord_value_off">已关闭（仅编辑）</string>
+    <string name="trigger_volume_hold_autorecord_value_ms">就绪后再等 %1$d 毫秒开始录音</string>
     <string name="home_add_note_cd">添加记录</string>
     <string name="flash_note_source_home">主界面</string>
     <string name="home_permission_banner_title">权限未就绪</string>

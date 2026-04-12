@@ -157,6 +157,11 @@ fun AppNavHost(
                         settingsStore.setLongPressThresholdMs(thresholdMs)
                     }
                 },
+                onVolumeHoldAutorecordArmChanged = { armMs ->
+                    coroutineScope.launch {
+                        settingsStore.setVolumeHoldAutorecordArmMs(armMs)
+                    }
+                },
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onShowFallbackEntry = onShowFallbackEntry,
                 hasOverlayPermission = hasOverlayPermission,

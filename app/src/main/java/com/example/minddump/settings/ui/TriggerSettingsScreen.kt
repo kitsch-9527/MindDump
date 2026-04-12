@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
+import com.example.minddump.settings.MAX_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.VolumeTriggerKey
 
@@ -41,6 +42,7 @@ fun TriggerSettingsScreen(
     onTriggerEnableChanged: (Boolean) -> Unit,
     onTriggerKeyChanged: (VolumeTriggerKey) -> Unit,
     onThresholdChanged: (Long) -> Unit,
+    onVolumeHoldAutorecordArmChanged: (Long) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onShowFallbackEntry: () -> Unit,
     hasOverlayPermission: Boolean,
@@ -126,6 +128,35 @@ fun TriggerSettingsScreen(
                     value = settings.longPressThresholdMs.toFloat(),
                     onValueChange = { onThresholdChanged(it.toLong()) },
                     valueRange = 500f..800f,
+                    enabled = settings.isVolumeTriggerEnabled
+                )
+                Text(
+                    text = stringResource(R.string.trigger_volume_hold_autorecord_title),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = stringResource(R.string.trigger_volume_hold_autorecord_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = if (settings.volumeHoldAutorecordArmMs <= 0L) {
+                        stringResource(R.string.trigger_volume_hold_autorecord_value_off)
+                    } else {
+                        stringResource(
+                            R.string.trigger_volume_hold_autorecord_value_ms,
+                            settings.volumeHoldAutorecordArmMs.toInt()
+                        )
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Slider(
+                    value = settings.volumeHoldAutorecordArmMs.toFloat(),
+                    onValueChange = { raw ->
+                        val stepped =
+                            ((raw / 50f).toLong() * 50L).coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS)
+                        onVolumeHoldAutorecordArmChanged(stepped)
+                    },
+                    valueRange = 0f..MAX_VOLUME_HOLD_AUTORECORD_ARM_MS.toFloat(),
                     enabled = settings.isVolumeTriggerEnabled
                 )
                 Text(

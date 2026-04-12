@@ -10,6 +10,8 @@ data class TriggerSettingsEntity(
     val isVolumeTriggerEnabled: Boolean = false,
     val longPressThresholdMs: Long = 650L,
     val volumeTriggerKey: String = "volume_down",
+    /** 0 = do not auto-start hold-to-record after volume long-press overlay opens. */
+    val volumeHoldAutorecordArmMs: Long = 0L,
 )
 
 const val SINGLETON_SETTINGS_ID = 1

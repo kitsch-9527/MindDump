@@ -36,10 +36,19 @@ const val MAX_LONG_PRESS_THRESHOLD_MS = 2_000L
 /** Fixed idle auto-save delay for volume-key overlay quick capture. */
 const val DEFAULT_VOLUME_IDLE_AUTOSAVE_MS = 180_000L
 
+const val DEFAULT_VOLUME_HOLD_AUTORECORD_ARM_MS = 0L
+const val MAX_VOLUME_HOLD_AUTORECORD_ARM_MS = 3_000L
+
 data class TriggerSettings(
     val isVolumeTriggerEnabled: Boolean = false,
     val longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS,
     val volumeTriggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN,
+    /**
+     * After the volume long-press overlay opens, wait this many milliseconds before starting
+     * hold-to-record. If the volume key is released before recording starts, only text editing is
+     * used. 0 disables automatic recording (default).
+     */
+    val volumeHoldAutorecordArmMs: Long = DEFAULT_VOLUME_HOLD_AUTORECORD_ARM_MS,
 )
 
 class TriggerSettingsStore(
@@ -72,6 +81,13 @@ class TriggerSettingsStore(
         }
     }
 
+    suspend fun setVolumeHoldAutorecordArmMs(armMs: Long) {
+        val normalized = armMs.coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS)
+        updateSettings { current ->
+            current.copy(volumeHoldAutorecordArmMs = normalized)
+        }
+    }
+
     private suspend fun updateSettings(transform: (TriggerSettings) -> TriggerSettings) {
         withContext(Dispatchers.IO) {
             val current = dao.getById(SINGLETON_SETTINGS_ID)?.toDomain() ?: TriggerSettings()
@@ -88,6 +104,7 @@ private fun TriggerSettingsEntity.toDomain(): TriggerSettings = TriggerSettings(
         MAX_LONG_PRESS_THRESHOLD_MS
     ),
     volumeTriggerKey = VolumeTriggerKey.fromDbValue(volumeTriggerKey),
+    volumeHoldAutorecordArmMs = volumeHoldAutorecordArmMs.coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS),
 )
 
 private fun TriggerSettings.toEntity(): TriggerSettingsEntity = TriggerSettingsEntity(
@@ -97,4 +114,5 @@ private fun TriggerSettings.toEntity(): TriggerSettingsEntity = TriggerSettingsE
         MAX_LONG_PRESS_THRESHOLD_MS
     ),
     volumeTriggerKey = volumeTriggerKey.dbValue,
+    volumeHoldAutorecordArmMs = volumeHoldAutorecordArmMs.coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS),
 )

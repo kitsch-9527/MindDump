@@ -23,7 +23,7 @@ import com.example.minddump.settings.data.local.TriggerSettingsEntity
         ReminderEntity::class,
         TodoItemEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class MindDumpDatabase : RoomDatabase() {
@@ -192,6 +192,17 @@ abstract class MindDumpDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    ALTER TABLE trigger_settings
+                    ADD COLUMN volumeHoldAutorecordArmMs INTEGER NOT NULL DEFAULT 0
+                    """.trimIndent(),
+                )
+            }
+        }
+
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // Remove deprecated trigger_settings.volumeIdleAutosaveMs column by table rebuild.
@@ -202,6 +213,7 @@ abstract class MindDumpDatabase : RoomDatabase() {
                         `isVolumeTriggerEnabled` INTEGER NOT NULL,
                         `longPressThresholdMs` INTEGER NOT NULL,
                         `volumeTriggerKey` TEXT NOT NULL,
+                        `volumeHoldAutorecordArmMs` INTEGER NOT NULL DEFAULT 0,
                         PRIMARY KEY(`id`)
                     )
                     """.trimIndent(),
@@ -212,13 +224,15 @@ abstract class MindDumpDatabase : RoomDatabase() {
                         `id`,
                         `isVolumeTriggerEnabled`,
                         `longPressThresholdMs`,
-                        `volumeTriggerKey`
+                        `volumeTriggerKey`,
+                        `volumeHoldAutorecordArmMs`
                     )
                     SELECT
                         `id`,
                         `isVolumeTriggerEnabled`,
                         `longPressThresholdMs`,
-                        `volumeTriggerKey`
+                        `volumeTriggerKey`,
+                        0
                     FROM `trigger_settings`
                     """.trimIndent(),
                 )
@@ -239,6 +253,7 @@ abstract class MindDumpDatabase : RoomDatabase() {
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
+                MIGRATION_7_8,
             ).build()
     }
 }

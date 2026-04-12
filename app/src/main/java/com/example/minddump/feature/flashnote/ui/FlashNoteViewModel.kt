@@ -29,9 +29,11 @@ import com.example.minddump.feature.quickinput.VoiceRecognitionManager
 import com.example.minddump.feature.quickinput.VoiceRecordingPcmToWav
 import com.example.minddump.feature.quickinput.VoiceRecordingWaveformDecoder
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
+import com.example.minddump.settings.MAX_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.trigger.data.VolumeHoldVoiceNotifier
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.FlowPreview
@@ -309,6 +311,11 @@ class FlashNoteViewModel(
     private var volumeHoldDraftPrefix: String = ""
     private var volumeHoldPcmTemp: File? = null
     private var volumeHoldReleaseCollectJob: Job? = null
+    private var volumeHoldAutoRecordArmMs: Long = 0L
+    private val volumeHoldKeyReleasedBeforeRecording = AtomicBoolean(false)
+    private val volumeHoldStartGate = Any()
+    private val _volumeHoldPureEditRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val volumeHoldPureEditRequests: SharedFlow<Unit> = _volumeHoldPureEditRequests.asSharedFlow()
 
     private val _volumeHoldParams = MutableStateFlow(false to -1L)
     val volumeHoldParams: StateFlow<Pair<Boolean, Long>> = _volumeHoldParams.asStateFlow()
@@ -401,25 +408,67 @@ class FlashNoteViewModel(
         navAutoSaveSourceKey = sourceKey
     }
 
+    fun setVolumeHoldAutoRecordArmMs(ms: Long) {
+        volumeHoldAutoRecordArmMs = ms.coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS)
+    }
+
     fun bindVolumeHoldSession(requested: Boolean, sessionId: Long) {
         volumeHoldReleaseCollectJob?.cancel()
         volumeHoldReleaseCollectJob = null
+        volumeHoldKeyReleasedBeforeRecording.set(false)
         volumeHoldVoiceRequested = requested && sessionId > 0L
         volumeHoldSessionId = if (volumeHoldVoiceRequested) sessionId else -1L
         _volumeHoldParams.value = volumeHoldVoiceRequested to volumeHoldSessionId
         if (!volumeHoldVoiceRequested || !enableOverlayAutoSave) return
         volumeHoldReleaseCollectJob = viewModelScope.launch {
-            delay(80)
             if (VolumeHoldVoiceNotifier.consumeKeyUpIfMatches(volumeHoldSessionId)) {
-                onVolumeHoldKeyReleased()
+                val activeNow = synchronized(volumeHoldStartGate) { overlayVolumeHoldActive }
+                if (activeNow) {
+                    onVolumeHoldKeyReleased()
+                } else {
+                    markVolumeHoldKeyReleasedWhileNotRecording()
+                }
             }
             VolumeHoldVoiceNotifier.volumeKeyReleased.collect { releasedSid ->
                 if (releasedSid == volumeHoldSessionId) {
-                    onVolumeHoldKeyReleased()
+                    val activeNow = synchronized(volumeHoldStartGate) { overlayVolumeHoldActive }
+                    if (activeNow) {
+                        onVolumeHoldKeyReleased()
+                    } else {
+                        markVolumeHoldKeyReleasedWhileNotRecording()
+                    }
                 }
             }
         }
     }
+
+    private fun markVolumeHoldKeyReleasedWhileNotRecording() {
+        val shouldSignalPureEdit = synchronized(volumeHoldStartGate) {
+            if (!overlayVolumeHoldActive) {
+                volumeHoldKeyReleasedBeforeRecording.set(true)
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldSignalPureEdit) {
+            _volumeHoldPureEditRequests.tryEmit(Unit)
+        }
+    }
+
+    private suspend fun abortVolumeHoldIfKeyReleasedPending(): Boolean {
+        val released = synchronized(volumeHoldStartGate) {
+            volumeHoldKeyReleasedBeforeRecording.getAndSet(false)
+        }
+        if (released) {
+            _volumeHoldPureEditRequests.tryEmit(Unit)
+            return true
+        }
+        return false
+    }
+
+    private fun volumeHoldCaptureAlreadyActive(): Boolean =
+        synchronized(volumeHoldStartGate) { overlayVolumeHoldActive }
 
     fun startVolumeHoldVoiceCapture() {
         if (!enableOverlayAutoSave || !volumeHoldVoiceRequested) return
@@ -434,14 +483,32 @@ class FlashNoteViewModel(
                 getApplication<Application>().getString(R.string.volume_hold_offline_required)
             return
         }
-        if (overlayVolumeHoldActive) return
+        if (volumeHoldCaptureAlreadyActive()) return
         viewModelScope.launch {
+            if (abortVolumeHoldIfKeyReleasedPending()) return@launch
+            val arm = volumeHoldAutoRecordArmMs
+            if (arm > 0L) {
+                delay(arm)
+                if (abortVolumeHoldIfKeyReleasedPending()) return@launch
+            }
             if (!sv.ensureEngineLoaded()) {
                 _errorMessage.value =
                     getApplication<Application>().getString(R.string.volume_hold_offline_required)
                 return@launch
             }
-            overlayVolumeHoldActive = true
+            if (abortVolumeHoldIfKeyReleasedPending()) return@launch
+            val committed = synchronized(volumeHoldStartGate) {
+                if (volumeHoldKeyReleasedBeforeRecording.getAndSet(false)) {
+                    false
+                } else {
+                    overlayVolumeHoldActive = true
+                    true
+                }
+            }
+            if (!committed) {
+                _volumeHoldPureEditRequests.tryEmit(Unit)
+                return@launch
+            }
             voiceContributionInSession = true
             volumeHoldDraftPrefix = _draft.value
             val dir = File(getApplication<Application>().filesDir, "voice_captures").apply { mkdirs() }
@@ -460,7 +527,9 @@ class FlashNoteViewModel(
                     }
                 },
                 onError = {
-                    overlayVolumeHoldActive = false
+                    synchronized(volumeHoldStartGate) {
+                        overlayVolumeHoldActive = false
+                    }
                     endVoiceListeningState()
                     cancelVolumeHoldPcmScratchFile()
                     _errorMessage.value =
@@ -471,7 +540,9 @@ class FlashNoteViewModel(
                 pcmPreviewSamples = VOICE_PCM_PREVIEW_POINTS,
             )
             if (!started) {
-                overlayVolumeHoldActive = false
+                synchronized(volumeHoldStartGate) {
+                    overlayVolumeHoldActive = false
+                }
                 endVoiceListeningState()
                 cancelVolumeHoldPcmScratchFile()
                 _errorMessage.value =
@@ -482,8 +553,10 @@ class FlashNoteViewModel(
 
     fun onVolumeHoldKeyReleased() {
         if (!enableOverlayAutoSave || !volumeHoldVoiceRequested) return
-        if (!overlayVolumeHoldActive) return
-        overlayVolumeHoldActive = false
+        synchronized(volumeHoldStartGate) {
+            if (!overlayVolumeHoldActive) return
+            overlayVolumeHoldActive = false
+        }
         sherpaVoice?.stopRecording()
         endVoiceListeningState()
         val pcm = volumeHoldPcmTemp
@@ -532,8 +605,12 @@ class FlashNoteViewModel(
     }
 
     private fun stopVolumeHoldVoiceForSessionReset() {
-        if (overlayVolumeHoldActive) {
-            overlayVolumeHoldActive = false
+        val wasActive = synchronized(volumeHoldStartGate) {
+            val a = overlayVolumeHoldActive
+            if (a) overlayVolumeHoldActive = false
+            a
+        }
+        if (wasActive) {
             sherpaVoice?.stopRecording()
             endVoiceListeningState()
         }
@@ -543,7 +620,7 @@ class FlashNoteViewModel(
     fun onVoiceToggle() {
         if (!isCapsuleBackend) return
         if (_isVoiceListening.value) {
-            if (overlayVolumeHoldActive) {
+            if (volumeHoldCaptureAlreadyActive()) {
                 onVolumeHoldKeyReleased()
             } else {
                 sherpaVoice?.stopRecording()
@@ -985,6 +1062,7 @@ class FlashNoteViewModel(
         overlayVolumeIdleAutosaveJob?.cancel()
         volumeHoldReleaseCollectJob?.cancel()
         volumeHoldReleaseCollectJob = null
+        volumeHoldKeyReleasedBeforeRecording.set(false)
         stopVolumeHoldVoiceForSessionReset()
         sherpaVoice?.stopRecording()
         voiceManager?.stopListening()

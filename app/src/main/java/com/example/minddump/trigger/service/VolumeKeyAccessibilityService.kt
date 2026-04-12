@@ -16,6 +16,7 @@ import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
@@ -48,6 +49,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private var settingsCollectJob: Job? = null
     private var longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
     private var triggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN
+    private var volumeHoldAutorecordArmMs: Long = 0L
     private var wakeFallbackRunnable: Runnable? = null
 
     override fun onServiceConnected() {
@@ -74,10 +76,12 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 )
                 longPressThresholdMs = thresholdMs
                 triggerKey = settings.volumeTriggerKey
+                volumeHoldAutorecordArmMs = settings.volumeHoldAutorecordArmMs
                 triggerManager.updateLongPressThresholdMs(thresholdMs)
                 Log.i(
                     TAG,
-                    "trigger_settings_updated key=$triggerKey longPressThresholdMs=$longPressThresholdMs"
+                    "trigger_settings_updated key=$triggerKey longPressThresholdMs=$longPressThresholdMs " +
+                        "volumeHoldAutorecordArmMs=$volumeHoldAutorecordArmMs"
                 )
             }
         }
@@ -235,7 +239,9 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     /** Fallback when the accessibility overlay capsule cannot be shown (API or ROM). */
     private fun launchFlashNoteOverlayActivity(traceId: String, overlayFallback: Boolean = false) {
-        val holdSessionId = VolumeHoldVoiceNotifier.allocateSessionForLaunch()
+        val holdVoice = volumeHoldAutorecordArmMs > 0L
+        val holdSessionId =
+            if (holdVoice) VolumeHoldVoiceNotifier.allocateSessionForLaunch() else -1L
         val intent = Intent(this, FlashNoteOverlayActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -243,8 +249,9 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
             putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_VOLUME_KEY)
             putExtra(EXTRA_TRIGGER_TRACE_ID, traceId)
             putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, overlayFallback)
-            putExtra(EXTRA_VOLUME_HOLD_VOICE, true)
+            putExtra(EXTRA_VOLUME_HOLD_VOICE, holdVoice)
             putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, holdSessionId)
+            putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, volumeHoldAutorecordArmMs)
         }
         try {
             Log.i(TAG, "launch_overlay_start traceId=$traceId")

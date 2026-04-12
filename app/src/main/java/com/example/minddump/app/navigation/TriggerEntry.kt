@@ -11,6 +11,12 @@ const val EXTRA_VOLUME_HOLD_VOICE = "extra_volume_hold_voice"
 /** Session id paired with [VolumeHoldVoiceNotifier] for late overlay subscription. */
 const val EXTRA_VOLUME_HOLD_SESSION_ID = "extra_volume_hold_session_id"
 
+/**
+ * Milliseconds to wait after overlay is ready before starting hold-to-record; 0 means no auto
+ * recording (edit-only). Only used when [EXTRA_VOLUME_HOLD_VOICE] is true.
+ */
+const val EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS = "extra_volume_hold_autorecord_arm_ms"
+
 const val TRIGGER_SOURCE_VOLUME_KEY = "volume_key"
 const val TRIGGER_SOURCE_TILE = "tile"
 const val TRIGGER_SOURCE_NOTIFICATION = "notification"

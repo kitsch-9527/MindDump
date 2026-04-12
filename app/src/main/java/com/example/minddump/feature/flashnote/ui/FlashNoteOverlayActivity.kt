@@ -24,9 +24,9 @@ import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
@@ -34,8 +34,10 @@ import androidx.core.content.ContextCompat
 import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
@@ -50,6 +52,7 @@ import kotlinx.coroutines.runBlocking
 class FlashNoteOverlayActivity : ComponentActivity() {
 
     private lateinit var sourceLabel: String
+    private var overlayIntentTick by mutableIntStateOf(0)
 
     private val vm: FlashNoteViewModel by viewModels {
         FlashNoteViewModelFactory(
@@ -67,6 +70,9 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         sourceLabel = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
             ?: getString(R.string.overlay_test_source_label)
 
+        vm.setVolumeHoldAutoRecordArmMs(
+            intent?.getLongExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L) ?: 0L,
+        )
         vm.bindVolumeHoldSession(
             intent?.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) == true,
             intent?.getLongExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L) ?: -1L,
@@ -152,7 +158,20 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 }
 
                 val titleText = stringResource(R.string.flash_note_title_new)
-                var pureEditMode by rememberSaveable { mutableStateOf(false) }
+                val tick = overlayIntentTick
+                val holdVoiceCapture =
+                    remember(tick) { intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) }
+                val isVolumeTrigger =
+                    remember(tick) { sourceLabel == TRIGGER_SOURCE_VOLUME_KEY }
+                var pureEditMode by remember(tick) {
+                    mutableStateOf(isVolumeTrigger && !holdVoiceCapture)
+                }
+
+                LaunchedEffect(vm, tick) {
+                    vm.volumeHoldPureEditRequests.collect {
+                        pureEditMode = true
+                    }
+                }
 
                 FlashNoteScreen(
                     titleText = titleText,
@@ -202,8 +221,12 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        overlayIntentTick++
         sourceLabel = intent.getStringExtra(EXTRA_TRIGGER_SOURCE)
             ?: getString(R.string.overlay_test_source_label)
+        vm.setVolumeHoldAutoRecordArmMs(
+            intent.getLongExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L),
+        )
         runBlocking {
             vm.resetOverlaySessionForNewTrigger()
         }
