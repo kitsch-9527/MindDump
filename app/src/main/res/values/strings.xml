@@ -25,6 +25,9 @@
     <string name="flash_note_pure_edit_exit">完整</string>
     <string name="flash_note_pure_edit_hint">隐藏语音与标题，仅保留类别与文本</string>
     <string name="flash_note_title_edit">编辑记录</string>
+    <string name="flash_note_voice_waveform_cd">语音频谱图</string>
+    <string name="flash_note_voice_play_cd">播放录音</string>
+    <string name="flash_note_voice_pause_cd">暂停播放</string>
     <string name="flash_note_save_update">保存修改</string>
     <string name="flash_note_error_empty">内容不能为空</string>
     <string name="flash_note_error_save_failed">保存失败，请重试</string>

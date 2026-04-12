@@ -21,6 +21,7 @@ class VoiceRecognitionManager(
     private val onPartialText: (String) -> Unit,
     private val onFinalText: (String) -> Unit,
     private val onError: (Int) -> Unit,
+    private val onRmsDecibel: ((Float) -> Unit)? = null,
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -34,7 +35,10 @@ class VoiceRecognitionManager(
 
         override fun onBeginningOfSpeech() {}
 
-        override fun onRmsChanged(rmsdB: Float) {}
+        override fun onRmsChanged(rmsdB: Float) {
+            val cb = onRmsDecibel ?: return
+            deliverOnMain { cb(rmsdB) }
+        }
 
         override fun onBufferReceived(buffer: ByteArray?) {}
 

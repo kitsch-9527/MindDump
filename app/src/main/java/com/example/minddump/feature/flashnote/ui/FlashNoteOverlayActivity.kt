@@ -98,6 +98,9 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
                 val editorMode by vm.editorMode.collectAsState()
                 val isVoiceListening by vm.isVoiceListening.collectAsState()
+                val voiceWaveform by vm.voiceWaveform.collectAsState()
+                val voiceRecordingFileWaveform by vm.voiceRecordingFileWaveform.collectAsState()
+                val voiceRecordingPlaybackPath by vm.voiceRecordingPlaybackPath.collectAsState()
                 val voiceAvailable = remember(context) {
                     SpeechRecognizer.isRecognitionAvailable(context) ||
                         SherpaOnnxModelInstaller.isModelInstalled(context)
@@ -187,6 +190,10 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                             context.startActivity(appSettingsIntent)
                         },
                     ),
+                    voiceWaveform = voiceWaveform,
+                    voiceRecordingFileWaveform = voiceRecordingFileWaveform,
+                    voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
+                    showVoiceWaveformStrip = true,
                 )
             }
         }

@@ -23,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -82,7 +81,6 @@ fun AppNavHost(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
-    val resources = LocalResources.current
     val lifecycleOwner = context as LifecycleOwner
     val coroutineScope = rememberCoroutineScope()
     val settings by settingsStore.settingsFlow.collectAsState(initial = TriggerSettings())
@@ -315,7 +313,6 @@ private fun FlashNoteEditorRoute(
     editNoteId: Long?,
 ) {
     val context = LocalContext.current
-    val resources = LocalResources.current
     val sourceHomeText = stringResource(R.string.flash_note_source_home)
     val app = context.applicationContext as Application
     val captureBackend = remember { QuickCaptureBackend.Capsules(AppModule.capsuleRepository) }
@@ -346,7 +343,9 @@ private fun FlashNoteEditorRoute(
     val isVoiceListening by vm.isVoiceListening.collectAsState()
     val editorMode by vm.editorMode.collectAsState()
     val reminders by vm.reminders.collectAsState()
-    val reminderScheduledText = stringResource(R.string.reminder_scheduled)
+    val voiceWaveform by vm.voiceWaveform.collectAsState()
+    val voiceRecordingFileWaveform by vm.voiceRecordingFileWaveform.collectAsState()
+    val voiceRecordingPlaybackPath by vm.voiceRecordingPlaybackPath.collectAsState()
     val isNewNoteRoute = !vm.isEditMode
     val voiceAvailable = remember(context) {
         SpeechRecognizer.isRecognitionAvailable(context) ||
@@ -407,29 +406,9 @@ private fun FlashNoteEditorRoute(
             },
         ),
         reminders = reminders,
-        onScheduleReminderAt = if (vm.isEditMode) { millis ->
-            vm.scheduleReminderAt(millis) { result ->
-                if (result.isSuccess) {
-                    Toast.makeText(
-                        context,
-                        reminderScheduledText,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                } else {
-                    val key = result.exceptionOrNull()?.message.orEmpty()
-                    val msgRes = when (key) {
-                        "time_too_soon" -> R.string.reminder_error_time_too_soon
-                        "capsule_deleted" -> R.string.reminder_error_capsule_deleted
-                        "capsule_missing" -> R.string.reminder_error_capsule_missing
-                        else -> R.string.flash_note_error_save_failed
-                    }
-                    Toast.makeText(
-                        context,
-                        resources.getString(msgRes),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-        } else null,
+        voiceWaveform = voiceWaveform,
+        voiceRecordingFileWaveform = voiceRecordingFileWaveform,
+        voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
+        showVoiceWaveformStrip = true,
     )
 }

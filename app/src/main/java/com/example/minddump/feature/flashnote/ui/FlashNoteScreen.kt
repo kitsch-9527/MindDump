@@ -1,6 +1,5 @@
 package com.example.minddump.feature.flashnote.ui
 
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
@@ -62,7 +59,11 @@ fun FlashNoteScreen(
     editorMode: String = ContentModeValues.NOTE,
     capsuleQuickInput: CapsuleQuickInputUi? = null,
     reminders: List<ReminderListUi> = emptyList(),
-    onScheduleReminderAt: ((Long) -> Unit)? = null,
+    voiceWaveform: FloatArray = FloatArray(0),
+    /** Envelope decoded from the saved capsule WAV, if any (edit screen). */
+    voiceRecordingFileWaveform: FloatArray = FloatArray(0),
+    voiceRecordingPlaybackPath: String? = null,
+    showVoiceWaveformStrip: Boolean = false,
 ) {
     if (!isOverlay) {
         Surface(
@@ -87,7 +88,10 @@ fun FlashNoteScreen(
                 onPureEditModeChange = onPureEditModeChange,
                 capsuleQuickInput = capsuleQuickInput,
                 reminders = reminders,
-                onScheduleReminderAt = onScheduleReminderAt,
+                voiceWaveform = voiceWaveform,
+                voiceRecordingFileWaveform = voiceRecordingFileWaveform,
+                voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
+                showVoiceWaveformStrip = showVoiceWaveformStrip,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(16.dp),
@@ -123,7 +127,10 @@ fun FlashNoteScreen(
                 onPureEditModeChange = onPureEditModeChange,
                 capsuleQuickInput = capsuleQuickInput,
                 reminders = reminders,
-                onScheduleReminderAt = onScheduleReminderAt,
+                voiceWaveform = voiceWaveform,
+                voiceRecordingFileWaveform = voiceRecordingFileWaveform,
+                voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
+                showVoiceWaveformStrip = showVoiceWaveformStrip,
                 modifier = Modifier,
                 textFieldExpandsInColumn = false,
                 textFieldModifier = Modifier
@@ -151,12 +158,14 @@ private fun FlashNoteContent(
     onPureEditModeChange: ((Boolean) -> Unit)?,
     capsuleQuickInput: CapsuleQuickInputUi?,
     reminders: List<ReminderListUi>,
-    onScheduleReminderAt: ((Long) -> Unit)?,
+    voiceWaveform: FloatArray,
+    voiceRecordingFileWaveform: FloatArray,
+    voiceRecordingPlaybackPath: String?,
+    showVoiceWaveformStrip: Boolean,
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
 ) {
-    val activity = LocalContext.current as? ComponentActivity
     val reminderDateFormat = rememberFlashNoteReminderDateFormat()
     Column(
         modifier = modifier,
@@ -216,7 +225,7 @@ private fun FlashNoteContent(
                 voiceControlsVisible = !pureEditMode || !isOverlay,
             )
         }
-        if (!isOverlay && onScheduleReminderAt != null) {
+        if (!isOverlay && reminders.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
@@ -233,47 +242,26 @@ private fun FlashNoteContent(
                         text = stringResource(R.string.capsule_detail_reminder_section),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    if (reminders.isEmpty()) {
+                    reminders.forEach { r ->
+                        val label = when (r.status) {
+                            ReminderStatusValues.ACTIVE ->
+                                stringResource(R.string.reminder_status_active)
+                            ReminderStatusValues.TRIGGERED ->
+                                stringResource(R.string.reminder_status_triggered)
+                            ReminderStatusValues.INACTIVE ->
+                                stringResource(R.string.reminder_status_inactive)
+                            ReminderStatusValues.DISMISSED ->
+                                stringResource(R.string.reminder_status_dismissed)
+                            else -> r.status
+                        }
                         Text(
-                            text = stringResource(R.string.capsule_detail_reminder_empty),
+                            text = stringResource(
+                                R.string.capsule_detail_reminder_row,
+                                label,
+                                reminderDateFormat.format(Date(r.remindAtMillis)),
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else {
-                        reminders.forEach { r ->
-                            val label = when (r.status) {
-                                ReminderStatusValues.ACTIVE ->
-                                    stringResource(R.string.reminder_status_active)
-                                ReminderStatusValues.TRIGGERED ->
-                                    stringResource(R.string.reminder_status_triggered)
-                                ReminderStatusValues.INACTIVE ->
-                                    stringResource(R.string.reminder_status_inactive)
-                                ReminderStatusValues.DISMISSED ->
-                                    stringResource(R.string.reminder_status_dismissed)
-                                else -> r.status
-                            }
-                            Text(
-                                text = stringResource(
-                                    R.string.capsule_detail_reminder_row,
-                                    label,
-                                    reminderDateFormat.format(Date(r.remindAtMillis)),
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
-                    if (activity != null) {
-                        OutlinedButton(
-                            onClick = {
-                                openFlashNoteReminderDateTimePicker(activity) { millis ->
-                                    onScheduleReminderAt(millis)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !isSaving,
-                        ) {
-                            Text(stringResource(R.string.reminder_set))
-                        }
                     }
                 }
             }
@@ -317,6 +305,27 @@ private fun FlashNoteContent(
                 isError = errorMessage != null,
                 supportingText = supporting,
             )
+        }
+        val quickInput = capsuleQuickInput
+        if (quickInput != null &&
+            showVoiceWaveformStrip &&
+            (!isOverlay || !pureEditMode)
+        ) {
+            val listening = quickInput.isVoiceListening
+            val levelsForStrip = when {
+                listening -> voiceWaveform
+                voiceRecordingFileWaveform.isNotEmpty() -> voiceRecordingFileWaveform
+                else -> null
+            }
+            if (levelsForStrip != null) {
+                val waveAccent = accent ?: MaterialTheme.colorScheme.primary
+                FlashNoteVoiceWaveform(
+                    samples = levelsForStrip,
+                    isListening = listening,
+                    barColor = waveAccent,
+                    playbackFilePath = voiceRecordingPlaybackPath?.takeIf { !listening },
+                )
+            }
         }
         val statusText = when {
             isSaving -> stringResource(R.string.capsule_state_processing)

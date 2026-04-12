@@ -27,11 +27,13 @@ import com.example.minddump.feature.flashnote.domain.toFlashNoteItem
 import com.example.minddump.feature.quickinput.SherpaOfflineVoiceCapture
 import com.example.minddump.feature.quickinput.VoiceRecognitionManager
 import com.example.minddump.feature.quickinput.VoiceRecordingPcmToWav
+import com.example.minddump.feature.quickinput.VoiceRecordingWaveformDecoder
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.trigger.data.VolumeHoldVoiceNotifier
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,7 +52,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.time.ZoneId
 import kotlin.OptIn
 
 class FlashNoteViewModel(
@@ -125,6 +126,151 @@ class FlashNoteViewModel(
 
     val isEditMode: Boolean = initialEditNoteId != null
 
+    private val _voiceWaveform = MutableStateFlow(voiceTraceBaseline())
+    val voiceWaveform: StateFlow<FloatArray> = _voiceWaveform.asStateFlow()
+
+    private fun voiceTraceBaseline(): FloatArray =
+        FloatArray(VOICE_WAVE_POINT_COUNT) { 0f }
+
+    private fun resetVoiceWaveform() {
+        _voiceWaveform.value = voiceTraceBaseline()
+        rmsSynthPhase = 0f
+    }
+
+    private fun pushVoicePcmSamples(samples: FloatArray) {
+        if (!_isVoiceListening.value) return
+        if (samples.isEmpty()) return
+        _voiceWaveform.update { prev ->
+            if (prev.size != VOICE_WAVE_POINT_COUNT) return@update voiceTraceBaseline()
+            val out = FloatArray(prev.size)
+            val copyCount = samples.size.coerceAtMost(prev.size)
+            val shift = prev.size - copyCount
+            if (shift > 0) {
+                System.arraycopy(prev, copyCount, out, 0, shift)
+            }
+            for (i in 0 until copyCount) {
+                out[shift + i] = samples[i].coerceIn(-1f, 1f)
+            }
+            out
+        }
+    }
+
+    /**
+     * System recognizer has no raw PCM callback; synthesize a small signed trace from RMS only.
+     * Sherpa path uses true signed PCM via [pushVoicePcmSamples].
+     */
+    private fun pushVoiceInputLevel(level: Float) {
+        if (!_isVoiceListening.value) return
+        val v = level.coerceIn(0f, 1f)
+        if (v <= 0f) return
+        val samples = FloatArray(VOICE_RMS_SYNTH_POINTS)
+        var phase = rmsSynthPhase
+        val amp = (0.05f + 0.95f * v).coerceIn(0f, 1f)
+        for (i in samples.indices) {
+            phase += (0.22f + 0.58f * v)
+            samples[i] = (kotlin.math.sin(phase.toDouble()).toFloat() * amp).coerceIn(-1f, 1f)
+        }
+        rmsSynthPhase = phase
+        pushVoicePcmSamples(samples)
+    }
+
+    private fun pushVoiceInputLevelFromRmsDb(rmsDb: Float) {
+        if (!_isVoiceListening.value) return
+        // Engine-reported dB is device-dependent; bias slightly so quiet speech still moves the strip.
+        val v = ((rmsDb + 4f) / 10f).coerceIn(0f, 1f)
+        pushVoiceInputLevel(v)
+    }
+
+    private fun beginVoiceListeningState() {
+        resetVoiceWaveform()
+        _isVoiceListening.value = true
+    }
+
+    private fun endVoiceListeningState() {
+        _isVoiceListening.value = false
+        resetVoiceWaveform()
+    }
+
+    private val _voiceRecordingFileWaveform = MutableStateFlow(FloatArray(0))
+    val voiceRecordingFileWaveform: StateFlow<FloatArray> =
+        _voiceRecordingFileWaveform.asStateFlow()
+
+    private val _voiceRecordingPlaybackPath = MutableStateFlow<String?>(null)
+    val voiceRecordingPlaybackPath: StateFlow<String?> =
+        _voiceRecordingPlaybackPath.asStateFlow()
+
+    /** WAV ready for DB once a capsule row id exists (new note before first save). */
+    private var pendingVoiceWavPath: String? = null
+    private var rmsSynthPhase: Float = 0f
+
+    private fun scheduleDecodeRecordingWaveform(path: String?) {
+        if (path.isNullOrBlank()) {
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                _voiceRecordingPlaybackPath.value = null
+                _voiceRecordingFileWaveform.value = FloatArray(0)
+            }
+            return
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            val pcm = VoiceRecordingWaveformDecoder.decodeWavToSignedPcmSamples(
+                path,
+                VOICE_WAVE_POINT_COUNT,
+            )
+            withContext(Dispatchers.Main.immediate) {
+                _voiceRecordingPlaybackPath.value = path.takeIf { File(it).isFile }
+                _voiceRecordingFileWaveform.value = pcm
+            }
+        }
+    }
+
+    private fun resolveVoiceAttachmentCapsuleId(): Long? =
+        activeNoteId ?: draftNoteIdCreatedThisSession ?: navNewDraftId ?: initialEditNoteId
+
+    private fun attachPendingVoiceToCapsule(capsuleId: Long) {
+        val path = pendingVoiceWavPath ?: return
+        val repo = (backend as? QuickCaptureBackend.Capsules)?.repository ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.updateVoiceRecordingPath(capsuleId, path).onSuccess {
+                pendingVoiceWavPath = null
+            }
+        }
+    }
+
+    private fun voiceCapturesDir(): File =
+        File(getApplication<Application>().filesDir, "voice_captures").apply { mkdirs() }
+
+    private fun finalizeTapVoicePcmToWavAsync(pcm: File) {
+        viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val len = pcm.length()
+                if (len < 1600L) {
+                    pcm.delete()
+                    return@launch
+                }
+                val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
+                val converted = VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000)
+                if (converted.isFailure) {
+                    pcm.delete()
+                    return@launch
+                }
+                pcm.delete()
+                val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
+                val id = resolveVoiceAttachmentCapsuleId()
+                if (repo != null && id != null) {
+                    withContext(Dispatchers.IO) {
+                        repo.updateVoiceRecordingPath(id, wav.absolutePath)
+                    }
+                    pendingVoiceWavPath = null
+                } else {
+                    pendingVoiceWavPath = wav.absolutePath
+                }
+                scheduleDecodeRecordingWaveform(wav.absolutePath)
+            } catch (_: Exception) {
+                pcm.delete()
+            }
+        }
+    }
+
     val reminders: StateFlow<List<ReminderListUi>> = run {
         val id = initialEditNoteId
         val repo = reminderRepository
@@ -136,23 +282,6 @@ class FlashNoteViewModel(
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
         } else {
             MutableStateFlow<List<ReminderListUi>>(emptyList()).asStateFlow()
-        }
-    }
-
-    fun scheduleReminderAt(atMillis: Long, onDone: (Result<Unit>) -> Unit) {
-        val id = initialEditNoteId
-        val repo = reminderRepository
-        if (id == null || repo == null || !isCapsuleBackend) {
-            onDone(Result.failure(IllegalStateException("reminder_not_available")))
-            return
-        }
-        viewModelScope.launch {
-            val result = repo.scheduleReminder(
-                capsuleId = id,
-                remindAtMillis = atMillis,
-                timezoneId = ZoneId.systemDefault().id,
-            ).map { }
-            onDone(result)
         }
     }
 
@@ -238,6 +367,7 @@ class FlashNoteViewModel(
         } else {
             _todoRows.value = emptyList()
         }
+        scheduleDecodeRecordingWaveform(capsule.voiceRecordingPath)
     }
 
     fun onSelectedCapsuleTypeChange(type: String) {
@@ -317,7 +447,7 @@ class FlashNoteViewModel(
             val dir = File(getApplication<Application>().filesDir, "voice_captures").apply { mkdirs() }
             val pcm = File(dir, "hold_${System.currentTimeMillis()}.pcm")
             volumeHoldPcmTemp = pcm
-            _isVoiceListening.value = true
+            beginVoiceListeningState()
             _errorMessage.value = null
             val started = sv.startContinuousRecording(
                 pcmOutputFile = pcm,
@@ -331,15 +461,18 @@ class FlashNoteViewModel(
                 },
                 onError = {
                     overlayVolumeHoldActive = false
-                    _isVoiceListening.value = false
+                    endVoiceListeningState()
                     cancelVolumeHoldPcmScratchFile()
                     _errorMessage.value =
                         getApplication<Application>().getString(R.string.capsule_voice_error)
                 },
+                onInputLevel = null,
+                onInputPcmSamples = { samples -> pushVoicePcmSamples(samples) },
+                pcmPreviewSamples = VOICE_PCM_PREVIEW_POINTS,
             )
             if (!started) {
                 overlayVolumeHoldActive = false
-                _isVoiceListening.value = false
+                endVoiceListeningState()
                 cancelVolumeHoldPcmScratchFile()
                 _errorMessage.value =
                     getApplication<Application>().getString(R.string.capsule_voice_unavailable)
@@ -352,7 +485,7 @@ class FlashNoteViewModel(
         if (!overlayVolumeHoldActive) return
         overlayVolumeHoldActive = false
         sherpaVoice?.stopRecording()
-        _isVoiceListening.value = false
+        endVoiceListeningState()
         val pcm = volumeHoldPcmTemp
         volumeHoldPcmTemp = null
         if (pcm == null || !pcm.isFile) return
@@ -364,20 +497,22 @@ class FlashNoteViewModel(
                     return@launch
                 }
                 val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
-                VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000).fold(
-                    onSuccess = {
-                        val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
-                        val id = activeNoteId ?: draftNoteIdCreatedThisSession
-                        if (repo != null && id != null) {
-                            repo.updateVoiceRecordingPath(id, wav.absolutePath)
-                        } else {
-                            wav.delete()
-                        }
-                    },
-                    onFailure = {
-                        pcm.delete()
-                    },
-                )
+                val converted = VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000)
+                if (converted.isFailure) {
+                    pcm.delete()
+                    return@launch
+                }
+                pcm.delete()
+                val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
+                val id = activeNoteId ?: draftNoteIdCreatedThisSession
+                if (repo != null && id != null) {
+                    withContext(Dispatchers.IO) {
+                        repo.updateVoiceRecordingPath(id, wav.absolutePath)
+                    }
+                } else {
+                    pendingVoiceWavPath = wav.absolutePath
+                }
+                scheduleDecodeRecordingWaveform(wav.absolutePath)
             } catch (_: Exception) {
                 pcm.delete()
             }
@@ -400,7 +535,7 @@ class FlashNoteViewModel(
         if (overlayVolumeHoldActive) {
             overlayVolumeHoldActive = false
             sherpaVoice?.stopRecording()
-            _isVoiceListening.value = false
+            endVoiceListeningState()
         }
         cancelVolumeHoldPcmScratchFile()
     }
@@ -413,7 +548,7 @@ class FlashNoteViewModel(
             } else {
                 sherpaVoice?.stopRecording()
                 voiceManager?.stopListening()
-                _isVoiceListening.value = false
+                endVoiceListeningState()
             }
             return
         }
@@ -425,23 +560,31 @@ class FlashNoteViewModel(
                     startSystemVoiceRecognizerForToggle()
                     return@launch
                 }
+                val pcmTap = File(voiceCapturesDir(), "tap_${System.currentTimeMillis()}.pcm")
                 val started = sv.startRecording(
                     onPartialText = { },
                     onFinalText = { text ->
                         appendVoiceFinal(text)
                         sv.stopRecording()
-                        _isVoiceListening.value = false
+                        endVoiceListeningState()
+                        finalizeTapVoicePcmToWavAsync(pcmTap)
                     },
                     onError = {
                         sv.stopRecording()
-                        _isVoiceListening.value = false
+                        endVoiceListeningState()
+                        pcmTap.delete()
                         _errorMessage.value =
                             getApplication<Application>().getString(R.string.capsule_voice_error)
                     },
+                    onInputLevel = null,
+                    onInputPcmSamples = { samples -> pushVoicePcmSamples(samples) },
+                    pcmPreviewSamples = VOICE_PCM_PREVIEW_POINTS,
+                    pcmOutputFile = pcmTap,
                 )
                 if (started) {
-                    _isVoiceListening.value = true
+                    beginVoiceListeningState()
                 } else {
+                    pcmTap.delete()
                     startSystemVoiceRecognizerForToggle()
                 }
             }
@@ -463,7 +606,7 @@ class FlashNoteViewModel(
                 getApplication<Application>().getString(R.string.capsule_voice_unavailable)
             return
         }
-        _isVoiceListening.value = true
+        beginVoiceListeningState()
     }
 
     private fun ensureVoiceManager(): VoiceRecognitionManager? {
@@ -475,14 +618,15 @@ class FlashNoteViewModel(
             onFinalText = { text ->
                 appendVoiceFinal(text)
                 voiceManager?.stopListening()
-                _isVoiceListening.value = false
+                endVoiceListeningState()
             },
             onError = {
                 voiceManager?.stopListening()
-                _isVoiceListening.value = false
+                endVoiceListeningState()
                 _errorMessage.value =
                     getApplication<Application>().getString(R.string.capsule_voice_error)
             },
+            onRmsDecibel = { db -> pushVoiceInputLevelFromRmsDb(db) },
         )
         return voiceManager
     }
@@ -720,6 +864,7 @@ class FlashNoteViewModel(
                         ).map {
                             navNewDraftId = it
                             navNewDraftContentMode = ContentModeValues.TODO
+                            attachPendingVoiceToCapsule(it)
                             Unit
                         }
                     } else {
@@ -740,6 +885,7 @@ class FlashNoteViewModel(
                         ).map {
                             navNewDraftId = it
                             navNewDraftContentMode = ContentModeValues.NOTE
+                            attachPendingVoiceToCapsule(it)
                             Unit
                         }
                     } else if (navNewDraftContentMode == ContentModeValues.TODO) {
@@ -842,7 +988,7 @@ class FlashNoteViewModel(
         stopVolumeHoldVoiceForSessionReset()
         sherpaVoice?.stopRecording()
         voiceManager?.stopListening()
-        _isVoiceListening.value = false
+        endVoiceListeningState()
         voiceContributionInSession = false
         overlaySaveMutex.withLock {
             overlaySessionDiscarded = false
@@ -857,6 +1003,8 @@ class FlashNoteViewModel(
             _editorMode.value = ContentModeValues.NOTE
             _loadedContentMode.value = ContentModeValues.NOTE
         }
+        pendingVoiceWavPath = null
+        scheduleDecodeRecordingWaveform(null)
     }
 
     private suspend fun persistOverlayDraftLocked(overlaySourceLabel: String): Result<Long?> {
@@ -894,6 +1042,7 @@ class FlashNoteViewModel(
                     draftNoteIdCreatedThisSession = newId
                 }
                 lastPersistedTrimmed = trimmed
+                attachPendingVoiceToCapsule(newId)
             }
         }
     }
@@ -1028,10 +1177,13 @@ class FlashNoteViewModel(
         super.onCleared()
     }
 
-    private companion object {
-        const val TAG = "FlashNoteVM"
-        const val OVERLAY_AUTOSAVE_DEBOUNCE_MS = 600L
-        const val NAV_EDIT_AUTOSAVE_DEBOUNCE_MS = 450L
+    companion object {
+        private const val TAG = "FlashNoteVM"
+        private const val OVERLAY_AUTOSAVE_DEBOUNCE_MS = 600L
+        private const val NAV_EDIT_AUTOSAVE_DEBOUNCE_MS = 450L
+        const val VOICE_WAVE_POINT_COUNT = 960
+        private const val VOICE_PCM_PREVIEW_POINTS = 48
+        private const val VOICE_RMS_SYNTH_POINTS = 32
     }
 }
 
