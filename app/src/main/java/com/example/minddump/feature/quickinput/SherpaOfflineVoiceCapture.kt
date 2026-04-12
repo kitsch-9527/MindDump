@@ -19,6 +19,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.jvm.Volatile
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,7 +35,9 @@ class SherpaOfflineVoiceCapture(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    @Volatile
     private var recognizer: OfflineRecognizer? = null
+    private val recognizerInitLock = Any()
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
     private val isRecording = AtomicBoolean(false)
@@ -43,9 +46,11 @@ class SherpaOfflineVoiceCapture(
 
     suspend fun ensureEngineLoaded(): Boolean =
         withContext(Dispatchers.Default) {
-            if (recognizer != null) return@withContext true
+            synchronized(recognizerInitLock) {
+                if (recognizer != null) return@withContext true
+            }
             if (!isModelInstalled()) return@withContext false
-            runCatching {
+            val built = runCatching {
                 val modelDir = SherpaOnnxModelInstaller.modelDirectory(appContext)
                 val files = resolveSherpaOnnxOfflineAsrModelFiles(modelDir)
                     ?: error("Model files are incomplete.")
@@ -74,10 +79,15 @@ class SherpaOfflineVoiceCapture(
                     blankPenalty = 0.0f,
                 )
                 OfflineRecognizer(assetManager = null, config = config)
-            }.onSuccess { rec ->
-                recognizer = rec
+            }.getOrNull() ?: return@withContext false
+            synchronized(recognizerInitLock) {
+                if (recognizer == null) {
+                    recognizer = built
+                } else {
+                    built.release()
+                }
             }
-            recognizer != null
+            true
         }
 
     /**
@@ -122,6 +132,7 @@ class SherpaOfflineVoiceCapture(
         pcmOutputFile: File? = null,
     ): Boolean = startRecordingInternal(
         continuous = false,
+        allowStartBeforeEngineReady = false,
         pcmOutputFile = pcmOutputFile,
         onPartialText = onPartialText,
         onFinalText = onFinalText,
@@ -142,8 +153,14 @@ class SherpaOfflineVoiceCapture(
         onInputLevel: ((Float) -> Unit)? = null,
         onInputPcmSamples: ((FloatArray) -> Unit)? = null,
         pcmPreviewSamples: Int = PCM_PREVIEW_SAMPLES_DEFAULT,
+        /**
+         * When true, starts [AudioRecord] and PCM capture immediately while [ensureEngineLoaded]
+         * runs in parallel; recognition begins once the engine is ready (including buffered audio).
+         */
+        allowStartBeforeEngineReady: Boolean = false,
     ): Boolean = startRecordingInternal(
         continuous = true,
+        allowStartBeforeEngineReady = allowStartBeforeEngineReady,
         pcmOutputFile = pcmOutputFile,
         onPartialText = onPartialText,
         onFinalText = { },
@@ -155,6 +172,7 @@ class SherpaOfflineVoiceCapture(
 
     private fun startRecordingInternal(
         continuous: Boolean,
+        allowStartBeforeEngineReady: Boolean = false,
         pcmOutputFile: File?,
         onPartialText: (String) -> Unit,
         onFinalText: (String) -> Unit,
@@ -164,7 +182,8 @@ class SherpaOfflineVoiceCapture(
         pcmPreviewSamples: Int,
     ): Boolean {
         if (isRecording.get()) return false
-        val rec = recognizer ?: return false
+        val deferredEngine = continuous && allowStartBeforeEngineReady
+        if (!deferredEngine && recognizer == null) return false
         val sampleRate = 16_000
         val channelConfig = AudioFormat.CHANNEL_IN_MONO
         val audioFormat = AudioFormat.ENCODING_PCM_16BIT
@@ -196,6 +215,7 @@ class SherpaOfflineVoiceCapture(
             var maxLevelSincePost = 0f
             val pcmCb = onInputPcmSamples
             val previewPoints = pcmPreviewSamples.coerceIn(16, 256)
+            val recNonDeferred = if (!deferredEngine) recognizer else null
             try {
                 val bufferSize = (0.1 * sampleRate).toInt()
                 val buffer = ShortArray(bufferSize)
@@ -253,20 +273,35 @@ class SherpaOfflineVoiceCapture(
                     accLen = w
                     if (continuous) {
                         val now = SystemClock.uptimeMillis()
-                        if (accLen >= MIN_SAMPLES_FOR_LIVE_DECODE &&
+                        val recLive = if (deferredEngine) recognizer else recNonDeferred
+                        if (recLive != null &&
+                            accLen >= MIN_SAMPLES_FOR_LIVE_DECODE &&
                             now - lastLiveDecodeUptimeMs >= LIVE_DECODE_INTERVAL_MS
                         ) {
                             lastLiveDecodeUptimeMs = now
-                            val text = decodeSamples(rec, acc, accLen, sampleRate)
+                            val text = decodeSamples(recLive, acc, accLen, sampleRate)
                             mainHandler.post { onPartialText(text) }
                         }
                     }
                 }
-                val finalText = decodeSamples(rec, acc, accLen, sampleRate)
-                if (continuous) {
-                    mainHandler.post { onPartialText(finalText) }
+                val recFinal = if (deferredEngine) {
+                    waitForRecognizerAfterStop(accLen)
                 } else {
-                    mainHandler.post { onFinalText(finalText) }
+                    recNonDeferred
+                }
+                when {
+                    recFinal != null -> {
+                        val finalText =
+                            if (accLen > 0) decodeSamples(recFinal, acc, accLen, sampleRate) else ""
+                        if (continuous) {
+                            mainHandler.post { onPartialText(finalText) }
+                        } else {
+                            mainHandler.post { onFinalText(finalText) }
+                        }
+                    }
+                    continuous && deferredEngine && accLen >= MIN_SAMPLES_FINAL_WITHOUT_ENGINE -> {
+                        mainHandler.post { onError() }
+                    }
                 }
             } catch (_: Exception) {
                 mainHandler.post { onError() }
@@ -278,6 +313,22 @@ class SherpaOfflineVoiceCapture(
             }
         }, "minddump-sherpa-asr").also { it.start() }
         return true
+    }
+
+    /** After [isRecording] is cleared, blocks briefly so a final decode can run if the engine was still loading. */
+    private fun waitForRecognizerAfterStop(accLen: Int): OfflineRecognizer? {
+        var r = recognizer
+        if (r != null || accLen < MIN_SAMPLES_FINAL_WITHOUT_ENGINE) return r
+        val deadline = SystemClock.uptimeMillis() + ENGINE_WAIT_AFTER_STOP_MS
+        while (r == null && SystemClock.uptimeMillis() < deadline) {
+            try {
+                Thread.sleep(ENGINE_WAIT_POLL_MS)
+            } catch (_: InterruptedException) {
+                break
+            }
+            r = recognizer
+        }
+        return r
     }
 
     private fun decodeSamples(
@@ -328,6 +379,10 @@ class SherpaOfflineVoiceCapture(
     companion object {
         private const val LIVE_DECODE_INTERVAL_MS = 450L
         private const val MIN_SAMPLES_FOR_LIVE_DECODE = 8000
+        /** ~100ms at 16kHz; align with discard threshold elsewhere for very short noise. */
+        private const val MIN_SAMPLES_FINAL_WITHOUT_ENGINE = 1600
+        private const val ENGINE_WAIT_AFTER_STOP_MS = 20_000L
+        private const val ENGINE_WAIT_POLL_MS = 30L
         private const val LEVEL_UI_INTERVAL_MS = 40L
         private const val PCM_PREVIEW_SAMPLES_DEFAULT = 48
     }

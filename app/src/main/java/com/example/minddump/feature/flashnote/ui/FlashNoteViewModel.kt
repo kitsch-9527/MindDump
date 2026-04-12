@@ -491,12 +491,14 @@ class FlashNoteViewModel(
                 delay(arm)
                 if (abortVolumeHoldIfKeyReleasedPending()) return@launch
             }
-            if (!sv.ensureEngineLoaded()) {
-                _errorMessage.value =
-                    getApplication<Application>().getString(R.string.volume_hold_offline_required)
+            // Load Sherpa in parallel with mic capture so hold-to-talk does not wait on model init.
+            val engineLoadJob = viewModelScope.launch(Dispatchers.Default) {
+                sv.ensureEngineLoaded()
+            }
+            if (abortVolumeHoldIfKeyReleasedPending()) {
+                engineLoadJob.cancel()
                 return@launch
             }
-            if (abortVolumeHoldIfKeyReleasedPending()) return@launch
             val committed = synchronized(volumeHoldStartGate) {
                 if (volumeHoldKeyReleasedBeforeRecording.getAndSet(false)) {
                     false
@@ -538,8 +540,10 @@ class FlashNoteViewModel(
                 onInputLevel = null,
                 onInputPcmSamples = { samples -> pushVoicePcmSamples(samples) },
                 pcmPreviewSamples = VOICE_PCM_PREVIEW_POINTS,
+                allowStartBeforeEngineReady = true,
             )
             if (!started) {
+                engineLoadJob.cancel()
                 synchronized(volumeHoldStartGate) {
                     overlayVolumeHoldActive = false
                 }
