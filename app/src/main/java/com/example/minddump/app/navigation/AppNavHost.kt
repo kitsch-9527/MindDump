@@ -38,15 +38,10 @@ import androidx.navigation.navArgument
 import com.example.minddump.R
 import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.di.AppModule
-import com.example.minddump.feature.capsule.ui.CapsuleDetailScreen
-import com.example.minddump.feature.capsule.ui.CapsuleDetailViewModel
-import com.example.minddump.feature.capsule.ui.CapsuleDetailViewModelFactory
 import com.example.minddump.feature.capsule.ui.CapsuleTrashScreen
 import com.example.minddump.feature.capsule.ui.CapsuleTrashViewModel
 import com.example.minddump.feature.capsule.ui.CapsuleTrashViewModelFactory
-import com.example.minddump.feature.flashnote.ui.FlashCapsuleOverlayDemoViewModel
-import com.example.minddump.feature.flashnote.ui.FlashCapsuleOverlayDemoViewModelFactory
-import com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeDemoScreen
+import com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeOverlayActivity
 import com.example.minddump.feature.flashnote.ui.FlashNoteListScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModelFactory
@@ -56,6 +51,9 @@ import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import com.example.minddump.settings.AccessibilityStatusChecker
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
@@ -69,8 +67,6 @@ private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_FLASH_NOTE = "flash_note/{source}/{traceId}"
 private const val ROUTE_FLASH_NOTE_LIST = "flash_note_list"
 private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}"
-private const val ROUTE_FLASH_CAPSULE_PROTOTYPE = "flash_capsule_prototype"
-private const val ROUTE_CAPSULE_DETAIL = "capsule_detail/{capsuleId}"
 private const val ROUTE_CAPSULE_TRASH = "capsule_trash"
 
 private const val THIRTY_DAYS_MS: Long = 30L * 24 * 60 * 60 * 1000
@@ -100,9 +96,7 @@ fun AppNavHost(
         }
         val source = intent.source.name.lowercase()
         if (source == TRIGGER_SOURCE_APP_SHORTCUT_PANEL) {
-            navController.navigate(ROUTE_FLASH_CAPSULE_PROTOTYPE) {
-                launchSingleTop = true
-            }
+            context.startActivity(Intent(context, FlashCapsulePrototypeOverlayActivity::class.java))
         } else {
             navController.navigate("flash_note/$source/${intent.traceId}") {
                 launchSingleTop = true
@@ -116,7 +110,7 @@ fun AppNavHost(
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             return@LaunchedEffect
         }
-        navController.navigate("capsule_detail/$id") { launchSingleTop = true }
+        navController.navigate("flash_note_edit/$id") { launchSingleTop = true }
         router.consumePendingCapsuleDetail()
     }
 
@@ -207,7 +201,7 @@ fun AppNavHost(
                     )
                 },
                 onOpenFlashCapsulePrototype = {
-                    navController.navigate(ROUTE_FLASH_CAPSULE_PROTOTYPE)
+                    context.startActivity(Intent(context, FlashCapsulePrototypeOverlayActivity::class.java))
                 }
             )
         }
@@ -248,7 +242,7 @@ fun AppNavHost(
                 onOpenOverlaySettings = onOpenOverlaySettings,
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onOpenNote = { id ->
-                    navController.navigate("capsule_detail/$id")
+                    navController.navigate("flash_note_edit/$id")
                 },
                 onDeleteNote = { id -> listVm.deleteNote(id) },
                 onAddNote = {
@@ -260,83 +254,6 @@ fun AppNavHost(
                 onTypeFilterChange = listVm::setCapsuleTypeFilter,
                 showCapsuleManagement = true,
                 onOpenTrash = { navController.navigate(ROUTE_CAPSULE_TRASH) },
-            )
-        }
-        composable(
-            route = ROUTE_CAPSULE_DETAIL,
-            arguments = listOf(navArgument("capsuleId") { type = NavType.LongType }),
-        ) { entry ->
-            val capsuleId = entry.arguments?.getLong("capsuleId") ?: return@composable
-            val reminderScheduledText = stringResource(R.string.reminder_scheduled)
-            val saveFailedText = stringResource(R.string.flash_note_error_save_failed)
-            val deleteDoneText = stringResource(R.string.capsule_detail_delete_done)
-            val detailVm: CapsuleDetailViewModel = viewModel(
-                key = "capsule-detail-$capsuleId",
-                factory = CapsuleDetailViewModelFactory(
-                    AppModule.capsuleRepository,
-                    AppModule.reminderRepository,
-                    capsuleId,
-                ),
-            )
-            val capsule by detailVm.capsule.collectAsState()
-            val reminders by detailVm.reminders.collectAsState()
-            val lifecycleOwner = LocalLifecycleOwner.current
-            DisposableEffect(lifecycleOwner, detailVm) {
-                val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_RESUME) {
-                        detailVm.refresh()
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-            }
-            CapsuleDetailScreen(
-                capsule = capsule,
-                reminders = reminders,
-                onScheduleReminderAt = { millis ->
-                    detailVm.scheduleReminderAt(millis) { result ->
-                        if (result.isSuccess) {
-                            Toast.makeText(
-                                context,
-                                reminderScheduledText,
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        } else {
-                            val key = result.exceptionOrNull()?.message.orEmpty()
-                            val msgRes = when (key) {
-                                "time_too_soon" -> R.string.reminder_error_time_too_soon
-                                "capsule_deleted" -> R.string.reminder_error_capsule_deleted
-                                "capsule_missing" -> R.string.reminder_error_capsule_missing
-                                else -> R.string.flash_note_error_save_failed
-                            }
-                            Toast.makeText(
-                                context,
-                                resources.getString(msgRes),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                },
-                onBack = { navController.popBackStack() },
-                onEdit = { navController.navigate("flash_note_edit/$capsuleId") },
-                onSoftDelete = {
-                    detailVm.softDelete { result ->
-                        if (result.isSuccess) {
-                            Toast.makeText(
-                                context,
-                                deleteDoneText,
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            navController.popBackStack()
-                        } else {
-                            Toast.makeText(
-                                context,
-                                saveFailedText,
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                },
             )
         }
         composable(ROUTE_CAPSULE_TRASH) {
@@ -356,21 +273,6 @@ fun AppNavHost(
                         purgeDoneText,
                         Toast.LENGTH_SHORT,
                     ).show()
-                },
-            )
-        }
-        composable(ROUTE_FLASH_CAPSULE_PROTOTYPE) {
-            val overlayDemoVm: FlashCapsuleOverlayDemoViewModel = viewModel(
-                factory = FlashCapsuleOverlayDemoViewModelFactory(
-                    AppModule.flashCapsuleOverlayFeedRepository,
-                ),
-            )
-            val overlayItems by overlayDemoVm.overlayItems.collectAsState()
-            FlashCapsulePrototypeDemoScreen(
-                items = overlayItems,
-                onNavigateBack = { navController.popBackStack() },
-                onOpenCapsuleDetail = { id ->
-                    navController.navigate("capsule_detail/$id") { launchSingleTop = true }
                 },
             )
         }
@@ -432,6 +334,7 @@ private fun FlashNoteEditorRoute(
     onSaveSuccess: () -> Unit
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val sourceHomeText = stringResource(R.string.flash_note_source_home)
     val app = context.applicationContext as Application
     val captureBackend = remember { QuickCaptureBackend.Capsules(AppModule.capsuleRepository) }
@@ -450,14 +353,21 @@ private fun FlashNoteEditorRoute(
             app,
             captureBackend,
             editNoteId,
-            newNoteDisplaySource
+            newNoteDisplaySource,
+            reminderRepository = AppModule.reminderRepository,
         )
     )
     val draft by vm.draft.collectAsState()
+    val todoRows by vm.todoRows.collectAsState()
     val isSaving by vm.isSaving.collectAsState()
     val error by vm.errorMessage.collectAsState()
     val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
     val isVoiceListening by vm.isVoiceListening.collectAsState()
+    val editorMode by vm.editorMode.collectAsState()
+    val reminders by vm.reminders.collectAsState()
+    val reminderScheduledText = stringResource(R.string.reminder_scheduled)
+    val needTodoToNoteConfirm by vm.requiresTodoToNoteConversionConfirm.collectAsState()
+    var showTodoToNoteConfirm by remember { mutableStateOf(false) }
     val voiceAvailable = remember(context) { SpeechRecognizer.isRecognitionAvailable(context) }
     val requestRecordAudio = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -488,9 +398,14 @@ private fun FlashNoteEditorRoute(
         titleText = titleText,
         draft = draft,
         onDraftChange = vm::onDraftChange,
+        todoRows = todoRows,
+        onTodoRowTextChange = vm::onTodoRowTextChange,
+        onTodoRowToggle = vm::onTodoRowToggle,
+        onAddTodoRow = vm::onAddTodoRow,
         primaryButtonLabel = primaryLabel,
         isSaving = isSaving,
         errorMessage = error,
+        editorMode = editorMode,
         isOverlay = false,
         capsuleQuickInput = CapsuleQuickInputUi(
             selectedType = selectedCapsuleType,
@@ -512,9 +427,63 @@ private fun FlashNoteEditorRoute(
                 context.startActivity(appSettingsIntent)
             },
         ),
+        reminders = reminders,
+        onScheduleReminderAt = if (vm.isEditMode) { millis ->
+            vm.scheduleReminderAt(millis) { result ->
+                if (result.isSuccess) {
+                    Toast.makeText(
+                        context,
+                        reminderScheduledText,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    val key = result.exceptionOrNull()?.message.orEmpty()
+                    val msgRes = when (key) {
+                        "time_too_soon" -> R.string.reminder_error_time_too_soon
+                        "capsule_deleted" -> R.string.reminder_error_capsule_deleted
+                        "capsule_missing" -> R.string.reminder_error_capsule_missing
+                        else -> R.string.flash_note_error_save_failed
+                    }
+                    Toast.makeText(
+                        context,
+                        resources.getString(msgRes),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        } else null,
         onCancel = onCancel,
         onSaveClick = {
-            vm.saveForNavSource(source.ifBlank { TRIGGER_SOURCE_NOTIFICATION })
+            if (needTodoToNoteConfirm) {
+                showTodoToNoteConfirm = true
+            } else {
+                vm.saveForNavSource(source.ifBlank { TRIGGER_SOURCE_NOTIFICATION })
+            }
         }
     )
+    if (showTodoToNoteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showTodoToNoteConfirm = false },
+            title = { Text(stringResource(R.string.todo_to_note_confirm_title)) },
+            text = { Text(stringResource(R.string.todo_to_note_confirm_message)) },
+            dismissButton = {
+                TextButton(onClick = { showTodoToNoteConfirm = false }) {
+                    Text(stringResource(R.string.flash_note_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showTodoToNoteConfirm = false
+                        vm.saveForNavSource(
+                            source.ifBlank { TRIGGER_SOURCE_NOTIFICATION },
+                            allowTodoToNoteConversion = true,
+                        )
+                    },
+                ) {
+                    Text(stringResource(R.string.todo_to_note_confirm_positive))
+                }
+            },
+        )
+    }
 }

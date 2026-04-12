@@ -10,10 +10,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.capsule.data.EmptyCapsuleContentException
+import com.example.minddump.feature.capsule.data.EmptyTodoItemsException
+import com.example.minddump.feature.capsule.data.TodoLineDraft
 import com.example.minddump.feature.capsule.data.ReminderRepository
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
 import com.example.minddump.feature.capsule.domain.FlashCapsule
+import com.example.minddump.feature.capsule.ui.ReminderListUi
 import com.example.minddump.feature.flashnote.data.EmptyNoteContentException
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.trimmedNonBlankContent
@@ -37,10 +41,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.ZoneId
 import kotlin.OptIn
 
 class FlashNoteViewModel(
@@ -51,6 +57,7 @@ class FlashNoteViewModel(
     private val enableOverlayAutoSave: Boolean = false,
     /** Idle auto-save delay after last edit for volume-key overlay only; default 3 minutes. */
     idleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS,
+    private val reminderRepository: ReminderRepository? = null,
 ) : AndroidViewModel(application) {
 
     private val isCapsuleBackend: Boolean = backend is QuickCaptureBackend.Capsules
@@ -68,8 +75,27 @@ class FlashNoteViewModel(
     private val _draft = MutableStateFlow("")
     val draft: StateFlow<String> = _draft.asStateFlow()
 
-    private val _selectedCapsuleType = MutableStateFlow(CapsuleTypeValues.GRAY)
+    private val _todoRows = MutableStateFlow<List<FlashTodoEditorRow>>(emptyList())
+    val todoRows: StateFlow<List<FlashTodoEditorRow>> = _todoRows.asStateFlow()
+
+    private var nextClientTodoRowId = -1L
+    private fun allocClientTodoRowId(): Long = nextClientTodoRowId--
+
+    private val _selectedCapsuleType = MutableStateFlow(CapsuleTypeValues.BLUE)
     val selectedCapsuleType: StateFlow<String> = _selectedCapsuleType.asStateFlow()
+
+    private val _editorMode = MutableStateFlow(ContentModeValues.NOTE)
+    val editorMode: StateFlow<String> = _editorMode.asStateFlow()
+    private val _loadedContentMode = MutableStateFlow(ContentModeValues.NOTE)
+    val requiresTodoToNoteConversionConfirm: StateFlow<Boolean> = combine(
+        _editorMode,
+        _loadedContentMode,
+    ) { editorMode, loadedMode ->
+        isCapsuleBackend &&
+            initialEditNoteId != null &&
+            loadedMode == ContentModeValues.TODO &&
+            editorMode == ContentModeValues.NOTE
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _isVoiceListening = MutableStateFlow(false)
     val isVoiceListening: StateFlow<Boolean> = _isVoiceListening.asStateFlow()
@@ -90,6 +116,37 @@ class FlashNoteViewModel(
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
     val isEditMode: Boolean = initialEditNoteId != null
+
+    val reminders: StateFlow<List<ReminderListUi>> = run {
+        val id = initialEditNoteId
+        val repo = reminderRepository
+        if (id != null && repo != null && isCapsuleBackend) {
+            repo.observeByCapsule(id)
+                .map { list ->
+                    list.map { ReminderListUi(it.id, it.remindAtMillis, it.status) }
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        } else {
+            MutableStateFlow<List<ReminderListUi>>(emptyList()).asStateFlow()
+        }
+    }
+
+    fun scheduleReminderAt(atMillis: Long, onDone: (Result<Unit>) -> Unit) {
+        val id = initialEditNoteId
+        val repo = reminderRepository
+        if (id == null || repo == null || !isCapsuleBackend) {
+            onDone(Result.failure(IllegalStateException("reminder_not_available")))
+            return
+        }
+        viewModelScope.launch {
+            val result = repo.scheduleReminder(
+                capsuleId = id,
+                remindAtMillis = atMillis,
+                timezoneId = ZoneId.systemDefault().id,
+            ).map { }
+            onDone(result)
+        }
+    }
 
     private val _saveSucceeded = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val saveSucceeded: SharedFlow<Unit> = _saveSucceeded.asSharedFlow()
@@ -122,17 +179,52 @@ class FlashNoteViewModel(
         }
     }
 
-    private fun applyLoadedCapsule(capsule: FlashCapsule) {
+    private suspend fun applyLoadedCapsule(capsule: FlashCapsule) {
         _draft.value = capsule.content
         _displaySource.value = capsule.source
         _selectedCapsuleType.value = capsule.capsuleType
+        _loadedContentMode.value = capsule.contentMode
+        _editorMode.value = capsule.contentMode
+        if (capsule.contentMode == ContentModeValues.TODO) {
+            val todos = (backend as? QuickCaptureBackend.Capsules)
+                ?.repository
+                ?.listTodoItemsSync(capsule.id)
+                .orEmpty()
+            if (todos.isNotEmpty()) {
+                _todoRows.value = todos.map {
+                    FlashTodoEditorRow(
+                        rowId = it.id,
+                        serverItemId = it.id,
+                        text = it.content,
+                        isDone = it.isDone,
+                    )
+                }
+                _draft.value = todos.joinToString("\n") { it.content }
+            } else {
+                _todoRows.value =
+                    listOf(FlashTodoEditorRow(allocClientTodoRowId(), null, "", false))
+                syncDraftFromTodoRows()
+            }
+        } else {
+            _todoRows.value = emptyList()
+        }
     }
 
     fun onSelectedCapsuleTypeChange(type: String) {
         if (!isCapsuleBackend) return
         if (!isKnownCapsuleTypeForUi(type)) return
+        val previous = _selectedCapsuleType.value
+        if (previous == CapsuleTypeValues.ORANGE && type != CapsuleTypeValues.ORANGE) {
+            _draft.value = _todoRows.value.joinToString("\n") { it.text }
+            _todoRows.value = emptyList()
+        }
         _selectedCapsuleType.value = type
+        _editorMode.value =
+            if (type == CapsuleTypeValues.ORANGE) ContentModeValues.TODO else ContentModeValues.NOTE
         _errorMessage.value = null
+        if (type == CapsuleTypeValues.ORANGE && previous != CapsuleTypeValues.ORANGE) {
+            ensureTodoRowsFromDraftOrBlank()
+        }
         if (overlaySourceLabel != null) {
             scheduleOverlayDebouncedSave()
             scheduleVolumeKeyIdleAutosaveIfNeeded()
@@ -187,6 +279,26 @@ class FlashNoteViewModel(
         val chunk = text.trim()
         if (chunk.isEmpty()) return
         voiceContributionInSession = true
+        if (_editorMode.value == ContentModeValues.TODO) {
+            _todoRows.update { rows ->
+                when {
+                    rows.isEmpty() ->
+                        listOf(FlashTodoEditorRow(allocClientTodoRowId(), null, chunk, false))
+                    rows.last().text.isBlank() -> {
+                        val last = rows.last()
+                        rows.dropLast(1) + last.copy(text = chunk)
+                    }
+                    else -> rows + FlashTodoEditorRow(allocClientTodoRowId(), null, chunk, false)
+                }
+            }
+            syncDraftFromTodoRows()
+            _errorMessage.value = null
+            if (overlaySourceLabel != null) {
+                scheduleOverlayDebouncedSave()
+                scheduleVolumeKeyIdleAutosaveIfNeeded()
+            }
+            return
+        }
         val prefix = _draft.value.trimEnd()
         val sep = if (prefix.isEmpty()) "" else " "
         _draft.value = prefix + sep + chunk
@@ -197,7 +309,57 @@ class FlashNoteViewModel(
         }
     }
 
+    fun onTodoRowTextChange(rowId: Long, text: String) {
+        if (!isCapsuleBackend) return
+        _todoRows.update { list -> list.map { if (it.rowId == rowId) it.copy(text = text) else it } }
+        syncDraftFromTodoRows()
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
+        }
+    }
+
+    fun onTodoRowToggle(rowId: Long) {
+        if (!isCapsuleBackend) return
+        val row = _todoRows.value.find { it.rowId == rowId } ?: return
+        if (row.text.isBlank()) return
+        val newDone = !row.isDone
+        val serverId = row.serverItemId
+        val editId = initialEditNoteId
+        if (serverId != null && editId != null) {
+            val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
+            if (repo != null) {
+                viewModelScope.launch {
+                    repo.toggleTodoItemDone(serverId, newDone)
+                }
+            }
+        }
+        _todoRows.update { list ->
+            list.map { if (it.rowId == rowId) it.copy(isDone = newDone) else it }
+        }
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
+        }
+    }
+
+    fun onAddTodoRow() {
+        if (!isCapsuleBackend) return
+        _todoRows.update {
+            it + FlashTodoEditorRow(allocClientTodoRowId(), null, "", false)
+        }
+        syncDraftFromTodoRows()
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
+        }
+    }
+
     fun onDraftChange(text: String) {
+        if (isCapsuleBackend && _editorMode.value == ContentModeValues.TODO) return
         _draft.value = text
         _errorMessage.value = null
         if (overlaySourceLabel != null) {
@@ -205,6 +367,29 @@ class FlashNoteViewModel(
             scheduleVolumeKeyIdleAutosaveIfNeeded()
         }
     }
+
+    private fun syncDraftFromTodoRows() {
+        _draft.value = _todoRows.value.joinToString("\n") { it.text }
+    }
+
+    private fun parseDraftTodoLines(raw: String): List<String> =
+        raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun ensureTodoRowsFromDraftOrBlank() {
+        if (_todoRows.value.isNotEmpty()) return
+        val parsed = parseDraftTodoLines(_draft.value)
+        _todoRows.value = if (parsed.isEmpty()) {
+            listOf(FlashTodoEditorRow(allocClientTodoRowId(), null, "", false))
+        } else {
+            parsed.map { FlashTodoEditorRow(allocClientTodoRowId(), null, it, false) }
+        }
+        syncDraftFromTodoRows()
+    }
+
+    private fun todoLineDraftsFromRows(): List<TodoLineDraft> =
+        _todoRows.value
+            .map { TodoLineDraft(text = it.text.trim(), isDone = it.isDone) }
+            .filter { it.text.isNotEmpty() }
 
     private fun scheduleOverlayDebouncedSave() {
         val label = overlaySourceLabel ?: return
@@ -296,8 +481,11 @@ class FlashNoteViewModel(
                 MAX_VOLUME_IDLE_AUTOSAVE_MS,
             )
             _draft.value = ""
+            _todoRows.value = emptyList()
             _errorMessage.value = null
-            _selectedCapsuleType.value = CapsuleTypeValues.GRAY
+            _selectedCapsuleType.value = CapsuleTypeValues.BLUE
+            _editorMode.value = ContentModeValues.NOTE
+            _loadedContentMode.value = ContentModeValues.NOTE
         }
     }
 
@@ -345,7 +533,7 @@ class FlashNoteViewModel(
 
     private fun resolveNavInputMethod(): String = resolveOverlayInputMethod()
 
-    fun saveForNavSource(navSourceKey: String) {
+    fun saveForNavSource(navSourceKey: String, allowTodoToNoteConversion: Boolean = false) {
         performSave {
             val source = FlashNoteRepository.navSourceToPersistedSource(navSourceKey)
             when (backend) {
@@ -357,19 +545,45 @@ class FlashNoteViewModel(
                     }
                 }
                 is QuickCaptureBackend.Capsules -> {
-                    if (initialEditNoteId != null) {
-                        backend.repository.updateExisting(
-                            initialEditNoteId,
-                            _draft.value,
-                            _selectedCapsuleType.value,
-                        )
+                    val editorMode = _editorMode.value
+                    if (initialEditNoteId == null) {
+                        if (editorMode == ContentModeValues.TODO) {
+                            backend.repository.insertTodoCapsule(
+                                lines = todoLineDraftsFromRows(),
+                                capsuleType = _selectedCapsuleType.value,
+                                inputMethod = resolveNavInputMethod(),
+                                source = source,
+                            ).map { }
+                        } else {
+                            backend.repository.insertNew(
+                                rawContent = _draft.value,
+                                capsuleType = _selectedCapsuleType.value,
+                                inputMethod = resolveNavInputMethod(),
+                                source = source,
+                            ).map { }
+                        }
                     } else {
-                        backend.repository.insertNew(
-                            rawContent = _draft.value,
-                            capsuleType = _selectedCapsuleType.value,
-                            inputMethod = resolveNavInputMethod(),
-                            source = source,
-                        )
+                        val loadedMode = _loadedContentMode.value
+                        when {
+                            loadedMode == ContentModeValues.TODO &&
+                                editorMode == ContentModeValues.NOTE &&
+                                !allowTodoToNoteConversion ->
+                                Result.failure(IllegalStateException("todo_to_note_confirm_required"))
+                            loadedMode == ContentModeValues.TODO &&
+                                editorMode == ContentModeValues.NOTE ->
+                                backend.repository.convertTodoCapsuleToNote(initialEditNoteId)
+                            editorMode == ContentModeValues.TODO ->
+                                backend.repository.replaceTodoItems(
+                                    initialEditNoteId,
+                                    todoLineDraftsFromRows(),
+                                )
+                            else ->
+                                backend.repository.updateExisting(
+                                    initialEditNoteId,
+                                    _draft.value,
+                                    _selectedCapsuleType.value,
+                                )
+                        }
                     }
                 }
             }
@@ -423,6 +637,8 @@ class FlashNoteViewModel(
         when (e) {
             is EmptyNoteContentException, is EmptyCapsuleContentException ->
                 getApplication<Application>().getString(R.string.flash_note_error_empty)
+            is EmptyTodoItemsException ->
+                getApplication<Application>().getString(R.string.todo_empty_error)
             else ->
                 getApplication<Application>().getString(R.string.flash_note_error_save_failed)
         }
@@ -445,8 +661,7 @@ private fun isKnownCapsuleTypeForUi(value: String): Boolean =
         value == CapsuleTypeValues.ORANGE ||
         value == CapsuleTypeValues.YELLOW ||
         value == CapsuleTypeValues.GREEN ||
-        value == CapsuleTypeValues.BLUE ||
-        value == CapsuleTypeValues.GRAY
+        value == CapsuleTypeValues.BLUE
 
 class FlashNoteViewModelFactory(
     private val application: Application,
@@ -455,6 +670,7 @@ class FlashNoteViewModelFactory(
     private val newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
     private val overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS,
+    private val reminderRepository: ReminderRepository? = null,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -466,6 +682,7 @@ class FlashNoteViewModelFactory(
             newNoteDisplaySource,
             enableOverlayAutoSave,
             overlayVolumeIdleAutosaveMs,
+            reminderRepository,
         ) as T
     }
 }
@@ -492,15 +709,22 @@ class FlashNoteListViewModel(
         is QuickCaptureBackend.Capsules ->
             combine(
                 backend.repository.observeActiveDesc(),
+                backend.repository.observeTodoProgressAll(),
                 _capsuleTypeFilter,
                 searchDebounced,
-            ) { capsules, typeKey, search ->
+            ) { capsules, todoProgressMap, typeKey, search ->
                 capsules.asSequence()
                     .filter { typeKey == CapsuleTypeValues.ALL || it.capsuleType == typeKey }
                     .filter {
                         search.isBlank() || it.content.contains(search, ignoreCase = true)
                     }
-                    .map { it.toFlashNoteItem() }
+                    .map { capsule ->
+                        val progress = todoProgressMap[capsule.id]
+                        capsule.toFlashNoteItem().copy(
+                            todoTotalCount = progress?.totalCount,
+                            todoCompletedCount = progress?.completedCount,
+                        )
+                    }
                     .toList()
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

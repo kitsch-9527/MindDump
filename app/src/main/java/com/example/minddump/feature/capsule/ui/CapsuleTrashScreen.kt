@@ -100,7 +100,7 @@ private fun TrashCapsuleRow(
     dateFormat: SimpleDateFormat,
     onRestore: () -> Unit,
 ) {
-    val stripType = item.capsuleType ?: CapsuleTypeValues.GRAY
+    val stripType = item.capsuleType ?: CapsuleTypeValues.BLUE
     CapsuleStripCard(
         stripColor = capsuleTypeColor(stripType),
         modifier = Modifier.fillMaxWidth(),

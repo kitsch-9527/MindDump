@@ -10,6 +10,9 @@ data class FlashNoteItem(
     val updatedAt: Long,
     /** Capsule color key; null for legacy flash_notes rows. */
     val capsuleType: String? = null,
+    val contentMode: String? = null,
+    val todoTotalCount: Int? = null,
+    val todoCompletedCount: Int? = null,
 )
 
 fun FlashCapsule.toFlashNoteItem(): FlashNoteItem = FlashNoteItem(
@@ -19,4 +22,5 @@ fun FlashCapsule.toFlashNoteItem(): FlashNoteItem = FlashNoteItem(
     createdAt = createdAt,
     updatedAt = updatedAt,
     capsuleType = capsuleType,
+    contentMode = contentMode,
 )

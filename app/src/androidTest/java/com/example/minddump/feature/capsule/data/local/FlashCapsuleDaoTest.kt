@@ -51,6 +51,7 @@ class FlashCapsuleDaoTest {
                 deletedAt = null,
                 noteId = null,
                 syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
             ),
         )
         assertTrue(id > 0)
@@ -68,7 +69,7 @@ class FlashCapsuleDaoTest {
             FlashCapsuleEntity(
                 id = 0,
                 content = "x",
-                capsuleType = CapsuleTypeValues.GRAY,
+                capsuleType = CapsuleTypeValues.BLUE,
                 inputMethod = InputMethodValues.VOICE,
                 source = "tile",
                 createdAt = now,
@@ -76,6 +77,7 @@ class FlashCapsuleDaoTest {
                 deletedAt = null,
                 noteId = null,
                 syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
             ),
         )
         assertEquals(1, capsuleDao.softDelete(id, deletedAt = now + 1, updatedAt = now + 1))
@@ -101,6 +103,7 @@ class FlashCapsuleDaoTest {
                 deletedAt = null,
                 noteId = null,
                 syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
             ),
         )
         val reminderId = reminderDao.insert(
@@ -121,7 +124,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertNew_rejectsBlank() = runBlocking {
-        val repo = CapsuleRepository(capsuleDao)
+        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
         assertTrue(repo.insertNew("  \n", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "app").isFailure)
     }
 
@@ -140,6 +143,7 @@ class FlashCapsuleDaoTest {
                 deletedAt = null,
                 noteId = null,
                 syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
             ),
         )
         capsuleDao.softDelete(id, deletedAt = now + 1, updatedAt = now + 1)
@@ -156,7 +160,7 @@ class FlashCapsuleDaoTest {
             FlashCapsuleEntity(
                 id = 0,
                 content = "old trash",
-                capsuleType = CapsuleTypeValues.GRAY,
+                capsuleType = CapsuleTypeValues.BLUE,
                 inputMethod = InputMethodValues.MANUAL,
                 source = "app",
                 createdAt = now - 86_400_000L * 60,
@@ -164,6 +168,7 @@ class FlashCapsuleDaoTest {
                 deletedAt = now - 86_400_000L * 60,
                 noteId = null,
                 syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
             ),
         )
         assertTrue(oldId > 0)
@@ -174,7 +179,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertNew_persists() = runBlocking {
-        val repo = CapsuleRepository(capsuleDao)
+        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
         val before = System.currentTimeMillis()
         val result = repo.insertNew(
             "body",
@@ -190,5 +195,47 @@ class FlashCapsuleDaoTest {
         assertEquals(InputMethodValues.VOICE, row.inputMethod)
         assertTrue(row.createdAt >= before)
         assertEquals(SyncStatusValues.LOCAL_ONLY, row.syncStatus)
+        assertEquals(ContentModeValues.NOTE, row.contentMode)
+    }
+
+    @Test
+    fun repository_insertTodoCapsule_splitsLinesAndCreatesTodoItems() = runBlocking {
+        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
+        val result = repo.insertTodoCapsule(
+            rawContent = "买牛奶\n  \n交电费\n 给医生打电话 ",
+            capsuleType = CapsuleTypeValues.YELLOW,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "app",
+        )
+        assertTrue(result.isSuccess)
+        val capsuleId = result.getOrThrow()
+        val row = capsuleDao.getById(capsuleId)!!
+        assertEquals(ContentModeValues.TODO, row.contentMode)
+        val todoItems = db.todoItemDao().listByCapsuleIdSync(capsuleId)
+        assertEquals(3, todoItems.size)
+        assertEquals("买牛奶", todoItems[0].content)
+        assertEquals("交电费", todoItems[1].content)
+        assertEquals("给医生打电话", todoItems[2].content)
+    }
+
+    @Test
+    fun repository_convertTodoCapsuleToNote_mergesStateMarkers() = runBlocking {
+        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
+        val result = repo.insertTodoCapsule(
+            rawContent = "任务A\n任务B",
+            capsuleType = CapsuleTypeValues.GREEN,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "app",
+        )
+        val capsuleId = result.getOrThrow()
+        val secondItemId = db.todoItemDao().listByCapsuleIdSync(capsuleId)[1].id
+        repo.toggleTodoItemDone(secondItemId, true)
+        val converted = repo.convertTodoCapsuleToNote(capsuleId)
+        assertTrue(converted.isSuccess)
+        val row = capsuleDao.getById(capsuleId)!!
+        assertEquals(ContentModeValues.NOTE, row.contentMode)
+        assertTrue(row.content.contains("[ ] 任务A"))
+        assertTrue(row.content.contains("[x] 任务B"))
+        assertTrue(db.todoItemDao().listByCapsuleIdSync(capsuleId).isEmpty())
     }
 }

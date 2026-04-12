@@ -50,13 +50,13 @@ object CapsuleUiTokens {
  * Color tokens resolved from theme at runtime.
  */
 object CapsuleUiColorTokens {
+    /** Semantic intents aligned with flash-capsule color row (蓝笔记 / 红重要 / 橙待办 / 绿对话 / 紫灵感). */
     object Intent {
-        val Memo = Color(0xFFB0BEC5)
-        val Idea = Color(0xFFFFF176)
-        val Todo = Color(0xFF64B5F6)
-        val Urgent = Color(0xFFE57373)
-        val Share = Color(0xFF81C784)
-        val Default = Color(0xFFFFB74D)
+        val Idea = Color(0xFF9D7CF7)
+        val Todo = Color(0xFFFF9A3C)
+        val Urgent = Color(0xFFFF5C5C)
+        val Chat = Color(0xFF52C49A)
+        val Note = Color(0xFF4A8CFF)
     }
 
     object State {
@@ -117,24 +117,22 @@ object CapsuleUiTextStyleTokens {
     fun input(): TextStyle = MaterialTheme.typography.bodyLarge
 }
 
-/** Fixed capsule accent colors (aligned with legacy overlay / list swatches). */
+/** Fixed capsule accent colors (type chips + list/detail strips). */
 object CapsuleUiColors {
     val Red: Color = CapsuleUiColorTokens.Intent.Urgent
-    val Orange: Color = CapsuleUiColorTokens.Intent.Default
+    val Orange: Color = CapsuleUiColorTokens.Intent.Todo
     val Yellow: Color = CapsuleUiColorTokens.Intent.Idea
-    val Green: Color = CapsuleUiColorTokens.Intent.Share
-    val Blue: Color = CapsuleUiColorTokens.Intent.Todo
-    val Gray: Color = CapsuleUiColorTokens.Intent.Memo
+    val Green: Color = CapsuleUiColorTokens.Intent.Chat
+    val Blue: Color = CapsuleUiColorTokens.Intent.Note
 }
 
-/** Capsule types shown in color pickers (no [CapsuleTypeValues.ALL]). */
+/** Capsule types shown in color pickers (no [CapsuleTypeValues.ALL]); left-to-right matches reference strip. */
 val CapsuleTypesForSelection: List<String> = listOf(
+    CapsuleTypeValues.BLUE,
     CapsuleTypeValues.RED,
     CapsuleTypeValues.ORANGE,
-    CapsuleTypeValues.YELLOW,
     CapsuleTypeValues.GREEN,
-    CapsuleTypeValues.BLUE,
-    CapsuleTypeValues.GRAY,
+    CapsuleTypeValues.YELLOW,
 )
 
 /**
@@ -155,6 +153,5 @@ fun capsuleTypeColor(type: String): Color = when (type) {
     CapsuleTypeValues.YELLOW -> CapsuleUiColors.Yellow
     CapsuleTypeValues.GREEN -> CapsuleUiColors.Green
     CapsuleTypeValues.BLUE -> CapsuleUiColors.Blue
-    CapsuleTypeValues.GRAY -> CapsuleUiColors.Gray
-    else -> CapsuleUiColors.Gray
+    else -> CapsuleUiColors.Blue
 }

@@ -14,4 +14,5 @@ data class FlashCapsule(
     val deletedAt: Long?,
     val noteId: String?,
     val syncStatus: String,
+    val contentMode: String,
 )

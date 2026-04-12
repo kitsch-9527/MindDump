@@ -18,8 +18,12 @@ import com.example.minddump.core.common.error.ErrorCode
 import com.example.minddump.di.RepositoryModule
 import com.example.minddump.feature.capsule.data.CapsuleRepository
 import com.example.minddump.feature.capsule.data.EmptyCapsuleContentException
+import com.example.minddump.feature.capsule.data.EmptyTodoItemsException
+import com.example.minddump.feature.capsule.data.TodoLineDraft
+import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
+import com.example.minddump.feature.flashnote.ui.FlashTodoEditorRow
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayContent
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayFeedContent
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayUiState
@@ -55,6 +59,9 @@ class CapsuleOverlayController(
     private val overlayFeedItems = mutableStateOf<List<OverlayCapsuleItem>>(emptyList())
     private var feedCollectJob: Job? = null
     private var pendingDetach: Runnable? = null
+    private var nextOverlayTodoTempId = -1L
+
+    private fun allocOverlayTodoTempId(): Long = nextOverlayTodoTempId--
 
     fun show(
         traceId: String,
@@ -125,10 +132,12 @@ class CapsuleOverlayController(
         when (mode) {
             CapsuleOverlayMode.Input -> {
                 stopFeedCollection()
+                nextOverlayTodoTempId = -1L
                 uiState.value = CapsuleOverlayUiState(
                     traceId = traceId,
                     sourceLabel = sourceLabel,
                     noteText = "",
+                    todoRows = emptyList(),
                     isSaving = false,
                     errorMessage = null,
                 )
@@ -161,12 +170,23 @@ class CapsuleOverlayController(
         uiState.value = snapshot.copy(isSaving = true, errorMessage = null)
         saveScope.launch {
             val source = FlashNoteRepository.overlaySourceLabelToPersistedSource(snapshot.sourceLabel)
-            val result = capsuleRepository.insertNew(
-                rawContent = snapshot.noteText,
-                capsuleType = snapshot.selectedCapsuleType,
-                inputMethod = InputMethodValues.MANUAL,
-                source = source,
-            )
+            val result =
+                if (snapshot.selectedCapsuleType == CapsuleTypeValues.ORANGE) {
+                    val drafts = todoDraftLinesFromOverlay(snapshot)
+                    capsuleRepository.insertTodoCapsule(
+                        lines = drafts,
+                        capsuleType = snapshot.selectedCapsuleType,
+                        inputMethod = InputMethodValues.MANUAL,
+                        source = source,
+                    )
+                } else {
+                    capsuleRepository.insertNew(
+                        rawContent = snapshot.noteText,
+                        capsuleType = snapshot.selectedCapsuleType,
+                        inputMethod = InputMethodValues.MANUAL,
+                        source = source,
+                    )
+                }
             if (result.isSuccess) {
                 Toast.makeText(
                     service,
@@ -178,6 +198,8 @@ class CapsuleOverlayController(
                 val msg = when (result.exceptionOrNull()) {
                     is EmptyCapsuleContentException ->
                         service.getString(R.string.flash_note_error_empty)
+                    is EmptyTodoItemsException ->
+                        service.getString(R.string.todo_empty_error)
                     else -> service.getString(R.string.flash_note_error_save_failed)
                 }
                 uiState.value = uiState.value.copy(isSaving = false, errorMessage = msg)
@@ -213,8 +235,61 @@ class CapsuleOverlayController(
                             )
                         },
                         onCapsuleTypeChange = { type ->
-                            uiState.value = uiState.value.copy(
+                            val prev = uiState.value.selectedCapsuleType
+                            var s = uiState.value
+                            if (prev == CapsuleTypeValues.ORANGE && type != CapsuleTypeValues.ORANGE) {
+                                s = s.copy(
+                                    noteText = s.todoRows.joinToString("\n") { it.text },
+                                    todoRows = emptyList(),
+                                )
+                            }
+                            if (type == CapsuleTypeValues.ORANGE && prev != CapsuleTypeValues.ORANGE) {
+                                val rows = initialTodoRowsForOverlay(s.noteText)
+                                s = s.copy(
+                                    todoRows = rows,
+                                    noteText = rows.joinToString("\n") { it.text },
+                                )
+                            }
+                            uiState.value = s.copy(
                                 selectedCapsuleType = type,
+                                errorMessage = null,
+                            )
+                        },
+                        onTodoRowTextChange = { rowId, text ->
+                            val s = uiState.value
+                            val next = s.todoRows.map { if (it.rowId == rowId) it.copy(text = text) else it }
+                            uiState.value = s.copy(
+                                todoRows = next,
+                                noteText = next.joinToString("\n") { it.text },
+                                errorMessage = null,
+                            )
+                        },
+                        onTodoRowToggle = { rowId ->
+                            val s = uiState.value
+                            val next = s.todoRows.map {
+                                if (it.rowId == rowId && it.text.isNotBlank()) {
+                                    it.copy(isDone = !it.isDone)
+                                } else {
+                                    it
+                                }
+                            }
+                            uiState.value = s.copy(
+                                todoRows = next,
+                                noteText = next.joinToString("\n") { it.text },
+                                errorMessage = null,
+                            )
+                        },
+                        onAddTodoRow = {
+                            val s = uiState.value
+                            val next = s.todoRows + FlashTodoEditorRow(
+                                rowId = allocOverlayTodoTempId(),
+                                serverItemId = null,
+                                text = "",
+                                isDone = false,
+                            )
+                            uiState.value = s.copy(
+                                todoRows = next,
+                                noteText = next.joinToString("\n") { it.text },
                                 errorMessage = null,
                             )
                         },
@@ -273,6 +348,41 @@ class CapsuleOverlayController(
         cv.post { visibleProgress.value = 1f }
         return CapsuleOverlayShowResult.Success
     }
+
+    private fun initialTodoRowsForOverlay(noteText: String): List<FlashTodoEditorRow> {
+        val lines = noteText.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+        return if (lines.isEmpty()) {
+            listOf(
+                FlashTodoEditorRow(
+                    rowId = allocOverlayTodoTempId(),
+                    serverItemId = null,
+                    text = "",
+                    isDone = false,
+                ),
+            )
+        } else {
+            lines.map {
+                FlashTodoEditorRow(
+                    rowId = allocOverlayTodoTempId(),
+                    serverItemId = null,
+                    text = it,
+                    isDone = false,
+                )
+            }
+        }
+    }
+
+    private fun todoDraftLinesFromOverlay(snapshot: CapsuleOverlayUiState): List<TodoLineDraft> =
+        if (snapshot.todoRows.isNotEmpty()) {
+            snapshot.todoRows
+                .map { TodoLineDraft(text = it.text.trim(), isDone = it.isDone) }
+                .filter { it.text.isNotEmpty() }
+        } else {
+            snapshot.noteText.split("\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { TodoLineDraft(text = it, isDone = false) }
+        }
 
     private fun detach() {
         stopFeedCollection()

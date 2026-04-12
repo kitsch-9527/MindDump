@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.example.minddump.feature.capsule.ui.components
 
 import androidx.compose.foundation.background
@@ -28,8 +30,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +55,7 @@ import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypePickerChipA11y
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeSwatchTooltipText
 
 private val DefaultPickerCircleSize = 28.dp
 private val DefaultPickerSpacing = 8.dp
@@ -68,31 +77,49 @@ fun CapsuleColorPickerRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         types.forEach { type ->
-            val selected = type == selectedType
-            val chipA11y = capsuleTypePickerChipA11y(type)
-            val iconSize = circleSize * 0.5f
-            Box(
-                modifier = Modifier
-                    .size(circleSize)
-                    .clip(CircleShape)
-                    .semantics { contentDescription = chipA11y }
-                    .background(capsuleTypeColor(type))
-                    .then(
-                        if (selected) {
-                            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .clickable(enabled = enabled) { onTypeChange(type) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = capsuleTypeIcon(type),
-                    contentDescription = null,
-                    modifier = Modifier.size(iconSize),
-                    tint = capsuleSwatchIconTint(type),
-                )
+            key(type) {
+                val selected = type == selectedType
+                val chipA11y = capsuleTypePickerChipA11y(type)
+                val iconSize = circleSize * 0.5f
+                val tooltipState = rememberTooltipState()
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                        TooltipAnchorPosition.Above,
+                    ),
+                    tooltip = {
+                        PlainTooltip {
+                            Text(
+                                text = capsuleTypeSwatchTooltipText(type),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    },
+                    state = tooltipState,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(circleSize)
+                            .clip(CircleShape)
+                            .semantics { contentDescription = chipA11y }
+                            .background(capsuleTypeColor(type))
+                            .then(
+                                if (selected) {
+                                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable(enabled = enabled) { onTypeChange(type) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = capsuleTypeIcon(type),
+                            contentDescription = null,
+                            modifier = Modifier.size(iconSize),
+                            tint = capsuleSwatchIconTint(type),
+                        )
+                    }
+                }
             }
         }
     }

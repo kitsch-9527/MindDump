@@ -1,18 +1,30 @@
 package com.example.minddump.feature.capsule.data
 
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.FlashCapsuleDao
 import com.example.minddump.feature.capsule.data.local.FlashCapsuleEntity
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
 import com.example.minddump.feature.capsule.data.local.SyncStatusValues
+import com.example.minddump.feature.capsule.data.local.TodoItemDao
+import com.example.minddump.feature.capsule.data.local.TodoItemEntity
 import com.example.minddump.feature.capsule.domain.FlashCapsule
+import com.example.minddump.feature.capsule.domain.TodoItem
+import com.example.minddump.feature.capsule.domain.TodoProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
+/** One persisted todo line when inserting or replacing capsule todo items. */
+data class TodoLineDraft(
+    val text: String,
+    val isDone: Boolean,
+)
+
 class CapsuleRepository(
     private val capsuleDao: FlashCapsuleDao,
+    private val todoItemDao: TodoItemDao,
 ) {
     fun observeActiveDesc(): Flow<List<FlashCapsule>> =
         capsuleDao.observeActiveDesc().map { list -> list.map { it.toDomain() } }
@@ -48,8 +60,74 @@ class CapsuleRepository(
                 deletedAt = null,
                 noteId = null,
                 syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
             )
             Result.success(capsuleDao.insert(entity))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun insertTodoCapsule(
+        rawContent: String,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+    ): Result<Long> =
+        insertTodoCapsule(
+            lines = parseTodoLines(rawContent).map { TodoLineDraft(text = it, isDone = false) },
+            capsuleType = capsuleType,
+            inputMethod = inputMethod,
+            source = source,
+        )
+
+    suspend fun insertTodoCapsule(
+        lines: List<TodoLineDraft>,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val todoLines = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+        if (todoLines.isEmpty()) {
+            return@withContext Result.failure(EmptyTodoItemsException())
+        }
+        if (!isKnownCapsuleType(capsuleType)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+        }
+        if (!isKnownInputMethod(inputMethod)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_input_method:$inputMethod"))
+        }
+        try {
+            val now = System.currentTimeMillis()
+            val capsuleId = capsuleDao.insert(
+                FlashCapsuleEntity(
+                    id = 0,
+                    content = todoLines.joinToString("\n") { it.text },
+                    capsuleType = capsuleType,
+                    inputMethod = inputMethod,
+                    source = source,
+                    createdAt = now,
+                    updatedAt = now,
+                    deletedAt = null,
+                    noteId = null,
+                    syncStatus = SyncStatusValues.LOCAL_ONLY,
+                    contentMode = ContentModeValues.TODO,
+                ),
+            )
+            todoItemDao.insertAll(
+                todoLines.mapIndexed { index, line ->
+                    TodoItemEntity(
+                        capsuleId = capsuleId,
+                        content = line.text,
+                        sortOrder = index,
+                        isDone = line.isDone,
+                        doneAt = if (line.isDone) now else null,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                },
+            )
+            Result.success(capsuleId)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -97,6 +175,7 @@ class CapsuleRepository(
                     deletedAt = null,
                     noteId = null,
                     syncStatus = SyncStatusValues.LOCAL_ONLY,
+                    contentMode = ContentModeValues.NOTE,
                 )
                 Result.success(capsuleDao.insert(entity))
             } else {
@@ -108,6 +187,7 @@ class CapsuleRepository(
                     capsuleType = capsuleType,
                     inputMethod = inputMethod,
                     updatedAt = now,
+                    contentMode = existing.contentMode,
                 )
                 val rows = capsuleDao.update(updated)
                 if (rows == 0) Result.failure(CapsuleNotFoundException(id))
@@ -136,6 +216,7 @@ class CapsuleRepository(
                 content = content,
                 capsuleType = capsuleType,
                 updatedAt = now,
+                contentMode = existing.contentMode,
             )
             val rows = capsuleDao.update(updated)
             if (rows == 0) Result.failure(CapsuleNotFoundException(id))
@@ -164,6 +245,97 @@ class CapsuleRepository(
         val cutoff = System.currentTimeMillis() - retentionMillis
         capsuleDao.purgeSoftDeletedBefore(cutoff)
     }
+
+    fun observeTodoItems(capsuleId: Long): Flow<List<TodoItem>> =
+        todoItemDao.observeByCapsuleId(capsuleId).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun listTodoItemsSync(capsuleId: Long): List<TodoItem> = withContext(Dispatchers.IO) {
+        todoItemDao.listByCapsuleIdSync(capsuleId).map { it.toDomain() }
+    }
+
+    suspend fun replaceTodoItems(capsuleId: Long, lines: List<TodoLineDraft>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val normalized = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+            if (normalized.isEmpty()) {
+                return@withContext Result.failure(EmptyTodoItemsException())
+            }
+            val existing = capsuleDao.getById(capsuleId)
+                ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+            val now = System.currentTimeMillis()
+            todoItemDao.deleteByCapsuleId(capsuleId)
+            todoItemDao.insertAll(
+                normalized.mapIndexed { index, line ->
+                    TodoItemEntity(
+                        capsuleId = capsuleId,
+                        content = line.text,
+                        sortOrder = index,
+                        isDone = line.isDone,
+                        doneAt = if (line.isDone) now else null,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                },
+            )
+            val rows = capsuleDao.update(
+                existing.copy(
+                    content = normalized.joinToString("\n") { it.text },
+                    updatedAt = now,
+                    contentMode = ContentModeValues.TODO,
+                ),
+            )
+            if (rows == 0) Result.failure(CapsuleNotFoundException(capsuleId)) else Result.success(Unit)
+        }
+
+    suspend fun toggleTodoItemDone(itemId: Long, isDone: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val rows = todoItemDao.updateDone(
+                id = itemId,
+                isDone = isDone,
+                doneAt = if (isDone) now else null,
+                updatedAt = now,
+            )
+            if (rows == 0) Result.failure(IllegalStateException("todo_item_not_found:$itemId"))
+            else Result.success(Unit)
+        }
+
+    fun observeTodoProgress(capsuleId: Long): Flow<TodoProgress> =
+        todoItemDao.observeByCapsuleId(capsuleId).map { rows ->
+            val completed = rows.count { it.isDone }
+            TodoProgress(totalCount = rows.size, completedCount = completed)
+        }
+
+    fun observeTodoProgressAll(): Flow<Map<Long, TodoProgress>> =
+        todoItemDao.observeTodoProgressAll().map { rows ->
+            rows.associate { row ->
+                row.capsuleId to TodoProgress(
+                    totalCount = row.totalCount,
+                    completedCount = row.completedCount,
+                )
+            }
+        }
+
+    suspend fun convertTodoCapsuleToNote(capsuleId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(capsuleId)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        val todoItems = todoItemDao.listByCapsuleIdSync(capsuleId)
+        val merged = todoItems.joinToString("\n") { item ->
+            if (item.isDone) "[x] ${item.content}" else "[ ] ${item.content}"
+        }.ifBlank { existing.content }
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.update(
+            existing.copy(
+                content = merged,
+                contentMode = ContentModeValues.NOTE,
+                updatedAt = now,
+            ),
+        )
+        if (rows == 0) {
+            return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        }
+        todoItemDao.deleteByCapsuleId(capsuleId)
+        Result.success(Unit)
+    }
 }
 
 private fun FlashCapsuleEntity.toDomain(): FlashCapsule = FlashCapsule(
@@ -177,6 +349,16 @@ private fun FlashCapsuleEntity.toDomain(): FlashCapsule = FlashCapsule(
     deletedAt = deletedAt,
     noteId = noteId,
     syncStatus = syncStatus,
+    contentMode = contentMode,
+)
+
+private fun TodoItemEntity.toDomain(): TodoItem = TodoItem(
+    id = id,
+    capsuleId = capsuleId,
+    content = content,
+    sortOrder = sortOrder,
+    isDone = isDone,
+    doneAt = doneAt,
 )
 
 private fun trimmedNonBlankContent(raw: String): String? {
@@ -184,13 +366,17 @@ private fun trimmedNonBlankContent(raw: String): String? {
     return t.takeIf { it.isNotEmpty() }
 }
 
+private fun parseTodoLines(raw: String): List<String> =
+    raw.split("\n")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
 private fun isKnownCapsuleType(value: String): Boolean =
     value == CapsuleTypeValues.RED ||
         value == CapsuleTypeValues.ORANGE ||
         value == CapsuleTypeValues.YELLOW ||
         value == CapsuleTypeValues.GREEN ||
-        value == CapsuleTypeValues.BLUE ||
-        value == CapsuleTypeValues.GRAY
+        value == CapsuleTypeValues.BLUE
 
 private fun isKnownInputMethod(value: String): Boolean =
     value == InputMethodValues.VOICE ||
@@ -198,5 +384,6 @@ private fun isKnownInputMethod(value: String): Boolean =
         value == InputMethodValues.MIXED
 
 class EmptyCapsuleContentException : Exception("empty_capsule_content")
+class EmptyTodoItemsException : Exception("empty_todo_items")
 
 class CapsuleNotFoundException(val capsuleId: Long) : Exception("capsule_not_found:$capsuleId")

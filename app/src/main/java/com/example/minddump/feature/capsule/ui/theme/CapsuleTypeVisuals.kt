@@ -1,11 +1,11 @@
 package com.example.minddump.feature.capsule.ui.theme
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.EventNote
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -18,22 +18,34 @@ import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 
 fun capsuleTypeIcon(type: String): ImageVector = when (type) {
     CapsuleTypeValues.RED -> Icons.Filled.PriorityHigh
-    CapsuleTypeValues.ORANGE -> Icons.AutoMirrored.Filled.EventNote
+    CapsuleTypeValues.ORANGE -> Icons.Filled.Checklist
     CapsuleTypeValues.YELLOW -> Icons.Filled.Lightbulb
-    CapsuleTypeValues.GREEN -> Icons.Filled.Park
-    CapsuleTypeValues.BLUE -> Icons.AutoMirrored.Filled.MenuBook
-    CapsuleTypeValues.GRAY, CapsuleTypeValues.ALL -> Icons.AutoMirrored.Filled.Notes
-    else -> Icons.AutoMirrored.Filled.Notes
+    CapsuleTypeValues.GREEN -> Icons.AutoMirrored.Filled.Chat
+    CapsuleTypeValues.BLUE -> Icons.Filled.ContentPaste
+    CapsuleTypeValues.ALL -> Icons.AutoMirrored.Filled.StickyNote2
+    else -> Icons.Filled.ContentPaste
 }
 
 /** Icon tint on top of the solid color swatches in the picker. */
 @Composable
 @ReadOnlyComposable
 fun capsuleSwatchIconTint(type: String): Color = when (type) {
-    CapsuleTypeValues.RED, CapsuleTypeValues.GREEN, CapsuleTypeValues.BLUE ->
-        Color.White.copy(alpha = 0.92f)
+    CapsuleTypeValues.RED,
+    CapsuleTypeValues.ORANGE,
+    CapsuleTypeValues.YELLOW,
+    CapsuleTypeValues.GREEN,
+    CapsuleTypeValues.BLUE,
+    -> Color.White.copy(alpha = 0.92f)
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
+
+@Composable
+@ReadOnlyComposable
+fun capsuleTypeSwatchTooltipText(type: String): String = stringResource(
+    R.string.capsule_type_swatch_tooltip,
+    capsuleTypeColorWord(type),
+    capsuleTypeHintLabel(type),
+)
 
 @Composable
 @ReadOnlyComposable
@@ -43,8 +55,7 @@ fun capsuleTypeHintLabel(type: String): String = when (type) {
     CapsuleTypeValues.YELLOW -> stringResource(R.string.capsule_type_hint_yellow)
     CapsuleTypeValues.GREEN -> stringResource(R.string.capsule_type_hint_green)
     CapsuleTypeValues.BLUE -> stringResource(R.string.capsule_type_hint_blue)
-    CapsuleTypeValues.GRAY -> stringResource(R.string.capsule_type_hint_gray)
-    else -> stringResource(R.string.capsule_type_hint_gray)
+    else -> stringResource(R.string.capsule_type_hint_blue)
 }
 
 @Composable
@@ -55,8 +66,7 @@ fun capsuleTypeColorWord(type: String): String = when (type) {
     CapsuleTypeValues.YELLOW -> stringResource(R.string.capsule_color_word_yellow)
     CapsuleTypeValues.GREEN -> stringResource(R.string.capsule_color_word_green)
     CapsuleTypeValues.BLUE -> stringResource(R.string.capsule_color_word_blue)
-    CapsuleTypeValues.GRAY -> stringResource(R.string.capsule_color_word_gray)
-    else -> stringResource(R.string.capsule_color_word_gray)
+    else -> stringResource(R.string.capsule_color_word_blue)
 }
 
 @Composable

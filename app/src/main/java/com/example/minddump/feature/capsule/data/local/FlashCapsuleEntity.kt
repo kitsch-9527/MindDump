@@ -25,6 +25,8 @@ data class FlashCapsuleEntity(
     val noteId: String?,
     /** Placeholder for later sync; Phase 1 uses [SyncStatusValues.LOCAL_ONLY] only. */
     val syncStatus: String,
+    /** One of [ContentModeValues]. */
+    val contentMode: String,
 )
 
 object CapsuleTypeValues {
@@ -36,7 +38,6 @@ object CapsuleTypeValues {
     const val YELLOW = "YELLOW"
     const val GREEN = "GREEN"
     const val BLUE = "BLUE"
-    const val GRAY = "GRAY"
 }
 
 object InputMethodValues {
@@ -47,4 +48,9 @@ object InputMethodValues {
 
 object SyncStatusValues {
     const val LOCAL_ONLY = "LOCAL_ONLY"
+}
+
+object ContentModeValues {
+    const val NOTE = "NOTE"
+    const val TODO = "TODO"
 }

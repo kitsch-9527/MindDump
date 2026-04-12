@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface TriggerRouter {
     val latestIntent: StateFlow<CaptureIntent?>
 
-    /** When non-null, UI should navigate to [capsule_detail] and then clear. */
+    /** When non-null, UI should navigate to [flash_note_edit] and then clear. */
     val pendingCapsuleDetailId: StateFlow<Long?>
 
     fun routeFromTrigger(source: String, traceId: String)

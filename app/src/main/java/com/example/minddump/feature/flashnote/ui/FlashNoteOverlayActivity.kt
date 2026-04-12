@@ -24,7 +24,10 @@ import androidx.core.view.WindowCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -92,9 +95,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
             MindDumpTheme {
                 val context = LocalContext.current
                 val draft by vm.draft.collectAsState()
+                val todoRows by vm.todoRows.collectAsState()
                 val isSaving by vm.isSaving.collectAsState()
                 val error by vm.errorMessage.collectAsState()
                 val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
+                val editorMode by vm.editorMode.collectAsState()
                 val isVoiceListening by vm.isVoiceListening.collectAsState()
                 val voiceAvailable = remember(context) {
                     SpeechRecognizer.isRecognitionAvailable(context)
@@ -119,15 +124,23 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
                 val titleText = stringResource(R.string.flash_note_title_new)
                 val primaryLabel = stringResource(R.string.flash_note_save)
+                var pureEditMode by rememberSaveable { mutableStateOf(false) }
 
                 FlashNoteScreen(
                     titleText = titleText,
                     draft = draft,
                     onDraftChange = vm::onDraftChange,
+                    todoRows = todoRows,
+                    onTodoRowTextChange = vm::onTodoRowTextChange,
+                    onTodoRowToggle = vm::onTodoRowToggle,
+                    onAddTodoRow = vm::onAddTodoRow,
                     primaryButtonLabel = primaryLabel,
                     isSaving = isSaving,
                     errorMessage = error,
+                    editorMode = editorMode,
                     isOverlay = true,
+                    pureEditMode = pureEditMode,
+                    onPureEditModeChange = { pureEditMode = it },
                     capsuleQuickInput = CapsuleQuickInputUi(
                         selectedType = selectedCapsuleType,
                         onTypeChange = vm::onSelectedCapsuleTypeChange,

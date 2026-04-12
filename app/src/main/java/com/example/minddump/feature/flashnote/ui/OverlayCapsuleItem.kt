@@ -1,5 +1,6 @@
 package com.example.minddump.feature.flashnote.ui
 
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.ReminderEntity
 import com.example.minddump.feature.capsule.domain.FlashCapsule
 
@@ -10,6 +11,8 @@ import com.example.minddump.feature.capsule.domain.FlashCapsule
 data class OverlayCapsuleItem(
     val capsuleId: Long,
     val content: String,
+    /** One of [ContentModeValues]. */
+    val contentMode: String,
     val capsuleType: String,
     val inputMethod: String,
     val source: String,
@@ -55,6 +58,7 @@ internal fun mergeOverlayCapsuleItems(
         return OverlayCapsuleItem(
             capsuleId = id,
             content = content,
+            contentMode = contentMode,
             capsuleType = capsuleType,
             inputMethod = inputMethod,
             source = source,

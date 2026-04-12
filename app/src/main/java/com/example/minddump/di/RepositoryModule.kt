@@ -6,6 +6,7 @@ import com.example.minddump.feature.capsule.data.ReminderRepository
 import com.example.minddump.feature.flashnote.ui.FlashCapsuleOverlayFeedRepository
 import com.example.minddump.feature.capsule.data.local.FlashCapsuleDao
 import com.example.minddump.feature.capsule.data.local.ReminderDao
+import com.example.minddump.feature.capsule.data.local.TodoItemDao
 import com.example.minddump.feature.notification.ReminderScheduler
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.FlashNoteDao
@@ -34,11 +35,17 @@ object RepositoryModule {
     fun provideReminderDao(context: Context): ReminderDao =
         provideMindDumpDatabase(context).reminderDao()
 
+    fun provideTodoItemDao(context: Context): TodoItemDao =
+        provideMindDumpDatabase(context).todoItemDao()
+
     fun provideFlashNoteRepository(context: Context): FlashNoteRepository =
         FlashNoteRepository(provideFlashNoteDao(context))
 
     fun provideCapsuleRepository(context: Context): CapsuleRepository =
-        CapsuleRepository(provideFlashCapsuleDao(context))
+        CapsuleRepository(
+            provideFlashCapsuleDao(context),
+            provideTodoItemDao(context),
+        )
 
     fun provideReminderScheduler(context: Context): ReminderScheduler =
         ReminderScheduler(context.applicationContext)

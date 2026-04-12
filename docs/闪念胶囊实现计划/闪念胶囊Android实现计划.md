@@ -225,7 +225,7 @@ FlashCapsule/
 CREATE TABLE flash_capsules (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    type TEXT NOT NULL DEFAULT 'GRAY',
+    type TEXT NOT NULL DEFAULT 'BLUE',
     tags TEXT,
     content TEXT NOT NULL,
     voice_path TEXT,
@@ -314,7 +314,7 @@ data class CapsuleResponse(
 
 - [ ] 语音输入功能实现
 - [ ] 手动输入功能实现
-- [ ] 6种颜色分类实现
+- [ ] 多色类型分类实现（无 GRAY）
 - [ ] 胶囊列表展示实现
 - [ ] 颜色筛选实现
 - [ ] 关键词搜索实现

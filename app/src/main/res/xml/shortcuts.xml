@@ -8,11 +8,7 @@
         android:shortcutShortLabel="@string/flash_capsule_shortcut_short_label">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetClass="com.example.minddump.MainActivity"
-            android:targetPackage="com.example.minddump">
-            <extra
-                android:name="extra_trigger_source"
-                android:value="app_shortcut_panel" />
-        </intent>
+            android:targetClass="com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeOverlayActivity"
+            android:targetPackage="com.example.minddump" />
     </shortcut>
 </shortcuts>

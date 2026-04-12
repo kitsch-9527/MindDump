@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
+import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.ui.components.CapsuleCard
 import com.example.minddump.feature.capsule.ui.components.CapsuleColorPickerRow
 import com.example.minddump.feature.capsule.ui.components.CapsuleInputBar
@@ -29,8 +29,6 @@ import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
-import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
-import com.example.minddump.feature.capsule.ui.theme.capsuleTypeInputLeadingA11y
 
 @Composable
 fun CapsuleOverlayContent(
@@ -38,6 +36,9 @@ fun CapsuleOverlayContent(
     visibleProgress: Float,
     onNoteChange: (String) -> Unit,
     onCapsuleTypeChange: (String) -> Unit,
+    onTodoRowTextChange: (Long, String) -> Unit,
+    onTodoRowToggle: (Long) -> Unit,
+    onAddTodoRow: () -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
     onRetry: () -> Unit,
@@ -75,26 +76,33 @@ fun CapsuleOverlayContent(
                 modifier = Modifier.fillMaxWidth(),
             )
             val accent = capsuleTypeColor(state.selectedCapsuleType)
-            CapsuleInputBar(
-                value = state.noteText,
-                onValueChange = onNoteChange,
-                label = stringResource(R.string.flash_note_input_label),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 240.dp),
-                enabled = !state.isSaving,
-                minLines = 5,
-                leadingIcon = {
-                    Icon(
-                        imageVector = capsuleTypeIcon(state.selectedCapsuleType),
-                        contentDescription = capsuleTypeInputLeadingA11y(state.selectedCapsuleType),
-                        tint = accent,
-                    )
-                },
-                accentColor = accent,
-                isError = state.errorMessage != null,
-                supportingText = state.errorMessage?.let { { Text(it) } }
-            )
+            val inputModifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 120.dp, max = 240.dp)
+            if (state.selectedCapsuleType == CapsuleTypeValues.ORANGE) {
+                FlashTodoChecklistSection(
+                    rows = state.todoRows,
+                    onRowTextChange = onTodoRowTextChange,
+                    onRowToggle = onTodoRowToggle,
+                    onAddRow = onAddTodoRow,
+                    enabled = !state.isSaving,
+                    accentColor = accent,
+                    modifier = inputModifier,
+                    errorMessage = state.errorMessage,
+                )
+            } else {
+                CapsuleInputBar(
+                    value = state.noteText,
+                    onValueChange = onNoteChange,
+                    label = stringResource(R.string.flash_note_input_label),
+                    modifier = inputModifier,
+                    enabled = !state.isSaving,
+                    minLines = 5,
+                    accentColor = accent,
+                    isError = state.errorMessage != null,
+                    supportingText = state.errorMessage?.let { { Text(it) } },
+                )
+            }
             val statusText = when {
                 state.isSaving -> stringResource(R.string.capsule_state_processing)
                 state.errorMessage != null -> stringResource(R.string.capsule_state_error)

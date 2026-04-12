@@ -10,6 +10,8 @@ import com.example.minddump.feature.capsule.data.local.FlashCapsuleEntity
 import com.example.minddump.feature.capsule.data.local.FlashCapsuleDao
 import com.example.minddump.feature.capsule.data.local.ReminderDao
 import com.example.minddump.feature.capsule.data.local.ReminderEntity
+import com.example.minddump.feature.capsule.data.local.TodoItemDao
+import com.example.minddump.feature.capsule.data.local.TodoItemEntity
 import com.example.minddump.settings.data.local.TriggerSettingsDao
 import com.example.minddump.settings.data.local.TriggerSettingsEntity
 
@@ -19,8 +21,9 @@ import com.example.minddump.settings.data.local.TriggerSettingsEntity
         TriggerSettingsEntity::class,
         FlashCapsuleEntity::class,
         ReminderEntity::class,
+        TodoItemEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class MindDumpDatabase : RoomDatabase() {
@@ -28,6 +31,7 @@ abstract class MindDumpDatabase : RoomDatabase() {
     abstract fun triggerSettingsDao(): TriggerSettingsDao
     abstract fun flashCapsuleDao(): FlashCapsuleDao
     abstract fun reminderDao(): ReminderDao
+    abstract fun todoItemDao(): TodoItemDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -132,11 +136,56 @@ abstract class MindDumpDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    ALTER TABLE flash_capsules
+                    ADD COLUMN contentMode TEXT NOT NULL DEFAULT 'NOTE'
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `capsule_todo_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `capsuleId` INTEGER NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `isDone` INTEGER NOT NULL,
+                        `doneAt` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`capsuleId`) REFERENCES `flash_capsules`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_capsule_todo_items_capsuleId`
+                    ON `capsule_todo_items` (`capsuleId`)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_capsule_todo_items_capsuleId_sortOrder`
+                    ON `capsule_todo_items` (`capsuleId`, `sortOrder`)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_capsule_todo_items_capsuleId_isDone`
+                    ON `capsule_todo_items` (`capsuleId`, `isDone`)
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): MindDumpDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 MindDumpDatabase::class.java,
                 "mind_dump.db"
-            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
     }
 }

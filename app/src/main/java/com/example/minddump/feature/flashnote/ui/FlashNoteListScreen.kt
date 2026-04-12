@@ -41,10 +41,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -62,12 +68,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
-import com.example.minddump.feature.capsule.ui.components.CapsuleStripCard
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForFilter
 import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeFilterChipA11y
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypePickerChipA11y
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeSwatchTooltipText
 import com.example.minddump.feature.flashnote.domain.FlashNoteItem
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -240,6 +248,7 @@ private object DateTimeFormatterHolder {
     fun format(day: LocalDate): String = day.format(fmt)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CapsuleTypeFilterRow(
     selected: String,
@@ -253,12 +262,12 @@ private fun CapsuleTypeFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CapsuleTypesForFilter.forEach { key ->
-            if (key == CapsuleTypeValues.ALL) {
+        CapsuleTypesForFilter.forEach { typeKey ->
+            if (typeKey == CapsuleTypeValues.ALL) {
                 val allCd = stringResource(R.string.capsule_list_filter_all_a11y)
                 FilterChip(
-                    selected = selected == key,
-                    onClick = { onSelect(key) },
+                    selected = selected == typeKey,
+                    onClick = { onSelect(typeKey) },
                     modifier = Modifier.semantics { contentDescription = allCd },
                     leadingIcon = {
                         Icon(
@@ -270,31 +279,49 @@ private fun CapsuleTypeFilterRow(
                     label = { Text(stringResource(R.string.capsule_list_filter_all)) },
                 )
             } else {
-                val chipCd = capsuleTypeFilterChipA11y(key)
+                val chipCd = capsuleTypeFilterChipA11y(typeKey)
                 val swatch = 22.dp
                 val iconInSwatch = swatch * 0.5f
                 FilterChip(
-                    selected = selected == key,
-                    onClick = { onSelect(key) },
+                    selected = selected == typeKey,
+                    onClick = { onSelect(typeKey) },
                     modifier = Modifier.semantics { contentDescription = chipCd },
                     label = {
-                        Box(
-                            modifier = Modifier.size(swatch),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .clip(CircleShape)
-                                    .background(capsuleTypeColor(key)),
-                                contentAlignment = Alignment.Center,
+                        key(typeKey) {
+                            val tooltipState = rememberTooltipState()
+                            TooltipBox(
+                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                                    TooltipAnchorPosition.Above,
+                                ),
+                                tooltip = {
+                                    PlainTooltip {
+                                        Text(
+                                            text = capsuleTypeSwatchTooltipText(typeKey),
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
+                                },
+                                state = tooltipState,
                             ) {
-                                Icon(
-                                    imageVector = capsuleTypeIcon(key),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(iconInSwatch),
-                                    tint = capsuleSwatchIconTint(key),
-                                )
+                                Box(
+                                    modifier = Modifier.size(swatch),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .clip(CircleShape)
+                                            .background(capsuleTypeColor(typeKey)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = capsuleTypeIcon(typeKey),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(iconInSwatch),
+                                            tint = capsuleSwatchIconTint(typeKey),
+                                        )
+                                    }
+                                }
                             }
                         }
                     },
@@ -442,33 +469,39 @@ private fun FlashNoteListRow(
     val dateFormat = remember {
         SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
     }
-    val summaryTitle = remember(item.content) {
-        item.content.lineSequence().firstOrNull()?.trim()?.take(40)
-            ?: item.content.take(40)
+    val firstLine = remember(item.content) {
+        val line = item.content.lineSequence().firstOrNull()?.trim().orEmpty()
+        if (line.isNotEmpty()) line else item.content.trim()
     }
-    val stripColor = capsuleTypeColor(item.capsuleType ?: CapsuleTypeValues.ALL)
-    CapsuleStripCard(
-        stripColor = stripColor,
+    val typeKey = item.capsuleType ?: CapsuleTypeValues.ALL
+    val typeDotColor = capsuleTypeColor(typeKey)
+    val typeA11y = capsuleTypePickerChipA11y(typeKey)
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .clickable(onClick = onClick),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(typeDotColor)
+                .semantics { contentDescription = typeA11y },
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = summaryTitle,
+                text = firstLine,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = item.content,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
@@ -477,6 +510,26 @@ private fun FlashNoteListRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (item.contentMode == ContentModeValues.TODO) {
+                val total = item.todoTotalCount ?: 0
+                val done = item.todoCompletedCount ?: 0
+                val allDone = total > 0 && done == total
+                val label = if (allDone) {
+                    stringResource(R.string.todo_all_done)
+                } else {
+                    stringResource(R.string.todo_progress_format, done, total)
+                }
+                Text(
+                    text = label,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (allDone) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
         }
     }
 }

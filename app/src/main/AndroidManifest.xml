@@ -46,6 +46,15 @@
             android:theme="@style/Theme.MindDump.Overlay"
             tools:targetApi="o_mr1" />
 
+        <activity
+            android:name=".feature.flashnote.ui.FlashCapsulePrototypeOverlayActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MindDump.Overlay"
+            tools:targetApi="o_mr1" />
+
         <service
             android:name=".trigger.service.VolumeKeyAccessibilityService"
             android:enabled="true"

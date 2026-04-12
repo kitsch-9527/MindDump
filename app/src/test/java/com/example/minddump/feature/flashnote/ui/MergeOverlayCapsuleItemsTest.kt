@@ -4,6 +4,7 @@ import com.example.minddump.feature.capsule.data.local.ReminderEntity
 import com.example.minddump.feature.capsule.data.local.ReminderStatusValues
 import com.example.minddump.feature.capsule.domain.FlashCapsule
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
 import com.example.minddump.feature.capsule.data.local.SyncStatusValues
 import org.junit.Assert.assertEquals
@@ -99,6 +100,7 @@ class MergeOverlayCapsuleItemsTest {
         deletedAt = null,
         noteId = null,
         syncStatus = SyncStatusValues.LOCAL_ONLY,
+        contentMode = ContentModeValues.NOTE,
     )
 
     private fun reminder(id: Long, capsuleId: Long, at: Long) = ReminderEntity(
