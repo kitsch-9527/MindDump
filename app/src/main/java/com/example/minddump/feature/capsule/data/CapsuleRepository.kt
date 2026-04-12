@@ -268,11 +268,18 @@ class CapsuleRepository(
         todoItemDao.listByCapsuleIdSync(capsuleId).map { it.toDomain() }
     }
 
-    suspend fun replaceTodoItems(capsuleId: Long, lines: List<TodoLineDraft>): Result<Unit> =
+    suspend fun replaceTodoItems(
+        capsuleId: Long,
+        lines: List<TodoLineDraft>,
+        capsuleType: String,
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             val normalized = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
             if (normalized.isEmpty()) {
                 return@withContext Result.failure(EmptyTodoItemsException())
+            }
+            if (!isKnownCapsuleType(capsuleType)) {
+                return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
             }
             val existing = capsuleDao.getById(capsuleId)
                 ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
@@ -294,6 +301,7 @@ class CapsuleRepository(
             val rows = capsuleDao.update(
                 existing.copy(
                     content = normalized.joinToString("\n") { it.text },
+                    capsuleType = capsuleType,
                     updatedAt = now,
                     contentMode = ContentModeValues.TODO,
                 ),

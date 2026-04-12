@@ -301,6 +301,10 @@ class FlashNoteViewModel(
     private var navNewDraftContentMode: String? = null
     private var activeNoteId: Long? = null
     private var lastPersistedTrimmed: String? = null
+    /** Capsule overlay: last DB content mode we successfully wrote for [activeNoteId]. */
+    private var overlayDraftContentMode: String = ContentModeValues.NOTE
+    /** Capsule overlay: skip writes only when mode, type, and body match last successful persist. */
+    private var lastOverlayCapsulesFingerprint: String? = null
     private var draftNoteIdCreatedThisSession: Long? = null
     /** After explicit cancel: skip [flushOverlayDraftNow] so onStop does not re-insert the draft. */
     private var overlaySessionDiscarded: Boolean = false
@@ -908,7 +912,11 @@ class FlashNoteViewModel(
                         editorMode == ContentModeValues.NOTE ->
                         backend.repository.convertTodoCapsuleToNote(editId, _selectedCapsuleType.value)
                     editorMode == ContentModeValues.TODO ->
-                        backend.repository.replaceTodoItems(editId, todoLineDraftsFromRows())
+                        backend.repository.replaceTodoItems(
+                            editId,
+                            todoLineDraftsFromRows(),
+                            _selectedCapsuleType.value,
+                        )
                     else ->
                         backend.repository.updateExisting(
                             editId,
@@ -949,7 +957,11 @@ class FlashNoteViewModel(
                             Unit
                         }
                     } else {
-                        backend.repository.replaceTodoItems(id, todoLines).map {
+                        backend.repository.replaceTodoItems(
+                            id,
+                            todoLines,
+                            _selectedCapsuleType.value,
+                        ).map {
                             navNewDraftContentMode = ContentModeValues.TODO
                             Unit
                         }
@@ -1053,6 +1065,8 @@ class FlashNoteViewModel(
             activeNoteId = null
             draftNoteIdCreatedThisSession = null
             lastPersistedTrimmed = null
+            lastOverlayCapsulesFingerprint = null
+            overlayDraftContentMode = ContentModeValues.NOTE
         }
     }
 
@@ -1077,6 +1091,8 @@ class FlashNoteViewModel(
             activeNoteId = null
             draftNoteIdCreatedThisSession = null
             lastPersistedTrimmed = null
+            lastOverlayCapsulesFingerprint = null
+            overlayDraftContentMode = ContentModeValues.NOTE
             overlayVolumeIdleAutosaveMs = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
             _draft.value = ""
             _todoRows.value = emptyList()
@@ -1091,29 +1107,140 @@ class FlashNoteViewModel(
 
     private suspend fun persistOverlayDraftLocked(overlaySourceLabel: String): Result<Long?> {
         val source = FlashNoteRepository.overlaySourceLabelToPersistedSource(overlaySourceLabel)
-        val trimmed = trimmedNonBlankContent(_draft.value)
-        if (trimmed == null) {
-            return Result.success(activeNoteId)
-        }
-        if (trimmed == lastPersistedTrimmed && activeNoteId != null) {
-            return Result.success(activeNoteId)
-        }
         return when (backend) {
-            is QuickCaptureBackend.FlashNotes ->
+            is QuickCaptureBackend.FlashNotes -> {
+                val trimmed = trimmedNonBlankContent(_draft.value)
+                if (trimmed == null) {
+                    return Result.success(activeNoteId)
+                }
+                if (trimmed == lastPersistedTrimmed && activeNoteId != null) {
+                    return Result.success(activeNoteId)
+                }
                 backend.repository.upsertDraft(activeNoteId, _draft.value, source).also { result ->
                     captureActiveIdFromUpsert(result, trimmed)
                 }
+            }
             is QuickCaptureBackend.Capsules ->
-                backend.repository.upsertDraft(
-                    id = activeNoteId,
-                    rawContent = _draft.value,
-                    capsuleType = _selectedCapsuleType.value,
-                    inputMethod = resolveOverlayInputMethod(),
-                    source = source,
-                ).also { result ->
-                    captureActiveIdFromUpsert(result, trimmed)
-                }
+                persistOverlayCapsuleDraftLocked(source)
         }
+    }
+
+    private suspend fun persistOverlayCapsuleDraftLocked(source: String): Result<Long?> {
+        val repo = (backend as QuickCaptureBackend.Capsules).repository
+        val editorMode = _editorMode.value
+        val capsuleType = _selectedCapsuleType.value
+        val inputMethod = resolveOverlayInputMethod()
+        val id = activeNoteId
+
+        if (editorMode == ContentModeValues.NOTE) {
+            if (trimmedNonBlankContent(_draft.value) == null) {
+                return Result.success(id)
+            }
+        } else if (todoLineDraftsFromRows().isEmpty()) {
+            return Result.success(id)
+        }
+
+        val fingerprint = buildNavEditFingerprint()
+        if (fingerprint == lastOverlayCapsulesFingerprint && id != null) {
+            return Result.success(id)
+        }
+
+        return when (editorMode) {
+            ContentModeValues.TODO -> {
+                val lines = todoLineDraftsFromRows()
+                when {
+                    id == null ->
+                        repo.insertTodoCapsule(
+                            lines = lines,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                        ).fold(
+                            onSuccess = { newId ->
+                                markOverlayCapsuleDraftPersisted(newId, fingerprint, ContentModeValues.TODO)
+                                Result.success(newId)
+                            },
+                            onFailure = { Result.failure(it) },
+                        )
+                    else ->
+                        repo.replaceTodoItems(id, lines, capsuleType).fold(
+                            onSuccess = {
+                                markOverlayCapsuleDraftPersisted(id, fingerprint, ContentModeValues.TODO)
+                                Result.success(id)
+                            },
+                            onFailure = { Result.failure(it) },
+                        )
+                }
+            }
+            ContentModeValues.NOTE -> {
+                val trimmed = trimmedNonBlankContent(_draft.value)!!
+                when {
+                    id == null ->
+                        repo.upsertDraft(
+                            id = null,
+                            rawContent = _draft.value,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                        ).fold(
+                            onSuccess = { newId ->
+                                if (newId != null) {
+                                    markOverlayCapsuleDraftPersisted(
+                                        newId,
+                                        fingerprint,
+                                        ContentModeValues.NOTE,
+                                    )
+                                }
+                                Result.success(newId)
+                            },
+                            onFailure = { Result.failure(it) },
+                        )
+                    overlayDraftContentMode == ContentModeValues.TODO ->
+                        repo.convertTodoCapsuleToNote(id, capsuleType).fold(
+                            onSuccess = {
+                                markOverlayCapsuleDraftPersisted(id, fingerprint, ContentModeValues.NOTE)
+                                Result.success(id)
+                            },
+                            onFailure = { Result.failure(it) },
+                        )
+                    else ->
+                        repo.upsertDraft(
+                            id = id,
+                            rawContent = _draft.value,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                        ).fold(
+                            onSuccess = { newId ->
+                                val resolved = newId ?: id
+                                markOverlayCapsuleDraftPersisted(
+                                    resolved,
+                                    fingerprint,
+                                    ContentModeValues.NOTE,
+                                )
+                                Result.success(newId)
+                            },
+                            onFailure = { Result.failure(it) },
+                        )
+                }
+            }
+            else -> Result.success(id)
+        }
+    }
+
+    private fun markOverlayCapsuleDraftPersisted(
+        resolvedId: Long,
+        fingerprint: String,
+        storedMode: String,
+    ) {
+        activeNoteId = resolvedId
+        if (draftNoteIdCreatedThisSession == null) {
+            draftNoteIdCreatedThisSession = resolvedId
+        }
+        overlayDraftContentMode = storedMode
+        lastOverlayCapsulesFingerprint = fingerprint
+        lastPersistedTrimmed = trimmedNonBlankContent(_draft.value)
+        attachPendingVoiceToCapsule(resolvedId)
     }
 
     private fun captureActiveIdFromUpsert(result: Result<Long?>, trimmed: String) {
@@ -1180,6 +1307,7 @@ class FlashNoteViewModel(
                                 backend.repository.replaceTodoItems(
                                     initialEditNoteId,
                                     todoLineDraftsFromRows(),
+                                    _selectedCapsuleType.value,
                                 )
                             else ->
                                 backend.repository.updateExisting(
