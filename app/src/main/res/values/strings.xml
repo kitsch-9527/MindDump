@@ -67,7 +67,6 @@
     <string name="flash_capsule_prototype_state_collapsed">收起态</string>
     <string name="flash_capsule_prototype_accessibility_toolbar">胶囊工具条</string>
     <string name="flash_capsule_prototype_accessibility_capsule_list">闪念列表</string>
-    <string name="flash_capsule_prototype_capsule_format_hint">默认仅显示内容摘要；点按胶囊展开查看全文、类型与提醒等</string>
     <string name="flash_capsule_prototype_card_collapse">收起</string>
     <string name="flash_capsule_prototype_open_in_app">在应用中打开</string>
     <string name="flash_capsule_prototype_accessibility_todo_list">待办演示列表</string>

@@ -88,6 +88,8 @@ fun FlashCapsulePrototypeDemoScreen(
     items: List<OverlayCapsuleItem>,
     onNavigateBack: () -> Unit,
     onOpenCapsuleDetail: (Long) -> Unit,
+    /** 工具条「+」：打开悬浮快速输入（不自动录音）。 */
+    onToolbarQuickInput: () -> Unit = {},
     rootModifier: Modifier = Modifier.fillMaxSize(),
 ) {
     BackHandler(onBack = onNavigateBack)
@@ -97,6 +99,7 @@ fun FlashCapsulePrototypeDemoScreen(
             items = items,
             onCollapse = onNavigateBack,
             onCapsuleClick = onOpenCapsuleDetail,
+            onToolbarQuickInput = onToolbarQuickInput,
         )
     }
 }
@@ -106,6 +109,7 @@ private fun OverlayPanelPrototype(
     items: List<OverlayCapsuleItem>,
     onCollapse: () -> Unit,
     onCapsuleClick: (Long) -> Unit,
+    onToolbarQuickInput: () -> Unit,
 ) {
     var expandedCapsuleId by remember { mutableLongStateOf(-1L) }
     val expandedIdOrNull = expandedCapsuleId.takeIf { it >= 0L }
@@ -142,22 +146,11 @@ private fun OverlayPanelPrototype(
             ) {
                 OverlayToolbar(
                     onSettings = { },
-                    onAdd = { },
+                    onAdd = onToolbarQuickInput,
                     onQuick = { },
                     onCollapse = onCollapse,
                     enabled = true,
                     modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.flash_capsule_prototype_capsule_format_hint),
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MdToolbarBg.copy(alpha = 0.84f))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
                 )
                 val listDesc =
                     stringResource(R.string.flash_capsule_prototype_accessibility_capsule_list)

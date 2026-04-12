@@ -37,6 +37,7 @@ import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
@@ -163,8 +164,12 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     remember(tick) { intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) }
                 val isVolumeTrigger =
                     remember(tick) { sourceLabel == TRIGGER_SOURCE_VOLUME_KEY }
+                val isCapsuleToolbarQuickInput =
+                    remember(tick) { sourceLabel == TRIGGER_SOURCE_CAPSULE_TOOLBAR }
                 var pureEditMode by remember(tick) {
-                    mutableStateOf(isVolumeTrigger && !holdVoiceCapture)
+                    mutableStateOf(
+                        (isVolumeTrigger && !holdVoiceCapture) || isCapsuleToolbarQuickInput,
+                    )
                 }
 
                 LaunchedEffect(vm, tick) {

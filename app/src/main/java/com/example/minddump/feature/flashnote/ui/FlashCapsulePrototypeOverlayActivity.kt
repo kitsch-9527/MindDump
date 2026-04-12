@@ -21,8 +21,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import com.example.minddump.MainActivity
+import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
+import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
+import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
+import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.di.AppModule
 import com.example.minddump.ui.theme.MindDumpTheme
+import java.util.UUID
 
 /**
  * Transparent, right-edge window so the demo panel floats over the previous screen without a
@@ -59,6 +67,21 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
                             },
                         )
                         finish()
+                    },
+                    onToolbarQuickInput = {
+                        startActivity(
+                            Intent(this, FlashNoteOverlayActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_CAPSULE_TOOLBAR)
+                                putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
+                                putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)
+                                putExtra(EXTRA_VOLUME_HOLD_VOICE, false)
+                                putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L)
+                                putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L)
+                            },
+                        )
                     },
                 )
             }

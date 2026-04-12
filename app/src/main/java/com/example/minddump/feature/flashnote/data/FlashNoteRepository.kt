@@ -1,5 +1,6 @@
 package com.example.minddump.feature.flashnote.data
 
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_HOME_LIST
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
@@ -116,6 +117,7 @@ class FlashNoteRepository(
                 TRIGGER_SOURCE_VOLUME_KEY -> "volume_key_long_press"
                 TRIGGER_SOURCE_TILE -> "tile"
                 TRIGGER_SOURCE_NOTIFICATION -> "notification"
+                TRIGGER_SOURCE_CAPSULE_TOOLBAR -> "capsule_toolbar"
                 else -> "manual"
             }
     }
