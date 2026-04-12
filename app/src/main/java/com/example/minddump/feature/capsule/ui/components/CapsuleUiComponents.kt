@@ -9,24 +9,39 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForSelection
 import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
@@ -92,8 +107,8 @@ fun CapsuleStripCard(
 ) {
     Card(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = CapsuleUiTokens.Shape.Capsule,
+        colors = CardDefaults.cardColors(containerColor = CapsuleUiColorTokens.surfaceCard()),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Row(
@@ -102,7 +117,7 @@ fun CapsuleStripCard(
         ) {
             Box(
                 modifier = Modifier
-                    .width(stripWidth)
+                    .width(stripWidth.coerceAtLeast(CapsuleUiTokens.Size.ColorStripeWidth))
                     .fillMaxHeight()
                     .background(stripColor),
             )
@@ -114,5 +129,105 @@ fun CapsuleStripCard(
                 content = content,
             )
         }
+    }
+}
+
+@Composable
+fun CapsuleCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = modifier,
+        shape = CapsuleUiTokens.Shape.Panel,
+        colors = CardDefaults.cardColors(containerColor = CapsuleUiColorTokens.surfacePanel()),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        content = { Box(modifier = Modifier.padding(16.dp)) { content() } },
+    )
+}
+
+@Composable
+fun CapsuleInputBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    minLines: Int = 4,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    isError: Boolean = false,
+    supportingText: (@Composable () -> Unit)? = null,
+    accentColor: Color = CapsuleUiColorTokens.borderFocus(),
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = CapsuleUiTokens.Size.CapsuleMinHeight),
+        enabled = enabled,
+        minLines = minLines,
+        textStyle = CapsuleUiTextStyleTokens.input(),
+        shape = CapsuleUiTokens.Shape.Panel,
+        leadingIcon = leadingIcon,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
+            unfocusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
+            disabledContainerColor = CapsuleUiColorTokens.surfaceInput().copy(alpha = 0.6f),
+            focusedBorderColor = accentColor,
+            unfocusedBorderColor = accentColor.copy(alpha = 0.42f),
+            cursorColor = accentColor,
+            focusedLeadingIconColor = accentColor,
+            unfocusedLeadingIconColor = accentColor.copy(alpha = 0.78f),
+        ),
+        label = { Text(label) },
+        isError = isError,
+        supportingText = supportingText,
+    )
+}
+
+enum class CapsuleRecordButtonState {
+    Idle,
+    Recording,
+    Paused,
+    Disabled,
+}
+
+@Composable
+fun CapsuleRecordButton(
+    state: CapsuleRecordButtonState,
+    onClick: () -> Unit,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val icon: ImageVector
+    val tint: Color
+    val enabled = state != CapsuleRecordButtonState.Disabled
+    when (state) {
+        CapsuleRecordButtonState.Idle -> {
+            icon = Icons.Filled.Mic
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+        CapsuleRecordButtonState.Recording -> {
+            icon = Icons.Filled.Stop
+            tint = CapsuleUiColorTokens.State.Recording
+        }
+        CapsuleRecordButtonState.Paused -> {
+            icon = Icons.Filled.Pause
+            tint = CapsuleUiColorTokens.State.Processing
+        }
+        CapsuleRecordButtonState.Disabled -> {
+            icon = Icons.Filled.Mic
+            tint = CapsuleUiColorTokens.textDisabled()
+        }
+    }
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .widthIn(min = CapsuleUiTokens.Size.TouchMin)
+            .size(CapsuleUiTokens.Size.TouchMin),
+    ) {
+        Icon(imageVector = icon, contentDescription = contentDescription, tint = tint)
     }
 }

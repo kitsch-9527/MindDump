@@ -9,4 +9,5 @@ data class CapsuleQuickInputUi(
     val isVoiceListening: Boolean,
     val voiceAvailable: Boolean,
     val onVoiceToggle: () -> Unit,
+    val onOpenVoiceSettings: (() -> Unit)? = null,
 )

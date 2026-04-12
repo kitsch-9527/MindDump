@@ -163,7 +163,8 @@ class CapsuleOverlayController(
                         )
                     },
                     onCancel = { hide() },
-                    onSave = { performSave() }
+                    onSave = { performSave() },
+                    onRetry = { performSave() },
                 )
             }
         }

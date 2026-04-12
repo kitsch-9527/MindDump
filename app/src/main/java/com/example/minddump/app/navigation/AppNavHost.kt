@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.speech.SpeechRecognizer
+import android.provider.Settings
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -483,6 +485,13 @@ private fun FlashNoteEditorRoute(
                         PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
                     else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
                 }
+            },
+            onOpenVoiceSettings = {
+                val appSettingsIntent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null),
+                )
+                context.startActivity(appSettingsIntent)
             },
         ),
         onCancel = onCancel,

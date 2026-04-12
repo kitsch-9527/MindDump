@@ -13,26 +13,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.ui.components.CapsuleColorPickerRow
+import com.example.minddump.feature.capsule.ui.components.CapsuleInputBar
+import com.example.minddump.feature.capsule.ui.components.CapsuleRecordButton
+import com.example.minddump.feature.capsule.ui.components.CapsuleRecordButtonState
+import com.example.minddump.feature.capsule.ui.components.CapsuleCard
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeInputLeadingA11y
@@ -80,13 +79,11 @@ fun FlashNoteScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopEnd,
     ) {
-        Surface(
+        CapsuleCard(
             modifier = Modifier
                 .padding(top = 48.dp)
                 .padding(horizontal = 12.dp)
                 .fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-            tonalElevation = 6.dp,
         ) {
             FlashNoteContent(
                 titleText = titleText,
@@ -96,7 +93,7 @@ fun FlashNoteScreen(
                 isSaving = isSaving,
                 errorMessage = errorMessage,
                 capsuleQuickInput = capsuleQuickInput,
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier,
                 textFieldExpandsInColumn = false,
                 textFieldModifier = Modifier
                     .fillMaxWidth()
@@ -139,23 +136,24 @@ private fun FlashNoteContent(
                 isVoiceListening = q.isVoiceListening,
                 voiceAvailable = q.voiceAvailable,
                 onVoiceToggle = q.onVoiceToggle,
+                onOpenVoiceSettings = q.onOpenVoiceSettings,
                 isSaving = isSaving,
             )
         }
         val accent = selectedCapsuleType?.let { capsuleTypeColor(it) }
-        OutlinedTextField(
+        CapsuleInputBar(
             value = note,
             onValueChange = onNoteChange,
+            label = stringResource(R.string.flash_note_input_label),
             modifier = if (textFieldExpandsInColumn) {
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .heightIn(min = 220.dp)
             } else {
                 textFieldModifier
             },
             enabled = !isSaving,
             minLines = if (textFieldExpandsInColumn) 4 else 5,
-            shape = RoundedCornerShape(18.dp),
             leadingIcon = selectedCapsuleType?.let { t ->
                 {
                     Icon(
@@ -165,21 +163,26 @@ private fun FlashNoteContent(
                     )
                 }
             },
-            colors = if (accent != null) {
-                OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = accent,
-                    unfocusedBorderColor = accent.copy(alpha = 0.42f),
-                    cursorColor = accent,
-                    focusedLeadingIconColor = accent,
-                    unfocusedLeadingIconColor = accent.copy(alpha = 0.78f),
-                )
-            } else {
-                OutlinedTextFieldDefaults.colors()
-            },
-            label = { Text(stringResource(R.string.flash_note_input_label)) },
+            accentColor = accent ?: CapsuleUiColorTokens.borderFocus(),
             isError = errorMessage != null,
             supportingText = errorMessage?.let { { Text(it) } },
         )
+        val statusText = when {
+            isSaving -> stringResource(R.string.capsule_state_processing)
+            errorMessage != null -> stringResource(R.string.capsule_state_error)
+            else -> null
+        }
+        if (statusText != null) {
+            Text(
+                text = statusText,
+                style = CapsuleUiTextStyleTokens.capsuleMeta(),
+                color = if (isSaving) {
+                    CapsuleUiColorTokens.State.Processing
+                } else {
+                    CapsuleUiColorTokens.State.Error
+                },
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
@@ -207,6 +210,7 @@ private fun CapsuleQuickInputRow(
     isVoiceListening: Boolean,
     voiceAvailable: Boolean,
     onVoiceToggle: () -> Unit,
+    onOpenVoiceSettings: (() -> Unit)?,
     isSaving: Boolean,
 ) {
     Column(
@@ -222,30 +226,43 @@ private fun CapsuleQuickInputRow(
                 selectedType = selectedType,
                 onTypeChange = onTypeChange,
                 enabled = !isVoiceListening && !isSaving,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.widthIn(min = 220.dp),
                 circleSize = 32.dp,
             )
-            // Do not tie enabled to isRecognitionAvailable: many ROMs report false while
-            // startListening still works, and a disabled button feels like "no response".
-            IconButton(
-                onClick = onVoiceToggle,
-                enabled = !isSaving,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Mic,
-                    contentDescription = stringResource(R.string.capsule_voice_cd),
-                    modifier = Modifier.alpha(
-                        if (voiceAvailable || isVoiceListening) 1f else 0.45f,
-                    ),
-                )
+            val recordState = when {
+                isSaving -> CapsuleRecordButtonState.Disabled
+                isVoiceListening -> CapsuleRecordButtonState.Recording
+                voiceAvailable -> CapsuleRecordButtonState.Idle
+                else -> CapsuleRecordButtonState.Paused
             }
+            CapsuleRecordButton(
+                state = recordState,
+                onClick = onVoiceToggle,
+                contentDescription = stringResource(R.string.capsule_voice_cd),
+            )
         }
         if (isVoiceListening) {
             Text(
                 text = stringResource(R.string.capsule_voice_listening),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                style = CapsuleUiTextStyleTokens.capsuleMeta(),
+                color = CapsuleUiColorTokens.State.Recording,
             )
+        } else if (!voiceAvailable) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.capsule_voice_unavailable),
+                    style = CapsuleUiTextStyleTokens.capsuleMeta(),
+                    color = CapsuleUiColorTokens.textSecondary(),
+                )
+                onOpenVoiceSettings?.let { open ->
+                    TextButton(onClick = open, enabled = !isSaving) {
+                        Text(stringResource(R.string.capsule_voice_open_settings))
+                    }
+                }
+            }
         }
     }
 }

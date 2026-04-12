@@ -5,11 +5,13 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.speech.SpeechRecognizer
 import android.view.WindowManager
 import android.widget.Toast
@@ -139,6 +141,13 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                                 ) == PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
                                 else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
                             }
+                        },
+                        onOpenVoiceSettings = {
+                            val appSettingsIntent = Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            )
+                            context.startActivity(appSettingsIntent)
                         },
                     ),
                     onCancel = {
