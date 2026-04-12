@@ -13,3 +13,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Sherpa ASR model bundle (~440 MB); fetched at build time into assets, do not commit
+app/src/main/assets/models/*.tar.bz2

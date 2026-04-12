@@ -47,7 +47,8 @@ fun TriggerSettingsScreen(
     onOpenOverlaySettings: () -> Unit,
     onTestOverlayClick: () -> Unit,
     onTestOverlayOnDesktopClick: () -> Unit,
-    onOpenFlashCapsulePrototype: () -> Unit
+    onOpenFlashCapsulePrototype: () -> Unit,
+    onOpenSpeechRecognitionTest: () -> Unit,
 ) {
     val scroll = rememberScrollState()
     Scaffold(
@@ -242,6 +243,25 @@ fun TriggerSettingsScreen(
                 )
                 Button(onClick = onOpenFlashCapsulePrototype) {
                     Text(stringResource(R.string.flash_capsule_prototype_open))
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_speech_test_card_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.settings_speech_test_card_body),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onOpenSpeechRecognitionTest) {
+                    Text(stringResource(R.string.settings_speech_test_open))
                 }
             }
         }

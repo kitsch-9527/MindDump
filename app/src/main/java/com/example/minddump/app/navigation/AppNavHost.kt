@@ -55,12 +55,14 @@ import com.example.minddump.settings.AccessibilityStatusChecker
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.TriggerSettingsStore
+import com.example.minddump.settings.ui.SpeechRecognitionTestScreen
 import com.example.minddump.settings.ui.TriggerSettingsScreen
 import com.example.minddump.trigger.domain.TriggerRouter
 import java.util.UUID
 import kotlinx.coroutines.launch
 
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_SPEECH_RECOGNITION_TEST = "speech_recognition_test"
 private const val ROUTE_FLASH_NOTE = "flash_note/{source}/{traceId}"
 private const val ROUTE_FLASH_NOTE_LIST = "flash_note_list"
 private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}"
@@ -194,7 +196,15 @@ fun AppNavHost(
                 },
                 onOpenFlashCapsulePrototype = {
                     context.startActivity(Intent(context, FlashCapsulePrototypeOverlayActivity::class.java))
-                }
+                },
+                onOpenSpeechRecognitionTest = {
+                    navController.navigate(ROUTE_SPEECH_RECOGNITION_TEST)
+                },
+            )
+        }
+        composable(ROUTE_SPEECH_RECOGNITION_TEST) {
+            SpeechRecognitionTestScreen(
+                onBack = { navController.popBackStack() },
             )
         }
         composable(ROUTE_FLASH_NOTE_LIST) {

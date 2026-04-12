@@ -144,4 +144,35 @@
     <string name="capsule_detail_reminder_section">提醒</string>
     <string name="capsule_detail_reminder_empty">暂无提醒，可点击下方设置时间。</string>
     <string name="capsule_detail_reminder_row">%1$s · %2$s</string>
+
+    <string name="speech_test_title">语音识别测试</string>
+    <string name="speech_test_sherpa_offline_title">Sherpa ONNX · 离线流式</string>
+    <string name="speech_test_sherpa_offline_body">使用官方 JNI（sherpa-onnx AAR）与流式 Zipformer 中英双语模型 sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16（encoder/joiner int8，整包约 440 MB）。安装逻辑优先从 APK 内置模型包解压；若未内置则回退到联网下载到应用私有目录。麦克风 16 kHz 单声道 PCM 分块送入 OnlineStream，循环 decode 与 getResult，endpoint 时 reset 分段。文档：k2-fsa.github.io/sherpa/onnx/android/</string>
+    <string name="speech_test_sherpa_download_model">准备离线模型（优先内置）</string>
+    <string name="speech_test_sherpa_start">开始离线聆听</string>
+    <string name="speech_test_sherpa_stop">停止离线聆听</string>
+    <string name="speech_test_sherpa_stream_label">当前流式文本</string>
+    <string name="speech_test_sherpa_history_label">已分段结果</string>
+    <string name="speech_test_sherpa_status_idle">模型未就绪：已解压文件在应用私有目录，卸载或清除数据后会删除。若当前 APK 已内置压缩包，进入本页会自动开始解压（无需联网）；未内置时请点下方「准备离线模型」联网获取。</string>
+    <string name="speech_test_sherpa_status_downloading">正在下载模型…</string>
+    <string name="speech_test_sherpa_status_extracting">正在解压模型（约 440MB 压缩流；慢速存储或省电模式可能超过 5 分钟，进度条表示已读取的压缩数据比例）…</string>
+    <string name="speech_test_sherpa_status_loading_engine">正在加载识别引擎…</string>
+    <string name="speech_test_sherpa_status_ready">模型已就绪，可开始离线聆听。</string>
+    <string name="speech_test_sherpa_status_recording">正在离线识别…</string>
+    <string name="speech_test_sherpa_status_error">出错</string>
+    <string name="speech_test_sherpa_mic_start_failed">无法启动离线识别（请确认模型已就绪且已授予麦克风权限）</string>
+    <string name="speech_test_engine_heading">系统语音识别（对比）</string>
+    <string name="speech_test_engine_body">下方按钮使用系统 SpeechRecognizer 与 partial 结果，依赖设备联网识别服务，可与上方 Sherpa 离线流式对照。</string>
+    <string name="speech_test_start">开始聆听</string>
+    <string name="speech_test_stop">停止聆听</string>
+    <string name="speech_test_partial_label">当前识别（流式局部结果）</string>
+    <string name="speech_test_final_label">已确认句子</string>
+    <string name="speech_test_empty_hint">（暂无）</string>
+    <string name="speech_test_voice_unavailable">当前设备未提供可用的系统语音识别服务</string>
+    <string name="speech_test_need_mic_permission">需要麦克风权限才能测试</string>
+    <string name="speech_test_start_failed">无法启动语音识别</string>
+    <string name="speech_test_error_code">识别错误，错误码：%1$d</string>
+    <string name="settings_speech_test_card_title">语音识别测试</string>
+    <string name="settings_speech_test_card_body">打开独立页面：下载 Sherpa ONNX 流式中英双语模型并离线识别，同时可用系统语音识别（含局部结果）对照测试。</string>
+    <string name="settings_speech_test_open">打开语音识别测试</string>
 </resources>

@@ -1,8 +1,26 @@
+import java.io.File
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
+
+private val sherpaOnnxAarVersion = "1.12.36"
+private val sherpaOnnxAarUrl =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaOnnxAarVersion}/sherpa-onnx-${sherpaOnnxAarVersion}.aar"
+private val sherpaOnnxAarFile: File =
+    rootProject.layout.buildDirectory.dir("sherpa-onnx-import").get().asFile
+        .resolve("sherpa-onnx-${sherpaOnnxAarVersion}.aar")
+
+/** Bundled into APK as `assets/models/...` (see SherpaOnnxModelInstaller). */
+private val sherpaAsrModelArchiveName =
+    "sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2"
+private val sherpaAsrModelArchiveUrl =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$sherpaAsrModelArchiveName"
+private val sherpaAsrModelAssetFile: File =
+    layout.projectDirectory.dir("src/main/assets/models").asFile.resolve(sherpaAsrModelArchiveName)
 
 android {
     namespace = "com.example.minddump"
@@ -31,6 +49,10 @@ android {
             )
         }
     }
+    // Large Sherpa model must stay STORED in APK so [AssetManager.openFd] works (length + mmap).
+    androidResources {
+        noCompress += "bz2"
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -41,7 +63,37 @@ android {
     }
 }
 
+tasks.register("downloadSherpaOnnxAar") {
+    outputs.file(sherpaOnnxAarFile)
+    doLast {
+        sherpaOnnxAarFile.parentFile?.mkdirs()
+        if (!sherpaOnnxAarFile.exists()) {
+            URI(sherpaOnnxAarUrl).toURL().openStream().use { input ->
+                sherpaOnnxAarFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+}
+
+tasks.register("downloadSherpaAsrModel") {
+    outputs.file(sherpaAsrModelAssetFile)
+    doLast {
+        sherpaAsrModelAssetFile.parentFile?.mkdirs()
+        if (!sherpaAsrModelAssetFile.exists()) {
+            URI(sherpaAsrModelArchiveUrl).toURL().openStream().use { input ->
+                sherpaAsrModelAssetFile.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("downloadSherpaOnnxAar", "downloadSherpaAsrModel")
+}
+
 dependencies {
+    implementation(files(sherpaOnnxAarFile))
+    implementation("org.apache.commons:commons-compress:1.27.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
