@@ -26,6 +26,19 @@ interface ReminderDao {
     @Query("SELECT * FROM capsule_reminders WHERE status = :status ORDER BY remindAtMillis ASC")
     fun listByStatusSync(status: String): List<ReminderEntity>
 
+    /**
+     * Active reminders whose fire time is still in the future (relative to [nowMillis]),
+     * earliest first. Used for overlay / feed aggregation.
+     */
+    @Query(
+        """
+        SELECT * FROM capsule_reminders
+        WHERE status = :status AND remindAtMillis >= :nowMillis
+        ORDER BY remindAtMillis ASC
+        """,
+    )
+    fun observeActiveUpcoming(status: String, nowMillis: Long): Flow<List<ReminderEntity>>
+
     @Query(
         """
         UPDATE capsule_reminders

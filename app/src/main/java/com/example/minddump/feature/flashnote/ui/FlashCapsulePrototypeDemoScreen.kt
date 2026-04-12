@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,7 +75,6 @@ private val MdCapsuleRed = Color(0xFFFF6B6B)
 private val MdCapsuleIndigo = Color(0xFF5D7CFA)
 private val MdTextOnColor = Color(0xFFFFFFFF)
 private val MdStrokeCapsule = Color.White.copy(alpha = 0.32f)
-private val DemoBackdrop = Color(0xFF12151C)
 
 private enum class CapsuleTone {
     Yellow,
@@ -90,17 +90,27 @@ private enum class CapsuleActionKind {
     Check
 }
 
-private data class DemoCapsule(
+private data class CapsuleRowUiModel(
+    val capsuleId: Long,
     val text: String,
     val tone: CapsuleTone,
     val action: CapsuleActionKind,
-    val selected: Boolean = false
+    val selected: Boolean = false,
 )
 
-private enum class OverlayDemoState {
-    Expanded,
-    Collapsed
+private fun OverlayCapsuleItem.toRowUi(): CapsuleRowUiModel {
+    val tones = CapsuleTone.entries
+    val tone = tones[(capsuleId % tones.size).toInt()]
+    val action = if (hasUpcomingReminder) CapsuleActionKind.Send else CapsuleActionKind.Arrow
+    return CapsuleRowUiModel(capsuleId, content, tone, action, selected = false)
 }
+
+internal enum class OverlayDemoState {
+    Expanded,
+    Collapsed,
+}
+
+internal fun defaultOverlayDemoInitialState(): OverlayDemoState = OverlayDemoState.Expanded
 
 private fun CapsuleTone.toColor(): Color = when (this) {
     CapsuleTone.Yellow -> MdCapsuleYellow
@@ -112,35 +122,21 @@ private fun CapsuleTone.toColor(): Color = when (this) {
 
 @Composable
 fun FlashCapsulePrototypeDemoScreen(
-    onNavigateBack: () -> Unit
+    items: List<OverlayCapsuleItem>,
+    onNavigateBack: () -> Unit,
+    onOpenCapsuleDetail: (Long) -> Unit,
 ) {
-    val demoCapsules = remember {
-        listOf(
-            DemoCapsule("买菜：牛奶、鸡蛋、菠菜", CapsuleTone.Yellow, CapsuleActionKind.Arrow),
-            DemoCapsule("想法：语音转文字入口再靠右一点", CapsuleTone.Purple, CapsuleActionKind.Send),
-            DemoCapsule("会议 15:00 带原型链接", CapsuleTone.Blue, CapsuleActionKind.Arrow, selected = true),
-            DemoCapsule("别忘：回复架构评审 comment", CapsuleTone.Red, CapsuleActionKind.Check),
-            DemoCapsule("输入闪念...", CapsuleTone.Indigo, CapsuleActionKind.Arrow),
-            DemoCapsule("摘录：低打断、可扫读、右对齐", CapsuleTone.Yellow, CapsuleActionKind.Send),
-            DemoCapsule("TODO 给浮层加无障碍 label", CapsuleTone.Purple, CapsuleActionKind.Arrow),
-            DemoCapsule("长按音量键触发（示意）", CapsuleTone.Blue, CapsuleActionKind.Check)
-        )
-    }
-
-    var overlayState by remember { mutableStateOf(OverlayDemoState.Expanded) }
+    var overlayState by remember { mutableStateOf(defaultOverlayDemoInitialState()) }
 
     BackHandler(onBack = onNavigateBack)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(DemoBackdrop)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         OverlayPanelPrototype(
             overlayState = overlayState,
-            demoCapsules = demoCapsules,
+            items = items,
             onCollapse = { overlayState = OverlayDemoState.Collapsed },
-            onExpand = { overlayState = OverlayDemoState.Expanded }
+            onExpand = { overlayState = OverlayDemoState.Expanded },
+            onCapsuleClick = onOpenCapsuleDetail,
         )
     }
 }
@@ -148,9 +144,10 @@ fun FlashCapsulePrototypeDemoScreen(
 @Composable
 private fun OverlayPanelPrototype(
     overlayState: OverlayDemoState,
-    demoCapsules: List<DemoCapsule>,
+    items: List<OverlayCapsuleItem>,
     onCollapse: () -> Unit,
-    onExpand: () -> Unit
+    onExpand: () -> Unit,
+    onCapsuleClick: (Long) -> Unit,
 ) {
     val density = LocalDensity.current
     var collapsedPillOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -220,8 +217,12 @@ private fun OverlayPanelPrototype(
                             .semantics { contentDescription = listDesc },
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(demoCapsules, key = { it.text }) { item ->
-                            CapsuleRow(item = item)
+                        items(items, key = { it.capsuleId }) { item ->
+                            val row = item.toRowUi()
+                            CapsuleRow(
+                                item = row,
+                                onClick = { onCapsuleClick(item.capsuleId) },
+                            )
                         }
                     }
                 }
@@ -310,13 +311,17 @@ private fun ToolbarIconButton(
 }
 
 @Composable
-private fun CapsuleRow(item: DemoCapsule) {
+private fun CapsuleRow(
+    item: CapsuleRowUiModel,
+    onClick: () -> Unit,
+) {
     val shape = RoundedCornerShape(16.dp)
     val ringPx = 2.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(32.dp)
+            .clickable(onClick = onClick)
             .shadow(
                 elevation = 6.dp,
                 shape = shape,

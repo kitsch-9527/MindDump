@@ -44,6 +44,8 @@ import com.example.minddump.feature.capsule.ui.CapsuleDetailViewModelFactory
 import com.example.minddump.feature.capsule.ui.CapsuleTrashScreen
 import com.example.minddump.feature.capsule.ui.CapsuleTrashViewModel
 import com.example.minddump.feature.capsule.ui.CapsuleTrashViewModelFactory
+import com.example.minddump.feature.flashnote.ui.FlashCapsuleOverlayDemoViewModel
+import com.example.minddump.feature.flashnote.ui.FlashCapsuleOverlayDemoViewModelFactory
 import com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeDemoScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteListScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModel
@@ -97,8 +99,14 @@ fun AppNavHost(
             return@LaunchedEffect
         }
         val source = intent.source.name.lowercase()
-        navController.navigate("flash_note/$source/${intent.traceId}") {
-            launchSingleTop = true
+        if (source == TRIGGER_SOURCE_APP_SHORTCUT_PANEL) {
+            navController.navigate(ROUTE_FLASH_CAPSULE_PROTOTYPE) {
+                launchSingleTop = true
+            }
+        } else {
+            navController.navigate("flash_note/$source/${intent.traceId}") {
+                launchSingleTop = true
+            }
         }
         router.consumeCurrentIntent()
     }
@@ -352,8 +360,18 @@ fun AppNavHost(
             )
         }
         composable(ROUTE_FLASH_CAPSULE_PROTOTYPE) {
+            val overlayDemoVm: FlashCapsuleOverlayDemoViewModel = viewModel(
+                factory = FlashCapsuleOverlayDemoViewModelFactory(
+                    AppModule.flashCapsuleOverlayFeedRepository,
+                ),
+            )
+            val overlayItems by overlayDemoVm.overlayItems.collectAsState()
             FlashCapsulePrototypeDemoScreen(
-                onNavigateBack = { navController.popBackStack() }
+                items = overlayItems,
+                onNavigateBack = { navController.popBackStack() },
+                onOpenCapsuleDetail = { id ->
+                    navController.navigate("capsule_detail/$id") { launchSingleTop = true }
+                },
             )
         }
         composable(

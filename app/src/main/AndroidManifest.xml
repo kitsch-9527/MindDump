@@ -27,6 +27,9 @@
             android:launchMode="singleTop"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:theme="@style/Theme.MindDump">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.DEFAULT" />

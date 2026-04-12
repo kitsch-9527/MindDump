@@ -11,6 +11,9 @@
     <string name="action_open_settings">进入设置</string>
     <string name="capsule_title">快速记录</string>
     <string name="capsule_close">关闭</string>
+    <string name="capsule_overlay_feed_title">闪念一览</string>
+    <string name="capsule_overlay_feed_empty">暂无条目</string>
+    <string name="capsule_overlay_feed_reminder_label">提醒 %1$s</string>
     <string name="capsule_overlay_attach_failed">无法显示侧边胶囊，已改用备用方式</string>
     <string name="capsule_fallback_hint">若侧边胶囊不可用，请使用通知或快捷设置中的「立即记录」</string>
     <string name="flash_note_input_label">输入闪念内容</string>
@@ -49,6 +52,8 @@
     <string name="flash_capsule_prototype_title">闪念胶囊浮窗 · 演示</string>
     <string name="flash_capsule_prototype_hint">画布与交互对齐 HTML 原型（flash-capsule-overlay-prototype.html）：深色渐变背景、无全屏遮罩；工具条与胶囊列表动画一致；收起态可上下拖动「闪念」胶囊，轻点展开。</string>
     <string name="flash_capsule_prototype_open">闪念胶囊 UI 演示</string>
+    <string name="flash_capsule_shortcut_label">闪念胶囊</string>
+    <string name="flash_capsule_shortcut_short_label">胶囊面板</string>
     <string name="flash_capsule_prototype_settings_card_body">按 HTML 原型展示右侧工具条、彩色胶囊流与收起胶囊（展开 / 收起、胶囊垂直拖动）。</string>
     <string name="flash_capsule_prototype_state_expanded">展开态</string>
     <string name="flash_capsule_prototype_state_collapsed">收起态</string>

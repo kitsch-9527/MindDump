@@ -2,6 +2,7 @@ package com.example.minddump.trigger.data
 
 import com.example.minddump.core.model.CaptureIntent
 import com.example.minddump.core.model.TriggerSource
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_APP_SHORTCUT_PANEL
 import com.example.minddump.trigger.domain.TriggerRouter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ class TriggerRouterImpl : TriggerRouter {
             "volume_key" -> TriggerSource.VOLUME_KEY
             "tile" -> TriggerSource.TILE
             "notification" -> TriggerSource.NOTIFICATION
+            TRIGGER_SOURCE_APP_SHORTCUT_PANEL -> TriggerSource.APP_SHORTCUT_PANEL
             else -> TriggerSource.NOTIFICATION
         }
         _latestIntent.value = CaptureIntent(

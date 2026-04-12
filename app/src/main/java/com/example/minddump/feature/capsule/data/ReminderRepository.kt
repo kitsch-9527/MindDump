@@ -17,6 +17,9 @@ class ReminderRepository(
     fun observeByCapsule(capsuleId: Long): Flow<List<ReminderEntity>> =
         reminderDao.observeByCapsuleId(capsuleId)
 
+    fun observeActiveUpcoming(nowMillis: Long): Flow<List<ReminderEntity>> =
+        reminderDao.observeActiveUpcoming(ReminderStatusValues.ACTIVE, nowMillis)
+
     suspend fun scheduleReminder(
         capsuleId: Long,
         remindAtMillis: Long,

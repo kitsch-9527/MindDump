@@ -11,6 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import com.example.minddump.app.navigation.AppNavHost
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.di.AppModule
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.trigger.service.TriggerNotificationEntry
@@ -71,7 +74,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateLockscreenPresentation(intent: Intent?) {
-        val shouldShowOverLockscreen = intent?.hasExtra(EXTRA_TRIGGER_SOURCE) == true
+        val triggerSource = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
+        val shouldShowOverLockscreen = triggerSource == TRIGGER_SOURCE_VOLUME_KEY ||
+            triggerSource == TRIGGER_SOURCE_TILE ||
+            triggerSource == TRIGGER_SOURCE_NOTIFICATION
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(shouldShowOverLockscreen)
             setTurnScreenOn(shouldShowOverLockscreen)

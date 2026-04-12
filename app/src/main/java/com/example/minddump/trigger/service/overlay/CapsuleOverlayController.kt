@@ -21,10 +21,14 @@ import com.example.minddump.feature.capsule.data.EmptyCapsuleContentException
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayContent
+import com.example.minddump.feature.flashnote.ui.CapsuleOverlayFeedContent
 import com.example.minddump.feature.flashnote.ui.CapsuleOverlayUiState
+import com.example.minddump.feature.flashnote.ui.FlashCapsuleOverlayFeedRepository
+import com.example.minddump.feature.flashnote.ui.OverlayCapsuleItem
 import com.example.minddump.ui.theme.MindDumpTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -36,6 +40,9 @@ class CapsuleOverlayController(
     private val capsuleRepository: CapsuleRepository by lazy {
         RepositoryModule.provideCapsuleRepository(service)
     }
+    private val overlayFeedRepository: FlashCapsuleOverlayFeedRepository by lazy {
+        RepositoryModule.provideFlashCapsuleOverlayFeedRepository(service)
+    }
     private val windowManager: WindowManager =
         service.getSystemService(WindowManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -44,9 +51,16 @@ class CapsuleOverlayController(
         CapsuleOverlayUiState(traceId = "", sourceLabel = "")
     )
     private val visibleProgress = mutableStateOf(0f)
+    private val overlayMode = mutableStateOf(CapsuleOverlayMode.Input)
+    private val overlayFeedItems = mutableStateOf<List<OverlayCapsuleItem>>(emptyList())
+    private var feedCollectJob: Job? = null
     private var pendingDetach: Runnable? = null
 
-    fun show(traceId: String, sourceLabel: String): CapsuleOverlayShowResult {
+    fun show(
+        traceId: String,
+        sourceLabel: String,
+        mode: CapsuleOverlayMode = defaultCapsuleOverlayShowMode(),
+    ): CapsuleOverlayShowResult {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             Log.w(TAG, "show must run on main thread")
             return CapsuleOverlayShowResult.WrongThread
@@ -54,20 +68,25 @@ class CapsuleOverlayController(
         return try {
             pendingDetach?.let { mainHandler.removeCallbacks(it) }
             pendingDetach = null
+            applyShowState(traceId, sourceLabel, mode)
             if (composeView != null) {
-                uiState.value = CapsuleOverlayUiState(
-                    traceId = traceId,
-                    sourceLabel = sourceLabel,
-                    noteText = "",
-                    isSaving = false,
-                    errorMessage = null,
-                )
                 visibleProgress.value = 1f
                 CapsuleOverlayShowResult.Success
             } else {
-                attach(traceId, sourceLabel)
+                when (val result = attach()) {
+                    CapsuleOverlayShowResult.Success -> result
+                    else -> {
+                        if (overlayMode.value == CapsuleOverlayMode.Feed) {
+                            stopFeedCollection()
+                        }
+                        result
+                    }
+                }
             }
         } catch (e: Exception) {
+            if (composeView == null && overlayMode.value == CapsuleOverlayMode.Feed) {
+                stopFeedCollection()
+            }
             Log.e(
                 TAG,
                 "overlay_attach_failed code=${ErrorCode.CAPSULE_OVERLAY_ATTACH_FAILED}",
@@ -101,6 +120,41 @@ class CapsuleOverlayController(
         detach()
     }
 
+    private fun applyShowState(traceId: String, sourceLabel: String, mode: CapsuleOverlayMode) {
+        overlayMode.value = mode
+        when (mode) {
+            CapsuleOverlayMode.Input -> {
+                stopFeedCollection()
+                uiState.value = CapsuleOverlayUiState(
+                    traceId = traceId,
+                    sourceLabel = sourceLabel,
+                    noteText = "",
+                    isSaving = false,
+                    errorMessage = null,
+                )
+            }
+            CapsuleOverlayMode.Feed -> {
+                uiState.value = CapsuleOverlayUiState(traceId = traceId, sourceLabel = sourceLabel)
+                ensureFeedCollection()
+            }
+        }
+    }
+
+    private fun ensureFeedCollection() {
+        if (feedCollectJob?.isActive == true) return
+        feedCollectJob = saveScope.launch {
+            overlayFeedRepository.observeOverlayItems().collect { list ->
+                overlayFeedItems.value = list
+            }
+        }
+    }
+
+    private fun stopFeedCollection() {
+        feedCollectJob?.cancel()
+        feedCollectJob = null
+        overlayFeedItems.value = emptyList()
+    }
+
     private fun performSave() {
         val snapshot = uiState.value
         if (snapshot.isSaving) return
@@ -131,7 +185,7 @@ class CapsuleOverlayController(
         }
     }
 
-    private fun attach(traceId: String, sourceLabel: String): CapsuleOverlayShowResult {
+    private fun attach(): CapsuleOverlayShowResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             Log.w(
                 TAG,
@@ -140,32 +194,40 @@ class CapsuleOverlayController(
             return CapsuleOverlayShowResult.UnsupportedApi
         }
         val cv = ComposeView(service)
-        uiState.value = CapsuleOverlayUiState(traceId = traceId, sourceLabel = sourceLabel)
         visibleProgress.value = 0f
 
         cv.setContent {
             MindDumpTheme {
                 val state by uiState
                 val progress by visibleProgress
-                CapsuleOverlayContent(
-                    state = state,
-                    visibleProgress = progress,
-                    onNoteChange = { text ->
-                        uiState.value = uiState.value.copy(
-                            noteText = text,
-                            errorMessage = null
-                        )
-                    },
-                    onCapsuleTypeChange = { type ->
-                        uiState.value = uiState.value.copy(
-                            selectedCapsuleType = type,
-                            errorMessage = null,
-                        )
-                    },
-                    onCancel = { hide() },
-                    onSave = { performSave() },
-                    onRetry = { performSave() },
-                )
+                val mode by overlayMode
+                val feedItems by overlayFeedItems
+                when (mode) {
+                    CapsuleOverlayMode.Input -> CapsuleOverlayContent(
+                        state = state,
+                        visibleProgress = progress,
+                        onNoteChange = { text ->
+                            uiState.value = uiState.value.copy(
+                                noteText = text,
+                                errorMessage = null
+                            )
+                        },
+                        onCapsuleTypeChange = { type ->
+                            uiState.value = uiState.value.copy(
+                                selectedCapsuleType = type,
+                                errorMessage = null,
+                            )
+                        },
+                        onCancel = { hide() },
+                        onSave = { performSave() },
+                        onRetry = { performSave() },
+                    )
+                    CapsuleOverlayMode.Feed -> CapsuleOverlayFeedContent(
+                        items = feedItems,
+                        visibleProgress = progress,
+                        onDismiss = { hide() },
+                    )
+                }
             }
         }
 
@@ -213,6 +275,7 @@ class CapsuleOverlayController(
     }
 
     private fun detach() {
+        stopFeedCollection()
         val cv = composeView ?: return
         try {
             windowManager.removeViewImmediate(cv)

@@ -3,6 +3,7 @@ package com.example.minddump.di
 import android.content.Context
 import com.example.minddump.feature.capsule.data.CapsuleRepository
 import com.example.minddump.feature.capsule.data.ReminderRepository
+import com.example.minddump.feature.flashnote.ui.FlashCapsuleOverlayFeedRepository
 import com.example.minddump.feature.capsule.data.local.FlashCapsuleDao
 import com.example.minddump.feature.capsule.data.local.ReminderDao
 import com.example.minddump.feature.notification.ReminderScheduler
@@ -48,6 +49,14 @@ object RepositoryModule {
             provideReminderDao(app),
             provideFlashCapsuleDao(app),
             provideReminderScheduler(app),
+        )
+    }
+
+    fun provideFlashCapsuleOverlayFeedRepository(context: Context): FlashCapsuleOverlayFeedRepository {
+        val app = context.applicationContext
+        return FlashCapsuleOverlayFeedRepository(
+            provideCapsuleRepository(app),
+            provideReminderRepository(app),
         )
     }
 }
