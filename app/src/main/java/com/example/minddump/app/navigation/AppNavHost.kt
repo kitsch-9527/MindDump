@@ -347,6 +347,8 @@ private fun FlashNoteEditorRoute(
     val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
     val isVoiceListening by vm.isVoiceListening.collectAsState()
     val editorMode by vm.editorMode.collectAsState()
+    val requiresNoteToTodoMediaConfirm by vm.requiresNoteToTodoMediaConfirm.collectAsState()
+    val noteMediaItems by vm.noteMediaItems.collectAsState()
     val reminders by vm.reminders.collectAsState()
     val voiceWaveform by vm.voiceWaveform.collectAsState()
     val voiceRecordingFileWaveform by vm.voiceRecordingFileWaveform.collectAsState()
@@ -360,6 +362,11 @@ private fun FlashNoteEditorRoute(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) vm.onVoiceToggle()
+    }
+    val pickVisualMedia = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { uris ->
+        vm.onAddPickedMedia(uris)
     }
 
     DisposableEffect(vm) {
@@ -386,6 +393,8 @@ private fun FlashNoteEditorRoute(
         onTodoRowTextChange = vm::onTodoRowTextChange,
         onTodoRowToggle = vm::onTodoRowToggle,
         onAddTodoRow = vm::onAddTodoRow,
+        noteMediaItems = noteMediaItems,
+        onRemoveMedia = vm::onRemoveMedia,
         isSaving = isSaving,
         errorMessage = error,
         editorMode = editorMode,
@@ -409,11 +418,22 @@ private fun FlashNoteEditorRoute(
                 )
                 context.startActivity(appSettingsIntent)
             },
+            onPickImages = {
+                pickVisualMedia.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+            },
+            mediaCount = noteMediaItems.size,
         ),
         reminders = reminders,
         voiceWaveform = voiceWaveform,
         voiceRecordingFileWaveform = voiceRecordingFileWaveform,
         voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
         showVoiceWaveformStrip = true,
+        requiresNoteToTodoMediaConfirm = requiresNoteToTodoMediaConfirm,
+        onConfirmNoteToTodoWithMedia = vm::confirmSwitchNoteToTodoAndClearMedia,
+        onDismissNoteToTodoMediaConfirm = vm::dismissSwitchNoteToTodoConfirm,
     )
 }

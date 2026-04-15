@@ -8,6 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.minddump.feature.capsule.data.local.FlashCapsuleEntity
 import com.example.minddump.feature.capsule.data.local.FlashCapsuleDao
+import com.example.minddump.feature.capsule.data.local.CapsuleMediaItemDao
+import com.example.minddump.feature.capsule.data.local.CapsuleMediaItemEntity
 import com.example.minddump.feature.capsule.data.local.ReminderDao
 import com.example.minddump.feature.capsule.data.local.ReminderEntity
 import com.example.minddump.feature.capsule.data.local.TodoItemDao
@@ -22,8 +24,9 @@ import com.example.minddump.settings.data.local.TriggerSettingsEntity
         FlashCapsuleEntity::class,
         ReminderEntity::class,
         TodoItemEntity::class,
+        CapsuleMediaItemEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class MindDumpDatabase : RoomDatabase() {
@@ -32,6 +35,7 @@ abstract class MindDumpDatabase : RoomDatabase() {
     abstract fun flashCapsuleDao(): FlashCapsuleDao
     abstract fun reminderDao(): ReminderDao
     abstract fun todoItemDao(): TodoItemDao
+    abstract fun capsuleMediaItemDao(): CapsuleMediaItemDao
 
     companion object {
         private val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -203,6 +207,41 @@ abstract class MindDumpDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `capsule_media_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `capsuleId` INTEGER NOT NULL,
+                        `uri` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `width` INTEGER,
+                        `height` INTEGER,
+                        `sizeBytes` INTEGER,
+                        `sortOrder` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`capsuleId`) REFERENCES `flash_capsules`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_capsule_media_items_capsuleId`
+                    ON `capsule_media_items` (`capsuleId`)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE INDEX IF NOT EXISTS `index_capsule_media_items_capsuleId_sortOrder`
+                    ON `capsule_media_items` (`capsuleId`, `sortOrder`)
+                    """.trimIndent(),
+                )
+            }
+        }
+
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // Remove deprecated trigger_settings.volumeIdleAutosaveMs column by table rebuild.
@@ -254,6 +293,7 @@ abstract class MindDumpDatabase : RoomDatabase() {
                 MIGRATION_5_6,
                 MIGRATION_6_7,
                 MIGRATION_7_8,
+                MIGRATION_8_9,
             ).build()
     }
 }

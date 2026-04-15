@@ -10,4 +10,6 @@ data class CapsuleQuickInputUi(
     val voiceAvailable: Boolean,
     val onVoiceToggle: () -> Unit,
     val onOpenVoiceSettings: (() -> Unit)? = null,
+    val onPickImages: (() -> Unit)? = null,
+    val mediaCount: Int = 0,
 )

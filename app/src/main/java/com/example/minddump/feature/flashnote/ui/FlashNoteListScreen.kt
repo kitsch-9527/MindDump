@@ -1,6 +1,8 @@
 package com.example.minddump.feature.flashnote.ui
 
 import android.os.Build
+import android.net.Uri
+import android.widget.ImageView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
@@ -66,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
@@ -485,6 +488,29 @@ private fun FlashNoteListRow(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val firstMediaUri = item.firstMediaUri
+        if (!firstMediaUri.isNullOrBlank()) {
+            Card(
+                modifier = Modifier.size(52.dp),
+                shape = MaterialTheme.shapes.small,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                ),
+            ) {
+                AndroidView(
+                    factory = { context ->
+                        ImageView(context).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    update = { image ->
+                        image.contentDescription = null
+                        image.setImageURI(Uri.parse(firstMediaUri))
+                    },
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .padding(top = 4.dp)

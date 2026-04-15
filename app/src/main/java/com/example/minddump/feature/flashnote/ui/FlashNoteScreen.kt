@@ -1,8 +1,11 @@
 package com.example.minddump.feature.flashnote.ui
 
+import android.net.Uri
+import android.widget.ImageView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,21 +15,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
@@ -55,6 +67,8 @@ fun FlashNoteScreen(
     onTodoRowTextChange: (Long, String) -> Unit = { _, _ -> },
     onTodoRowToggle: (Long) -> Unit = {},
     onAddTodoRow: () -> Unit = {},
+    noteMediaItems: List<FlashMediaEditorItem> = emptyList(),
+    onRemoveMedia: (FlashMediaEditorItem) -> Unit = {},
     isSaving: Boolean,
     errorMessage: String?,
     isOverlay: Boolean = false,
@@ -70,6 +84,9 @@ fun FlashNoteScreen(
     voiceRecordingFileWaveform: FloatArray = FloatArray(0),
     voiceRecordingPlaybackPath: String? = null,
     showVoiceWaveformStrip: Boolean = false,
+    requiresNoteToTodoMediaConfirm: Boolean = false,
+    onConfirmNoteToTodoWithMedia: () -> Unit = {},
+    onDismissNoteToTodoMediaConfirm: () -> Unit = {},
 ) {
     if (!isOverlay) {
         Surface(
@@ -86,6 +103,8 @@ fun FlashNoteScreen(
                 onTodoRowTextChange = onTodoRowTextChange,
                 onTodoRowToggle = onTodoRowToggle,
                 onAddTodoRow = onAddTodoRow,
+                noteMediaItems = noteMediaItems,
+                onRemoveMedia = onRemoveMedia,
                 isSaving = isSaving,
                 errorMessage = errorMessage,
                 editorMode = editorMode,
@@ -102,6 +121,12 @@ fun FlashNoteScreen(
                     .fillMaxSize()
                     .padding(16.dp),
                 textFieldExpandsInColumn = true,
+            )
+        }
+        if (requiresNoteToTodoMediaConfirm) {
+            NoteToTodoMediaConfirmDialog(
+                onConfirm = onConfirmNoteToTodoWithMedia,
+                onDismiss = onDismissNoteToTodoMediaConfirm,
             )
         }
         return
@@ -125,6 +150,8 @@ fun FlashNoteScreen(
                 onTodoRowTextChange = onTodoRowTextChange,
                 onTodoRowToggle = onTodoRowToggle,
                 onAddTodoRow = onAddTodoRow,
+                noteMediaItems = noteMediaItems,
+                onRemoveMedia = onRemoveMedia,
                 isSaving = isSaving,
                 errorMessage = errorMessage,
                 editorMode = editorMode,
@@ -145,6 +172,12 @@ fun FlashNoteScreen(
             )
         }
     }
+    if (requiresNoteToTodoMediaConfirm) {
+        NoteToTodoMediaConfirmDialog(
+            onConfirm = onConfirmNoteToTodoWithMedia,
+            onDismiss = onDismissNoteToTodoMediaConfirm,
+        )
+    }
 }
 
 @Composable
@@ -156,6 +189,8 @@ private fun FlashNoteContent(
     onTodoRowTextChange: (Long, String) -> Unit,
     onTodoRowToggle: (Long) -> Unit,
     onAddTodoRow: () -> Unit,
+    noteMediaItems: List<FlashMediaEditorItem>,
+    onRemoveMedia: (FlashMediaEditorItem) -> Unit,
     isSaving: Boolean,
     errorMessage: String?,
     editorMode: String,
@@ -198,6 +233,8 @@ private fun FlashNoteContent(
                 voiceAvailable = q.voiceAvailable,
                 onVoiceToggle = q.onVoiceToggle,
                 onOpenVoiceSettings = q.onOpenVoiceSettings,
+                onPickImages = q.onPickImages,
+                mediaCount = q.mediaCount,
                 isSaving = isSaving,
                 voiceControlsVisible = !pureEditMode || !isOverlay,
                 onPureEditExit = pureEditExit,
@@ -283,6 +320,13 @@ private fun FlashNoteContent(
                 isError = errorMessage != null,
                 supportingText = supporting,
             )
+            if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
+                FlashNoteMediaSection(
+                    items = noteMediaItems,
+                    enabled = !isSaving,
+                    onRemoveItem = onRemoveMedia,
+                )
+            }
         }
         val quickInput = capsuleQuickInput
         if (quickInput != null &&
@@ -332,6 +376,8 @@ private fun CapsuleQuickInputRow(
     voiceAvailable: Boolean,
     onVoiceToggle: () -> Unit,
     onOpenVoiceSettings: (() -> Unit)?,
+    onPickImages: (() -> Unit)?,
+    mediaCount: Int,
     isSaving: Boolean,
     voiceControlsVisible: Boolean = true,
     /** Overlay pure-edit: same slot as the mic; restores full chrome when tapped. */
@@ -412,7 +458,105 @@ private fun CapsuleQuickInputRow(
                 }
             }
         }
+        if (onPickImages != null && selectedType != CapsuleTypeValues.ORANGE) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onPickImages,
+                    enabled = !isSaving && !isVoiceListening,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AddPhotoAlternate,
+                        contentDescription = null,
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.flash_note_media_add_button,
+                            mediaCount,
+                        ),
+                    )
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun FlashNoteMediaSection(
+    items: List<FlashMediaEditorItem>,
+    enabled: Boolean,
+    onRemoveItem: (FlashMediaEditorItem) -> Unit,
+) {
+    if (items.isEmpty()) return
+    val context = LocalContext.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = stringResource(R.string.flash_note_media_section_title),
+            style = MaterialTheme.typography.labelLarge,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(items, key = { item -> item.id ?: item.tempRef ?: item.uri }) { item ->
+                Card(
+                    modifier = Modifier.size(92.dp),
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AndroidView(
+                            factory = {
+                                ImageView(context).apply {
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            update = { imageView ->
+                                imageView.contentDescription = item.altText
+                                imageView.setImageURI(Uri.parse(item.uri))
+                            },
+                        )
+                        IconButton(
+                            onClick = { onRemoveItem(item) },
+                            enabled = enabled,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.flash_note_media_remove_cd),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteToTodoMediaConfirmDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.note_to_todo_media_confirm_title)) },
+        text = { Text(stringResource(R.string.note_to_todo_media_confirm_message)) },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text(stringResource(R.string.note_to_todo_media_confirm_positive))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

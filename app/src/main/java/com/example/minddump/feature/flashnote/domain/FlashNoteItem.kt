@@ -13,6 +13,7 @@ data class FlashNoteItem(
     val contentMode: String? = null,
     val todoTotalCount: Int? = null,
     val todoCompletedCount: Int? = null,
+    val firstMediaUri: String? = null,
 )
 
 fun FlashCapsule.toFlashNoteItem(): FlashNoteItem = FlashNoteItem(

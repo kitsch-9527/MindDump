@@ -104,6 +104,8 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 val error by vm.errorMessage.collectAsState()
                 val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
                 val editorMode by vm.editorMode.collectAsState()
+                val requiresNoteToTodoMediaConfirm by vm.requiresNoteToTodoMediaConfirm.collectAsState()
+                val noteMediaItems by vm.noteMediaItems.collectAsState()
                 val isVoiceListening by vm.isVoiceListening.collectAsState()
                 val voiceWaveform by vm.voiceWaveform.collectAsState()
                 val voiceRecordingFileWaveform by vm.voiceRecordingFileWaveform.collectAsState()
@@ -116,6 +118,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     ActivityResultContracts.RequestPermission(),
                 ) { granted ->
                     if (granted) vm.onVoiceToggle()
+                }
+                val pickVisualMedia = rememberLauncherForActivityResult(
+                    ActivityResultContracts.PickMultipleVisualMedia(),
+                ) { uris ->
+                    vm.onAddPickedMedia(uris)
                 }
                 val requestHoldMic = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
@@ -186,6 +193,8 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     onTodoRowTextChange = vm::onTodoRowTextChange,
                     onTodoRowToggle = vm::onTodoRowToggle,
                     onAddTodoRow = vm::onAddTodoRow,
+                    noteMediaItems = noteMediaItems,
+                    onRemoveMedia = vm::onRemoveMedia,
                     isSaving = isSaving,
                     errorMessage = error,
                     editorMode = editorMode,
@@ -213,11 +222,22 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                             )
                             context.startActivity(appSettingsIntent)
                         },
+                        onPickImages = {
+                            pickVisualMedia.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        },
+                        mediaCount = noteMediaItems.size,
                     ),
                     voiceWaveform = voiceWaveform,
                     voiceRecordingFileWaveform = voiceRecordingFileWaveform,
                     voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
                     showVoiceWaveformStrip = true,
+                    requiresNoteToTodoMediaConfirm = requiresNoteToTodoMediaConfirm,
+                    onConfirmNoteToTodoWithMedia = vm::confirmSwitchNoteToTodoAndClearMedia,
+                    onDismissNoteToTodoMediaConfirm = vm::dismissSwitchNoteToTodoConfirm,
                 )
             }
         }

@@ -2,6 +2,8 @@ package com.example.minddump.feature.flashnote.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
@@ -11,6 +13,7 @@ import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.capsule.data.EmptyCapsuleContentException
 import com.example.minddump.feature.capsule.data.EmptyTodoItemsException
+import com.example.minddump.feature.capsule.data.MediaDraft
 import com.example.minddump.feature.capsule.data.TodoLineDraft
 import com.example.minddump.feature.capsule.data.ReminderRepository
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
@@ -33,6 +36,7 @@ import com.example.minddump.settings.MAX_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.trigger.data.VolumeHoldVoiceNotifier
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -83,6 +87,9 @@ class FlashNoteViewModel(
     private val _todoRows = MutableStateFlow<List<FlashTodoEditorRow>>(emptyList())
     val todoRows: StateFlow<List<FlashTodoEditorRow>> = _todoRows.asStateFlow()
 
+    private val _noteMediaItems = MutableStateFlow<List<FlashMediaEditorItem>>(emptyList())
+    val noteMediaItems: StateFlow<List<FlashMediaEditorItem>> = _noteMediaItems.asStateFlow()
+
     private var nextClientTodoRowId = -1L
     private fun allocClientTodoRowId(): Long = nextClientTodoRowId--
 
@@ -92,6 +99,12 @@ class FlashNoteViewModel(
     private val _editorMode = MutableStateFlow(ContentModeValues.NOTE)
     val editorMode: StateFlow<String> = _editorMode.asStateFlow()
     private val _loadedContentMode = MutableStateFlow(ContentModeValues.NOTE)
+    private val _pendingCapsuleTypeToConfirm = MutableStateFlow<String?>(null)
+    val requiresNoteToTodoMediaConfirm: StateFlow<Boolean> =
+        combine(_pendingCapsuleTypeToConfirm, _noteMediaItems) { pending, media ->
+            pending == CapsuleTypeValues.ORANGE && media.isNotEmpty()
+        }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val requiresTodoToNoteConversionConfirm: StateFlow<Boolean> = combine(
         _editorMode,
         _loadedContentMode,
@@ -350,12 +363,14 @@ class FlashNoteViewModel(
     }
 
     private suspend fun applyLoadedCapsule(capsule: FlashCapsule) {
+        _pendingCapsuleTypeToConfirm.value = null
         _draft.value = capsule.content
         _displaySource.value = capsule.source
         _selectedCapsuleType.value = capsule.capsuleType
         _loadedContentMode.value = capsule.contentMode
         _editorMode.value = capsule.contentMode
         if (capsule.contentMode == ContentModeValues.TODO) {
+            _noteMediaItems.value = emptyList()
             val todos = (backend as? QuickCaptureBackend.Capsules)
                 ?.repository
                 ?.listTodoItemsSync(capsule.id)
@@ -377,6 +392,24 @@ class FlashNoteViewModel(
             }
         } else {
             _todoRows.value = emptyList()
+            val mediaItems = (backend as? QuickCaptureBackend.Capsules)
+                ?.repository
+                ?.listMediaItemsSync(capsule.id)
+                .orEmpty()
+            _noteMediaItems.value = mediaItems.mapIndexed { index, media ->
+                FlashMediaEditorItem(
+                    id = media.id,
+                    tempRef = null,
+                    uri = media.uri,
+                    mimeType = media.mimeType,
+                    sortOrder = index,
+                    isPersisted = true,
+                    altText = "图片${index + 1}",
+                    width = media.width,
+                    height = media.height,
+                    sizeBytes = media.sizeBytes,
+                )
+            }
         }
         scheduleDecodeRecordingWaveform(capsule.voiceRecordingPath)
     }
@@ -384,6 +417,31 @@ class FlashNoteViewModel(
     fun onSelectedCapsuleTypeChange(type: String) {
         if (!isCapsuleBackend) return
         if (!isKnownCapsuleTypeForUi(type)) return
+        if (type == CapsuleTypeValues.ORANGE && _editorMode.value == ContentModeValues.NOTE) {
+            if (_noteMediaItems.value.isNotEmpty()) {
+                _pendingCapsuleTypeToConfirm.value = type
+                _errorMessage.value = null
+                return
+            }
+        }
+        _pendingCapsuleTypeToConfirm.value = null
+        applyCapsuleTypeChange(type)
+    }
+
+    fun confirmSwitchNoteToTodoAndClearMedia() {
+        val pending = _pendingCapsuleTypeToConfirm.value ?: return
+        if (pending != CapsuleTypeValues.ORANGE) return
+        _pendingCapsuleTypeToConfirm.value = null
+        _noteMediaItems.value = emptyList()
+        _draft.value = clearMarkdownMediaReferences(_draft.value)
+        applyCapsuleTypeChange(pending)
+    }
+
+    fun dismissSwitchNoteToTodoConfirm() {
+        _pendingCapsuleTypeToConfirm.value = null
+    }
+
+    private fun applyCapsuleTypeChange(type: String) {
         val previous = _selectedCapsuleType.value
         val previousMode = _editorMode.value
         if (previous == CapsuleTypeValues.ORANGE && type != CapsuleTypeValues.ORANGE) {
@@ -805,12 +863,92 @@ class FlashNoteViewModel(
         scheduleNavEditAutoSaveIfNeeded()
     }
 
+    fun onAddPickedMedia(uris: List<Uri>) {
+        if (!isCapsuleBackend) return
+        if (_editorMode.value == ContentModeValues.TODO) {
+            _errorMessage.value =
+                getApplication<Application>().getString(R.string.flash_note_media_not_supported_for_todo)
+            return
+        }
+        if (uris.isEmpty()) return
+        val resolver = getApplication<Application>().contentResolver
+        val existing = _noteMediaItems.value
+        val additions = uris.mapIndexed { index, uri ->
+            runCatching {
+                resolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val nextOrder = existing.size + index
+            val altText = "图片${nextOrder + 1}"
+            FlashMediaEditorItem(
+                id = null,
+                tempRef = "temp-${UUID.randomUUID()}",
+                uri = uri.toString(),
+                mimeType = resolver.getType(uri) ?: "image/*",
+                sortOrder = nextOrder,
+                isPersisted = false,
+                altText = altText,
+            )
+        }
+        _noteMediaItems.value = (existing + additions).mapIndexed { idx, item ->
+            item.copy(sortOrder = idx)
+        }
+        additions.forEach { item ->
+            val token = item.tempRef ?: return@forEach
+            insertMarkdownMediaReference(token, item.altText)
+        }
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
+        }
+        scheduleNavEditAutoSaveIfNeeded()
+    }
+
+    fun onRemoveMedia(item: FlashMediaEditorItem) {
+        if (!isCapsuleBackend) return
+        val token = item.id?.toString() ?: item.tempRef ?: return
+        _noteMediaItems.value = _noteMediaItems.value
+            .filterNot { it.id == item.id && it.tempRef == item.tempRef && it.uri == item.uri }
+            .mapIndexed { index, media -> media.copy(sortOrder = index) }
+        removeMarkdownMediaReference(token)
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
+        }
+        scheduleNavEditAutoSaveIfNeeded()
+    }
+
+    private fun insertMarkdownMediaReference(token: String, altText: String) {
+        val current = _draft.value.trimEnd()
+        val snippet = "![${altText}](minddump-media://$token)"
+        _draft.value = if (current.isBlank()) {
+            snippet
+        } else {
+            "$current\n$snippet"
+        }
+    }
+
+    private fun removeMarkdownMediaReference(token: String) {
+        val escaped = Regex.escape(token)
+        val regex = Regex("!\\[[^\\]]*\\]\\(minddump-media://$escaped\\)\\n?")
+        _draft.value = _draft.value.replace(regex, "").trimEnd()
+    }
+
     private fun syncDraftFromTodoRows() {
         _draft.value = _todoRows.value.joinToString("\n") { it.text }
     }
 
     private fun parseDraftTodoLines(raw: String): List<String> =
         raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+
+private fun clearMarkdownMediaReferences(content: String): String {
+    val mediaRegex = Regex("!\\[[^\\]]*\\]\\(minddump-media://[^\\)]+\\)\\n?")
+    return content.replace(mediaRegex, "").trimEnd()
+}
 
     private fun ensureTodoRowsFromDraftOrBlank() {
         if (_todoRows.value.isNotEmpty()) return
@@ -827,6 +965,20 @@ class FlashNoteViewModel(
         _todoRows.value
             .map { TodoLineDraft(text = it.text.trim(), isDone = it.isDone) }
             .filter { it.text.isNotEmpty() }
+
+    private fun mediaDraftsFromState(): List<MediaDraft> =
+        _noteMediaItems.value.mapIndexed { index, item ->
+            MediaDraft(
+                id = if (item.isPersisted) item.id else null,
+                tempRef = item.tempRef,
+                uri = item.uri,
+                mimeType = item.mimeType,
+                width = item.width,
+                height = item.height,
+                sizeBytes = item.sizeBytes,
+                sortOrder = index,
+            )
+        }
 
     private fun scheduleOverlayDebouncedSave() {
         val label = overlaySourceLabel ?: return
@@ -910,7 +1062,12 @@ class FlashNoteViewModel(
                 when {
                     loadedMode == ContentModeValues.TODO &&
                         editorMode == ContentModeValues.NOTE ->
-                        backend.repository.convertTodoCapsuleToNote(editId, _selectedCapsuleType.value)
+                        backend.repository.updateExistingNoteWithMedia(
+                            editId,
+                            _draft.value,
+                            _selectedCapsuleType.value,
+                            mediaDraftsFromState(),
+                        )
                     editorMode == ContentModeValues.TODO ->
                         backend.repository.replaceTodoItems(
                             editId,
@@ -918,10 +1075,11 @@ class FlashNoteViewModel(
                             _selectedCapsuleType.value,
                         )
                     else ->
-                        backend.repository.updateExisting(
+                        backend.repository.updateExistingNoteWithMedia(
                             editId,
                             _draft.value,
                             _selectedCapsuleType.value,
+                            mediaDraftsFromState(),
                         )
                 }
             }
@@ -969,28 +1127,27 @@ class FlashNoteViewModel(
                 } else {
                     if (trimmedNonBlankContent(_draft.value) == null) return Result.success(Unit)
                     val id = navNewDraftId
-                    if (id == null) {
-                        backend.repository.insertNew(
+                    if (id == null || navNewDraftContentMode == ContentModeValues.TODO) {
+                        backend.repository.upsertNoteWithMedia(
+                            id = id,
                             rawContent = _draft.value,
                             capsuleType = _selectedCapsuleType.value,
                             inputMethod = resolveNavInputMethod(),
                             source = persistedSource,
+                            items = mediaDraftsFromState(),
                         ).map {
                             navNewDraftId = it
                             navNewDraftContentMode = ContentModeValues.NOTE
                             attachPendingVoiceToCapsule(it)
                             Unit
                         }
-                    } else if (navNewDraftContentMode == ContentModeValues.TODO) {
-                        backend.repository.convertTodoCapsuleToNote(
-                            capsuleId = id,
-                            newCapsuleType = _selectedCapsuleType.value,
-                        ).map {
-                            navNewDraftContentMode = ContentModeValues.NOTE
-                            Unit
-                        }
                     } else {
-                        backend.repository.updateExisting(id, _draft.value, _selectedCapsuleType.value).map {
+                        backend.repository.updateExistingNoteWithMedia(
+                            id,
+                            _draft.value,
+                            _selectedCapsuleType.value,
+                            mediaDraftsFromState(),
+                        ).map {
                             navNewDraftContentMode = ContentModeValues.NOTE
                             Unit
                         }
@@ -1009,7 +1166,11 @@ class FlashNoteViewModel(
             }
             "mode=$mode;type=$type;rows=$rowsFingerprint"
         } else {
-            "mode=$mode;type=$type;draft=${_draft.value.trim()}"
+            val mediaFingerprint = _noteMediaItems.value.joinToString(separator = "|") { item ->
+                val token = item.id?.toString() ?: item.tempRef.orEmpty()
+                "${item.uri}#$token#${item.sortOrder}"
+            }
+            "mode=$mode;type=$type;draft=${_draft.value.trim()};media=$mediaFingerprint"
         }
     }
 
@@ -1067,6 +1228,8 @@ class FlashNoteViewModel(
             lastPersistedTrimmed = null
             lastOverlayCapsulesFingerprint = null
             overlayDraftContentMode = ContentModeValues.NOTE
+            _pendingCapsuleTypeToConfirm.value = null
+            _noteMediaItems.value = emptyList()
         }
     }
 
@@ -1096,10 +1259,12 @@ class FlashNoteViewModel(
             overlayVolumeIdleAutosaveMs = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
             _draft.value = ""
             _todoRows.value = emptyList()
+            _noteMediaItems.value = emptyList()
             _errorMessage.value = null
             _selectedCapsuleType.value = CapsuleTypeValues.BLUE
             _editorMode.value = ContentModeValues.NOTE
             _loadedContentMode.value = ContentModeValues.NOTE
+            _pendingCapsuleTypeToConfirm.value = null
         }
         pendingVoiceWavPath = null
         scheduleDecodeRecordingWaveform(null)
@@ -1173,30 +1338,35 @@ class FlashNoteViewModel(
                 }
             }
             ContentModeValues.NOTE -> {
-                val trimmed = trimmedNonBlankContent(_draft.value)!!
                 when {
                     id == null ->
-                        repo.upsertDraft(
+                        repo.upsertNoteWithMedia(
                             id = null,
                             rawContent = _draft.value,
                             capsuleType = capsuleType,
                             inputMethod = inputMethod,
                             source = source,
+                            items = mediaDraftsFromState(),
                         ).fold(
                             onSuccess = { newId ->
-                                if (newId != null) {
-                                    markOverlayCapsuleDraftPersisted(
-                                        newId,
-                                        fingerprint,
-                                        ContentModeValues.NOTE,
-                                    )
-                                }
+                                markOverlayCapsuleDraftPersisted(
+                                    newId,
+                                    fingerprint,
+                                    ContentModeValues.NOTE,
+                                )
                                 Result.success(newId)
                             },
                             onFailure = { Result.failure(it) },
                         )
                     overlayDraftContentMode == ContentModeValues.TODO ->
-                        repo.convertTodoCapsuleToNote(id, capsuleType).fold(
+                        repo.upsertNoteWithMedia(
+                            id = id,
+                            rawContent = _draft.value,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                            items = mediaDraftsFromState(),
+                        ).fold(
                             onSuccess = {
                                 markOverlayCapsuleDraftPersisted(id, fingerprint, ContentModeValues.NOTE)
                                 Result.success(id)
@@ -1204,17 +1374,17 @@ class FlashNoteViewModel(
                             onFailure = { Result.failure(it) },
                         )
                     else ->
-                        repo.upsertDraft(
+                        repo.upsertNoteWithMedia(
                             id = id,
                             rawContent = _draft.value,
                             capsuleType = capsuleType,
                             inputMethod = inputMethod,
                             source = source,
+                            items = mediaDraftsFromState(),
                         ).fold(
                             onSuccess = { newId ->
-                                val resolved = newId ?: id
                                 markOverlayCapsuleDraftPersisted(
-                                    resolved,
+                                    newId,
                                     fingerprint,
                                     ContentModeValues.NOTE,
                                 )
@@ -1283,11 +1453,13 @@ class FlashNoteViewModel(
                                 source = source,
                             ).map { }
                         } else {
-                            backend.repository.insertNew(
+                            backend.repository.upsertNoteWithMedia(
+                                id = null,
                                 rawContent = _draft.value,
                                 capsuleType = _selectedCapsuleType.value,
                                 inputMethod = resolveNavInputMethod(),
                                 source = source,
+                                items = mediaDraftsFromState(),
                             ).map { }
                         }
                     } else {
@@ -1299,9 +1471,11 @@ class FlashNoteViewModel(
                                 Result.failure(IllegalStateException("todo_to_note_confirm_required"))
                             loadedMode == ContentModeValues.TODO &&
                                 editorMode == ContentModeValues.NOTE ->
-                                backend.repository.convertTodoCapsuleToNote(
+                                backend.repository.updateExistingNoteWithMedia(
                                     initialEditNoteId,
+                                    _draft.value,
                                     _selectedCapsuleType.value,
+                                    mediaDraftsFromState(),
                                 )
                             editorMode == ContentModeValues.TODO ->
                                 backend.repository.replaceTodoItems(
@@ -1310,10 +1484,11 @@ class FlashNoteViewModel(
                                     _selectedCapsuleType.value,
                                 )
                             else ->
-                                backend.repository.updateExisting(
+                                backend.repository.updateExistingNoteWithMedia(
                                     initialEditNoteId,
                                     _draft.value,
                                     _selectedCapsuleType.value,
+                                    mediaDraftsFromState(),
                                 )
                         }
                     }
@@ -1371,6 +1546,16 @@ class FlashNoteViewModel(
                 getApplication<Application>().getString(R.string.flash_note_error_empty)
             is EmptyTodoItemsException ->
                 getApplication<Application>().getString(R.string.todo_empty_error)
+            is IllegalStateException ->
+                when {
+                    e.message == "todo_mode_media_not_supported" ->
+                        getApplication<Application>().getString(R.string.flash_note_media_not_supported_for_todo)
+                    e.message?.startsWith("invalid_media_reference:") == true ||
+                        e.message?.startsWith("missing_media_reference:") == true ->
+                        getApplication<Application>().getString(R.string.flash_note_media_reference_invalid)
+                    else ->
+                        getApplication<Application>().getString(R.string.flash_note_error_save_failed)
+                }
             else ->
                 getApplication<Application>().getString(R.string.flash_note_error_save_failed)
         }
@@ -1449,9 +1634,10 @@ class FlashNoteListViewModel(
             combine(
                 backend.repository.observeActiveDesc(),
                 backend.repository.observeTodoProgressAll(),
+                backend.repository.observeActiveFirstMediaUris(),
                 _capsuleTypeFilter,
                 searchDebounced,
-            ) { capsules, todoProgressMap, typeKey, search ->
+            ) { capsules, todoProgressMap, mediaMap, typeKey, search ->
                 capsules.asSequence()
                     .filter { typeKey == CapsuleTypeValues.ALL || it.capsuleType == typeKey }
                     .filter {
@@ -1462,6 +1648,7 @@ class FlashNoteListViewModel(
                         capsule.toFlashNoteItem().copy(
                             todoTotalCount = progress?.totalCount,
                             todoCompletedCount = progress?.completedCount,
+                            firstMediaUri = mediaMap[capsule.id],
                         )
                     }
                     .toList()
