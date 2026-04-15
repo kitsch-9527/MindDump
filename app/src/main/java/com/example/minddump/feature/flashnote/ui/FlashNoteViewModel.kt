@@ -1648,7 +1648,9 @@ class FlashNoteListViewModel(
                         capsule.toFlashNoteItem().copy(
                             todoTotalCount = progress?.totalCount,
                             todoCompletedCount = progress?.completedCount,
-                            firstMediaUri = mediaMap[capsule.id],
+                            firstMediaUri = mediaMap[capsule.id].takeUnless {
+                                capsule.contentMode == ContentModeValues.TODO
+                            },
                         )
                     }
                     .toList()
