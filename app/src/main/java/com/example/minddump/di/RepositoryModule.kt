@@ -12,12 +12,16 @@ import com.example.minddump.feature.notification.ReminderScheduler
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.FlashNoteDao
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
+import com.example.minddump.feature.flashnote.ui.MarkwonFactory
 import com.example.minddump.trigger.data.TriggerRouterImpl
 import com.example.minddump.trigger.domain.TriggerRouter
 
 object RepositoryModule {
     @Volatile
     private var database: MindDumpDatabase? = null
+
+    @Volatile
+    private var markwonFactory: MarkwonFactory? = null
 
     fun provideTriggerRouter(): TriggerRouter = TriggerRouterImpl()
 
@@ -47,6 +51,7 @@ object RepositoryModule {
 
     fun provideCapsuleRepository(context: Context): CapsuleRepository =
         CapsuleRepository(
+            provideMindDumpDatabase(context),
             provideFlashCapsuleDao(context),
             provideTodoItemDao(context),
             provideCapsuleMediaItemDao(context),
@@ -70,5 +75,12 @@ object RepositoryModule {
             provideCapsuleRepository(app),
             provideReminderRepository(app),
         )
+    }
+
+    fun provideMarkwonFactory(context: Context): MarkwonFactory {
+        val app = context.applicationContext
+        return markwonFactory ?: synchronized(this) {
+            markwonFactory ?: MarkwonFactory(app).also { markwonFactory = it }
+        }
     }
 }

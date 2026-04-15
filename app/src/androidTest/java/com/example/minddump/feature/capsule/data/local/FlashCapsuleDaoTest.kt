@@ -4,6 +4,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.minddump.feature.capsule.data.CapsuleRepository
+import com.example.minddump.feature.capsule.data.MediaDraft
+import com.example.minddump.feature.capsule.data.TodoLineDraft
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -12,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -124,7 +127,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertNew_rejectsBlank() = runBlocking {
-        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
         assertTrue(repo.insertNew("  \n", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "app").isFailure)
     }
 
@@ -179,7 +182,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertNew_persists() = runBlocking {
-        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
         val before = System.currentTimeMillis()
         val result = repo.insertNew(
             "body",
@@ -200,7 +203,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertTodoCapsule_splitsLinesAndCreatesTodoItems() = runBlocking {
-        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
         val result = repo.insertTodoCapsule(
             rawContent = "买牛奶\n  \n交电费\n 给医生打电话 ",
             capsuleType = CapsuleTypeValues.YELLOW,
@@ -220,7 +223,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_convertTodoCapsuleToNote_mergesPlainLinesWithoutCheckboxMarkers() = runBlocking {
-        val repo = CapsuleRepository(capsuleDao, db.todoItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
         val result = repo.insertTodoCapsule(
             rawContent = "任务A\n任务B",
             capsuleType = CapsuleTypeValues.GREEN,
@@ -237,5 +240,261 @@ class FlashCapsuleDaoTest {
         assertEquals(CapsuleTypeValues.BLUE, row.capsuleType)
         assertEquals("任务A\n任务B", row.content)
         assertTrue(db.todoItemDao().listByCapsuleIdSync(capsuleId).isEmpty())
+    }
+
+    @Test
+    fun repository_upsertNoteWithMedia_rewritesTempMarkdownRefsToPersistedIdsAndValidationPasses() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val tempToken = "temp-androidtest-1"
+        val markdown = "Intro ![shot](minddump-media://$tempToken) tail"
+        val result = repo.upsertNoteWithMedia(
+            id = null,
+            rawContent = markdown,
+            capsuleType = CapsuleTypeValues.YELLOW,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "androidTest",
+            items = listOf(
+                MediaDraft(
+                    tempRef = tempToken,
+                    uri = "file:///android_asset/placeholder.png",
+                    mimeType = "image/png",
+                ),
+            ),
+        )
+        assertTrue(result.isSuccess)
+        val capsuleId = result.getOrThrow()
+        val row = capsuleDao.getById(capsuleId)!!
+        assertFalse(row.content.contains(tempToken))
+        val mediaRows = db.capsuleMediaItemDao().listByCapsuleIdSync(capsuleId)
+        assertEquals(1, mediaRows.size)
+        val persistedId = mediaRows[0].id
+        assertTrue(row.content.contains("minddump-media://$persistedId"))
+        assertTrue(repo.validateMarkdownMediaReferences(row.content, capsuleId).isSuccess)
+    }
+
+    @Test
+    fun repository_validateMarkdownMediaReferences_failsWhenTokenIsNotNumericId() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val capsuleId = repo.insertNew(
+            "plain note",
+            CapsuleTypeValues.GREEN,
+            InputMethodValues.MANUAL,
+            "androidTest",
+        ).getOrThrow()
+        val invalid = repo.validateMarkdownMediaReferences(
+            "![](minddump-media://not-a-valid-id-token)",
+            capsuleId,
+        )
+        assertTrue(invalid.isFailure)
+        assertEquals(
+            "invalid_media_reference:not-a-valid-id-token",
+            invalid.exceptionOrNull()?.message,
+        )
+    }
+
+    @Test
+    fun repository_validateMarkdownMediaReferences_failsWhenReferencedIdNotInCapsuleMedia() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val capsuleId = repo.insertNew(
+            "plain note",
+            CapsuleTypeValues.BLUE,
+            InputMethodValues.MANUAL,
+            "androidTest",
+        ).getOrThrow()
+        val missing = repo.validateMarkdownMediaReferences(
+            "![](minddump-media://999999)",
+            capsuleId,
+        )
+        assertTrue(missing.isFailure)
+        assertEquals(
+            "missing_media_reference:999999",
+            missing.exceptionOrNull()?.message,
+        )
+    }
+
+    @Test
+    fun repository_upsertNoteWithMedia_rollsBackWhenInvalidReferenceDetected() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val beforeCapsules = capsuleDao.observeActiveDesc().first().size
+        val result = repo.upsertNoteWithMedia(
+            id = null,
+            rawContent = "bad ref ![](minddump-media://not-a-valid-id-token)",
+            capsuleType = CapsuleTypeValues.BLUE,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "androidTest",
+            items = listOf(
+                MediaDraft(
+                    tempRef = "temp-rollback-1",
+                    uri = "file:///android_asset/placeholder.png",
+                    mimeType = "image/png",
+                ),
+            ),
+        )
+
+        assertTrue(result.isFailure)
+        assertEquals(
+            "invalid_media_reference:not-a-valid-id-token",
+            result.exceptionOrNull()?.message,
+        )
+        val afterCapsules = capsuleDao.observeActiveDesc().first().size
+        assertEquals(beforeCapsules, afterCapsules)
+    }
+
+    @Test
+    fun repository_replaceTodoItems_clearsPersistedMediaRows() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val tempToken = "temp-to-todo-1"
+        val capsuleId = repo.upsertNoteWithMedia(
+            id = null,
+            rawContent = "note ![a](minddump-media://$tempToken)",
+            capsuleType = CapsuleTypeValues.GREEN,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "androidTest",
+            items = listOf(
+                MediaDraft(
+                    tempRef = tempToken,
+                    uri = "file:///android_asset/placeholder.png",
+                    mimeType = "image/png",
+                ),
+            ),
+        ).getOrThrow()
+        assertEquals(1, db.capsuleMediaItemDao().listByCapsuleIdSync(capsuleId).size)
+
+        val replace = repo.replaceTodoItems(
+            capsuleId = capsuleId,
+            lines = listOf(
+                com.example.minddump.feature.capsule.data.TodoLineDraft(
+                    text = "todo line",
+                    isDone = false,
+                ),
+            ),
+            capsuleType = CapsuleTypeValues.ORANGE,
+        )
+
+        assertTrue(replace.isSuccess)
+        val row = capsuleDao.getById(capsuleId)!!
+        assertEquals(ContentModeValues.TODO, row.contentMode)
+        assertTrue(db.capsuleMediaItemDao().listByCapsuleIdSync(capsuleId).isEmpty())
+    }
+
+    @Test
+    fun repository_replaceTodoItems_failsWhenTodoLineContainsMinddumpMediaRef() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val capsuleId = repo.insertNew(
+            "plain note",
+            CapsuleTypeValues.GREEN,
+            InputMethodValues.MANUAL,
+            "androidTest",
+        ).getOrThrow()
+        val result = repo.replaceTodoItems(
+            capsuleId = capsuleId,
+            lines = listOf(
+                TodoLineDraft(
+                    text = "buy milk ![ref](minddump-media://42)",
+                    isDone = false,
+                ),
+            ),
+            capsuleType = CapsuleTypeValues.ORANGE,
+        )
+        assertTrue(result.isFailure)
+        assertEquals(
+            "todo_mode_media_not_supported",
+            result.exceptionOrNull()?.message,
+        )
+        val row = capsuleDao.getById(capsuleId)!!
+        assertEquals(ContentModeValues.NOTE, row.contentMode)
+    }
+
+    @Test
+    fun repository_insertTodoCapsule_lines_failsWhenLineContainsMinddumpMediaRef() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val result = repo.insertTodoCapsule(
+            lines = listOf(
+                TodoLineDraft(
+                    text = "![](minddump-media://1)",
+                    isDone = false,
+                ),
+            ),
+            capsuleType = CapsuleTypeValues.ORANGE,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "androidTest",
+        )
+        assertTrue(result.isFailure)
+        assertEquals(
+            "todo_mode_media_not_supported",
+            result.exceptionOrNull()?.message,
+        )
+    }
+
+    @Test
+    fun repository_upsertNoteWithMedia_updateRollback_keepsPreviousStateWhenValidationFails() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val tempToken = "temp-update-rollback-1"
+        val capsuleId = repo.upsertNoteWithMedia(
+            id = null,
+            rawContent = "ok ![](minddump-media://$tempToken)",
+            capsuleType = CapsuleTypeValues.BLUE,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "androidTest",
+            items = listOf(
+                MediaDraft(
+                    tempRef = tempToken,
+                    uri = "file:///android_asset/placeholder.png",
+                    mimeType = "image/png",
+                ),
+            ),
+        ).getOrThrow()
+        val before = capsuleDao.getById(capsuleId)!!
+        val beforeMedia = db.capsuleMediaItemDao().listByCapsuleIdSync(capsuleId)
+        assertEquals(1, beforeMedia.size)
+
+        val failed = repo.upsertNoteWithMedia(
+            id = capsuleId,
+            rawContent = "broken ![](minddump-media://not-a-valid-id-token)",
+            capsuleType = CapsuleTypeValues.GREEN,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "androidTest",
+            items = listOf(
+                MediaDraft(
+                    tempRef = "temp-new",
+                    uri = "file:///android_asset/another.png",
+                    mimeType = "image/png",
+                ),
+            ),
+        )
+        assertTrue(failed.isFailure)
+        assertEquals(
+            "invalid_media_reference:not-a-valid-id-token",
+            failed.exceptionOrNull()?.message,
+        )
+
+        val after = capsuleDao.getById(capsuleId)!!
+        val afterMedia = db.capsuleMediaItemDao().listByCapsuleIdSync(capsuleId)
+        assertEquals(before.content, after.content)
+        assertEquals(before.capsuleType, after.capsuleType)
+        assertEquals(beforeMedia.map { it.id }, afterMedia.map { it.id })
+        assertEquals(beforeMedia.map { it.uri }, afterMedia.map { it.uri })
+    }
+
+    @Test
+    fun repository_replaceMediaItems_failsInTodoModeWithTodoModeMediaNotSupported() = runBlocking {
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val todoCapsuleId = repo.insertTodoCapsule(
+            rawContent = "single todo line",
+            capsuleType = CapsuleTypeValues.YELLOW,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "androidTest",
+        ).getOrThrow()
+        val replace = repo.replaceMediaItems(
+            todoCapsuleId,
+            listOf(
+                MediaDraft(
+                    uri = "file:///tmp/x.png",
+                    mimeType = "image/png",
+                ),
+            ),
+        )
+        assertTrue(replace.isFailure)
+        assertEquals("todo_mode_media_not_supported", replace.exceptionOrNull()?.message)
     }
 }

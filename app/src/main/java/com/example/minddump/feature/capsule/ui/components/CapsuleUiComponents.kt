@@ -162,14 +162,17 @@ fun CapsuleStripCard(
 @Composable
 fun CapsuleCard(
     modifier: Modifier = Modifier,
+    contentPadding: Dp = 16.dp,
+    /** Use 0 when the card sits above another surface (e.g. IME toolbar) to avoid a shadow band. */
+    elevation: Dp = 6.dp,
     content: @Composable () -> Unit,
 ) {
     Card(
         modifier = modifier,
         shape = CapsuleUiTokens.Shape.Panel,
         colors = CardDefaults.cardColors(containerColor = CapsuleUiColorTokens.surfacePanel()),
-        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-        content = { Box(modifier = Modifier.padding(16.dp)) { content() } },
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation),
+        content = { Box(modifier = Modifier.padding(contentPadding)) { content() } },
     )
 }
 

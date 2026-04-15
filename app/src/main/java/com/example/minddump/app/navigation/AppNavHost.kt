@@ -48,6 +48,7 @@ import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
 import com.example.minddump.feature.flashnote.ui.FlashNoteScreen
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.ui.CapsuleQuickInputUi
+import com.example.minddump.feature.flashnote.ui.FlashNoteMarkdownSurfaceMode
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
 import com.example.minddump.settings.AccessibilityStatusChecker
@@ -65,7 +66,7 @@ private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_SPEECH_RECOGNITION_TEST = "speech_recognition_test"
 private const val ROUTE_FLASH_NOTE = "flash_note/{source}/{traceId}"
 private const val ROUTE_FLASH_NOTE_LIST = "flash_note_list"
-private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}"
+private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}?markdownSurface={markdownSurface}"
 private const val ROUTE_CAPSULE_TRASH = "capsule_trash"
 
 private const val THIRTY_DAYS_MS: Long = 30L * 24 * 60 * 60 * 1000
@@ -299,13 +300,21 @@ fun AppNavHost(
         }
         composable(
             route = ROUTE_FLASH_NOTE_EDIT,
-            arguments = listOf(navArgument("noteId") { type = NavType.LongType })
+            arguments = listOf(
+                navArgument("noteId") { type = NavType.LongType },
+                navArgument("markdownSurface") {
+                    type = NavType.StringType
+                    defaultValue = "edit"
+                },
+            ),
         ) { entry ->
             val noteId = entry.arguments?.getLong("noteId") ?: return@composable
+            val markdownSurfaceArg = entry.arguments?.getString("markdownSurface")
             FlashNoteEditorRoute(
                 source = "",
                 traceId = "edit-$noteId",
                 editNoteId = noteId,
+                initialMarkdownSurfaceNav = markdownSurfaceArg,
             )
         }
     }
@@ -316,6 +325,7 @@ private fun FlashNoteEditorRoute(
     source: String,
     traceId: String,
     editNoteId: Long?,
+    initialMarkdownSurfaceNav: String? = null,
 ) {
     val context = LocalContext.current
     val sourceHomeText = stringResource(R.string.flash_note_source_home)
@@ -340,6 +350,11 @@ private fun FlashNoteEditorRoute(
             reminderRepository = AppModule.reminderRepository,
         )
     )
+    LaunchedEffect(key, initialMarkdownSurfaceNav) {
+        vm.onMarkdownSurfaceModeChange(
+            FlashNoteMarkdownSurfaceMode.fromNavArgument(initialMarkdownSurfaceNav),
+        )
+    }
     val draft by vm.draft.collectAsState()
     val todoRows by vm.todoRows.collectAsState()
     val isSaving by vm.isSaving.collectAsState()
@@ -347,6 +362,7 @@ private fun FlashNoteEditorRoute(
     val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
     val isVoiceListening by vm.isVoiceListening.collectAsState()
     val editorMode by vm.editorMode.collectAsState()
+    val markdownSurfaceMode by vm.markdownSurfaceMode.collectAsState()
     val requiresNoteToTodoMediaConfirm by vm.requiresNoteToTodoMediaConfirm.collectAsState()
     val noteMediaItems by vm.noteMediaItems.collectAsState()
     val reminders by vm.reminders.collectAsState()
@@ -389,12 +405,16 @@ private fun FlashNoteEditorRoute(
         titleText = titleText,
         draft = draft,
         onDraftChange = vm::onDraftChange,
+        markdownSurfaceMode = markdownSurfaceMode,
+        onMarkdownSurfaceModeChange = vm::onMarkdownSurfaceModeChange,
         todoRows = todoRows,
         onTodoRowTextChange = vm::onTodoRowTextChange,
         onTodoRowToggle = vm::onTodoRowToggle,
         onAddTodoRow = vm::onAddTodoRow,
         noteMediaItems = noteMediaItems,
         onRemoveMedia = vm::onRemoveMedia,
+        onMoveMediaUp = vm::onMoveMediaUp,
+        onMoveMediaDown = vm::onMoveMediaDown,
         isSaving = isSaving,
         errorMessage = error,
         editorMode = editorMode,

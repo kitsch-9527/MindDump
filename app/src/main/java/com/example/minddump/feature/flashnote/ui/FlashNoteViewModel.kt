@@ -67,11 +67,14 @@ class FlashNoteViewModel(
     newNoteDisplaySource: String?,
     private val enableOverlayAutoSave: Boolean = false,
     private val reminderRepository: ReminderRepository? = null,
+    /** When non-null (instrumentation tests), overrides volume idle auto-save delay. */
+    private val overlayVolumeIdleAutosaveMsForTests: Long? = null,
 ) : AndroidViewModel(application) {
 
     private val isCapsuleBackend: Boolean = backend is QuickCaptureBackend.Capsules
 
-    private var overlayVolumeIdleAutosaveMs: Long = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+    private var overlayVolumeIdleAutosaveMs: Long =
+        overlayVolumeIdleAutosaveMsForTests ?: DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 
     private val overlaySourceLabel: String? =
         if (enableOverlayAutoSave && initialEditNoteId == null) newNoteDisplaySource else null
@@ -98,13 +101,18 @@ class FlashNoteViewModel(
 
     private val _editorMode = MutableStateFlow(ContentModeValues.NOTE)
     val editorMode: StateFlow<String> = _editorMode.asStateFlow()
+
+    private val _markdownSurfaceMode = MutableStateFlow(FlashNoteMarkdownSurfaceMode.EDIT)
+    val markdownSurfaceMode: StateFlow<FlashNoteMarkdownSurfaceMode> =
+        _markdownSurfaceMode.asStateFlow()
     private val _loadedContentMode = MutableStateFlow(ContentModeValues.NOTE)
     private val _pendingCapsuleTypeToConfirm = MutableStateFlow<String?>(null)
+    /** Eager sharing: dialog gating must not depend on UI having subscribed first (WhileSubscribed would keep [false] until a collector appears). */
     val requiresNoteToTodoMediaConfirm: StateFlow<Boolean> =
         combine(_pendingCapsuleTypeToConfirm, _noteMediaItems) { pending, media ->
             pending == CapsuleTypeValues.ORANGE && media.isNotEmpty()
         }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val requiresTodoToNoteConversionConfirm: StateFlow<Boolean> = combine(
         _editorMode,
         _loadedContentMode,
@@ -113,7 +121,7 @@ class FlashNoteViewModel(
             initialEditNoteId != null &&
             loadedMode == ContentModeValues.TODO &&
             editorMode == ContentModeValues.NOTE
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _isVoiceListening = MutableStateFlow(false)
     val isVoiceListening: StateFlow<Boolean> = _isVoiceListening.asStateFlow()
@@ -370,6 +378,7 @@ class FlashNoteViewModel(
         _loadedContentMode.value = capsule.contentMode
         _editorMode.value = capsule.contentMode
         if (capsule.contentMode == ContentModeValues.TODO) {
+            _markdownSurfaceMode.value = FlashNoteMarkdownSurfaceMode.EDIT
             _noteMediaItems.value = emptyList()
             val todos = (backend as? QuickCaptureBackend.Capsules)
                 ?.repository
@@ -433,7 +442,7 @@ class FlashNoteViewModel(
         if (pending != CapsuleTypeValues.ORANGE) return
         _pendingCapsuleTypeToConfirm.value = null
         _noteMediaItems.value = emptyList()
-        _draft.value = clearMarkdownMediaReferences(_draft.value)
+        _draft.value = MarkdownMediaAdapter.clearAllReferences(_draft.value)
         applyCapsuleTypeChange(pending)
     }
 
@@ -454,6 +463,9 @@ class FlashNoteViewModel(
         _selectedCapsuleType.value = type
         _editorMode.value =
             if (type == CapsuleTypeValues.ORANGE) ContentModeValues.TODO else ContentModeValues.NOTE
+        if (_editorMode.value == ContentModeValues.TODO) {
+            _markdownSurfaceMode.value = FlashNoteMarkdownSurfaceMode.EDIT
+        }
         val modeChanged = previousMode != _editorMode.value
         _errorMessage.value = null
         if (type == CapsuleTypeValues.ORANGE && previous != CapsuleTypeValues.ORANGE) {
@@ -852,6 +864,10 @@ class FlashNoteViewModel(
         scheduleNavEditAutoSaveIfNeeded()
     }
 
+    fun onMarkdownSurfaceModeChange(mode: FlashNoteMarkdownSurfaceMode) {
+        _markdownSurfaceMode.value = mode
+    }
+
     fun onDraftChange(text: String) {
         if (isCapsuleBackend && _editorMode.value == ContentModeValues.TODO) return
         _draft.value = text
@@ -922,21 +938,57 @@ class FlashNoteViewModel(
         scheduleNavEditAutoSaveIfNeeded()
     }
 
+    fun onMoveMediaUp(item: FlashMediaEditorItem) {
+        reorderMediaByOffset(item, offset = -1)
+    }
+
+    fun onMoveMediaDown(item: FlashMediaEditorItem) {
+        reorderMediaByOffset(item, offset = 1)
+    }
+
     private fun insertMarkdownMediaReference(token: String, altText: String) {
-        val current = _draft.value.trimEnd()
-        val snippet = "![${altText}](minddump-media://$token)"
-        _draft.value = if (current.isBlank()) {
-            snippet
-        } else {
-            "$current\n$snippet"
+        _draft.value = MarkdownMediaAdapter.appendReference(
+            markdown = _draft.value,
+            token = token,
+            altText = altText,
+        )
+    }
+
+    private fun reorderMediaByOffset(item: FlashMediaEditorItem, offset: Int) {
+        if (!isCapsuleBackend) return
+        val current = _noteMediaItems.value.toMutableList()
+        val fromIndex = current.indexOfFirst {
+            it.id == item.id && it.tempRef == item.tempRef && it.uri == item.uri
         }
+        if (fromIndex < 0) return
+        val target = (fromIndex + offset).coerceIn(0, current.lastIndex)
+        if (target == fromIndex) return
+        val moved = current.removeAt(fromIndex)
+        current.add(target, moved)
+        val reordered = current.mapIndexed { index, media -> media.copy(sortOrder = index) }
+        _noteMediaItems.value = reordered
+        val orderedTokens = reordered.mapNotNull { mediaToken(it) }
+        _draft.value = MarkdownMediaAdapter.rebuildReferencesInOrder(
+            markdown = _draft.value,
+            orderedTokens = orderedTokens,
+        )
+        _errorMessage.value = null
+        if (overlaySourceLabel != null) {
+            scheduleOverlayDebouncedSave()
+            scheduleVolumeKeyIdleAutosaveIfNeeded()
+        }
+        scheduleNavEditAutoSaveIfNeeded()
     }
 
     private fun removeMarkdownMediaReference(token: String) {
-        val escaped = Regex.escape(token)
-        val regex = Regex("!\\[[^\\]]*\\]\\(minddump-media://$escaped\\)\\n?")
-        _draft.value = _draft.value.replace(regex, "").trimEnd()
+        _draft.value = MarkdownMediaAdapter.removeReferencesByToken(
+            markdown = _draft.value,
+            token = token,
+        )
     }
+
+    private fun mediaToken(item: FlashMediaEditorItem): String? =
+        item.id?.toString() ?: item.tempRef?.takeIf { it.isNotBlank() }
 
     private fun syncDraftFromTodoRows() {
         _draft.value = _todoRows.value.joinToString("\n") { it.text }
@@ -944,11 +996,6 @@ class FlashNoteViewModel(
 
     private fun parseDraftTodoLines(raw: String): List<String> =
         raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-
-private fun clearMarkdownMediaReferences(content: String): String {
-    val mediaRegex = Regex("!\\[[^\\]]*\\]\\(minddump-media://[^\\)]+\\)\\n?")
-    return content.replace(mediaRegex, "").trimEnd()
-}
 
     private fun ensureTodoRowsFromDraftOrBlank() {
         if (_todoRows.value.isNotEmpty()) return
@@ -1256,7 +1303,8 @@ private fun clearMarkdownMediaReferences(content: String): String {
             lastPersistedTrimmed = null
             lastOverlayCapsulesFingerprint = null
             overlayDraftContentMode = ContentModeValues.NOTE
-            overlayVolumeIdleAutosaveMs = DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+            overlayVolumeIdleAutosaveMs =
+                overlayVolumeIdleAutosaveMsForTests ?: DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
             _draft.value = ""
             _todoRows.value = emptyList()
             _noteMediaItems.value = emptyList()
@@ -1265,6 +1313,7 @@ private fun clearMarkdownMediaReferences(content: String): String {
             _editorMode.value = ContentModeValues.NOTE
             _loadedContentMode.value = ContentModeValues.NOTE
             _pendingCapsuleTypeToConfirm.value = null
+            _markdownSurfaceMode.value = FlashNoteMarkdownSurfaceMode.EDIT
         }
         pendingVoiceWavPath = null
         scheduleDecodeRecordingWaveform(null)
@@ -1607,6 +1656,7 @@ class FlashNoteViewModelFactory(
             newNoteDisplaySource,
             enableOverlayAutoSave,
             reminderRepository,
+            overlayVolumeIdleAutosaveMsForTests = null,
         ) as T
     }
 }

@@ -1,22 +1,27 @@
 package com.example.minddump.feature.flashnote
 
 import android.app.Application
+import android.net.Uri
+import android.util.Base64
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_HOME_LIST
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
+import com.example.minddump.feature.capsule.data.CapsuleRepository
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
-import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -156,7 +161,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
             null,
             TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true,
-            idleAutosaveMs = 50L
+            overlayVolumeIdleAutosaveMsForTests = 50L,
         )
         vm.onDraftChange("idle persist")
         delay(120)
@@ -177,7 +182,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
         vm.onDraftChange("first session")
         vm.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
         assertEquals(1, repository.observeAllDesc().first().size)
-        vm.resetOverlaySessionForNewTrigger(DEFAULT_VOLUME_IDLE_AUTOSAVE_MS)
+        vm.resetOverlaySessionForNewTrigger()
         assertEquals("", vm.draft.first())
         vm.onDraftChange("second session")
         delay(700)
@@ -193,10 +198,57 @@ class FlashNoteOverlayPersistenceAndroidTest {
             null,
             TRIGGER_SOURCE_TILE,
             enableOverlayAutoSave = true,
-            idleAutosaveMs = 50L
+            overlayVolumeIdleAutosaveMsForTests = 50L,
         )
         vm.onDraftChange("tile only")
         delay(120)
         assertEquals(0, repository.observeAllDesc().first().size)
+    }
+
+    private fun writeOneByOnePngToCache(): Uri {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val bytes = Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+            Base64.DEFAULT,
+        )
+        val f = File(ctx.cacheDir, "overlay_capsule_media_${System.currentTimeMillis()}.png")
+        f.writeBytes(bytes)
+        return Uri.fromFile(f)
+    }
+
+    @Test
+    fun overlayFlush_capsule_restoresMediaWhenEditingSameCapsule() = runBlocking {
+        val capsuleRepo = CapsuleRepository(
+            db,
+            db.flashCapsuleDao(),
+            db.todoItemDao(),
+            db.capsuleMediaItemDao(),
+        )
+        val vmSave = FlashNoteViewModel(
+            app,
+            QuickCaptureBackend.Capsules(capsuleRepo),
+            initialEditNoteId = null,
+            newNoteDisplaySource = TRIGGER_SOURCE_VOLUME_KEY,
+            enableOverlayAutoSave = true,
+        )
+        vmSave.onDraftChange("overlay capsule with image")
+        vmSave.onAddPickedMedia(listOf(writeOneByOnePngToCache()))
+        vmSave.flushOverlayDraftNow(TRIGGER_SOURCE_VOLUME_KEY)
+        val capsuleId = db.flashCapsuleDao().observeActiveDesc().first().first().id
+
+        val vmReload = FlashNoteViewModel(
+            app,
+            QuickCaptureBackend.Capsules(capsuleRepo),
+            initialEditNoteId = capsuleId,
+            newNoteDisplaySource = TRIGGER_SOURCE_HOME_LIST,
+            enableOverlayAutoSave = false,
+        )
+        var waited = 0
+        while (vmReload.noteMediaItems.value.isEmpty() && waited < 3_000) {
+            delay(20)
+            waited += 20
+        }
+        assertEquals(1, vmReload.noteMediaItems.value.size)
+        assertTrue(vmReload.draft.value.contains("minddump-media://"))
     }
 }

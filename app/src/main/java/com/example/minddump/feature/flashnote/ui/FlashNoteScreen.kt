@@ -1,24 +1,31 @@
 package com.example.minddump.feature.flashnote.ui
 
-import android.net.Uri
-import android.widget.ImageView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Card
@@ -27,23 +34,37 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.ui.components.CapsuleColorPickerRow
-import com.example.minddump.feature.capsule.ui.components.CapsuleInputBar
 import com.example.minddump.feature.capsule.ui.components.CapsuleRecordButton
 import com.example.minddump.feature.capsule.ui.components.CapsuleRecordButtonState
 import com.example.minddump.feature.capsule.ui.components.CapsuleCard
@@ -57,18 +78,26 @@ import com.example.minddump.feature.capsule.ui.ReminderListUi
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
+
+/** Gap between the Markdown input surface and the attachment strip; mirrored as the card bottom inset. */
+private val FlashNoteEditorMediaStripSpacing = 4.dp
 
 @Composable
 fun FlashNoteScreen(
     titleText: String,
     draft: String,
     onDraftChange: (String) -> Unit,
+    markdownSurfaceMode: FlashNoteMarkdownSurfaceMode = FlashNoteMarkdownSurfaceMode.EDIT,
+    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit = {},
     todoRows: List<FlashTodoEditorRow> = emptyList(),
     onTodoRowTextChange: (Long, String) -> Unit = { _, _ -> },
     onTodoRowToggle: (Long) -> Unit = {},
     onAddTodoRow: () -> Unit = {},
     noteMediaItems: List<FlashMediaEditorItem> = emptyList(),
     onRemoveMedia: (FlashMediaEditorItem) -> Unit = {},
+    onMoveMediaUp: (FlashMediaEditorItem) -> Unit = {},
+    onMoveMediaDown: (FlashMediaEditorItem) -> Unit = {},
     isSaving: Boolean,
     errorMessage: String?,
     isOverlay: Boolean = false,
@@ -88,40 +117,90 @@ fun FlashNoteScreen(
     onConfirmNoteToTodoWithMedia: () -> Unit = {},
     onDismissNoteToTodoMediaConfirm: () -> Unit = {},
 ) {
+    val configuration = LocalConfiguration.current
+    val overlayMarkdownMaxHeight = remember(configuration.screenHeightDp) {
+        (configuration.screenHeightDp * 0.5f).roundToInt().coerceIn(320, 680).dp
+    }
+    val overlayMarkdownMinHeight = remember(configuration.screenHeightDp) {
+        if (configuration.screenHeightDp >= 720) 196.dp else 160.dp
+    }
+    val canShowMarkdownToolbar =
+        editorMode != ContentModeValues.TODO &&
+            markdownSurfaceMode == FlashNoteMarkdownSurfaceMode.EDIT
+    val toolbarPickImages = capsuleQuickInput?.run {
+        onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
+    }
+    val qi = capsuleQuickInput
+    val voiceSamples: FloatArray? =
+        if (qi != null && showVoiceWaveformStrip && (!isOverlay || !pureEditMode)) {
+            when {
+                qi.isVoiceListening -> voiceWaveform
+                voiceRecordingFileWaveform.isNotEmpty() -> voiceRecordingFileWaveform
+                else -> null
+            }
+        } else {
+            null
+        }
+    val voiceStripListening = qi?.isVoiceListening == true
+    val voiceBarColor =
+        qi?.selectedType?.let { capsuleTypeColor(it) } ?: MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+    /** Waveform stays at the physical bottom; when the IME is open it would sit under the keyboard — hide it. */
+    val voiceSamplesForChrome = voiceSamples?.takeUnless { keyboardVisible }
     if (!isOverlay) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .imePadding(),
         ) {
-            FlashNoteContent(
-                titleText = titleText,
-                note = draft,
-                onNoteChange = onDraftChange,
-                todoRows = todoRows,
-                onTodoRowTextChange = onTodoRowTextChange,
-                onTodoRowToggle = onTodoRowToggle,
-                onAddTodoRow = onAddTodoRow,
-                noteMediaItems = noteMediaItems,
-                onRemoveMedia = onRemoveMedia,
-                isSaving = isSaving,
-                errorMessage = errorMessage,
-                editorMode = editorMode,
-                isOverlay = isOverlay,
-                pureEditMode = pureEditMode,
-                onPureEditModeChange = onPureEditModeChange,
-                capsuleQuickInput = capsuleQuickInput,
-                reminders = reminders,
-                voiceWaveform = voiceWaveform,
-                voiceRecordingFileWaveform = voiceRecordingFileWaveform,
-                voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
-                showVoiceWaveformStrip = showVoiceWaveformStrip,
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
-                textFieldExpandsInColumn = true,
-            )
+                    .imePadding()
+                    .navigationBarsPadding(),
+            ) {
+                FlashNoteContent(
+                    titleText = titleText,
+                    note = draft,
+                    onNoteChange = onDraftChange,
+                    markdownSurfaceMode = markdownSurfaceMode,
+                    onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
+                    todoRows = todoRows,
+                    onTodoRowTextChange = onTodoRowTextChange,
+                    onTodoRowToggle = onTodoRowToggle,
+                    onAddTodoRow = onAddTodoRow,
+                    noteMediaItems = noteMediaItems,
+                    onRemoveMedia = onRemoveMedia,
+                    onMoveMediaUp = onMoveMediaUp,
+                    onMoveMediaDown = onMoveMediaDown,
+                    isSaving = isSaving,
+                    errorMessage = errorMessage,
+                    editorMode = editorMode,
+                    isOverlay = isOverlay,
+                    pureEditMode = pureEditMode,
+                    onPureEditModeChange = onPureEditModeChange,
+                    capsuleQuickInput = capsuleQuickInput,
+                    reminders = reminders,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    textFieldExpandsInColumn = true,
+                    showInlineMarkdownToolbar = false,
+                )
+                FlashNoteBottomEditingChrome(
+                    markdownToolbarVisible = canShowMarkdownToolbar,
+                    markdownToolbarEnabled = !isSaving,
+                    onPickImages = toolbarPickImages,
+                    horizontalPadding = 16.dp,
+                    voiceSamples = voiceSamplesForChrome,
+                    voiceListening = voiceStripListening,
+                    voicePlaybackPath = voiceRecordingPlaybackPath,
+                    voiceBarColor = voiceBarColor,
+                    chromeModifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         if (requiresNoteToTodoMediaConfirm) {
             NoteToTodoMediaConfirmDialog(
@@ -132,45 +211,91 @@ fun FlashNoteScreen(
         return
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopEnd,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding()
+            .navigationBarsPadding(),
     ) {
-        CapsuleCard(
+        Box(
             modifier = Modifier
-                .padding(top = 48.dp)
-                .padding(horizontal = 12.dp)
+                .weight(1f)
                 .fillMaxWidth(),
+            contentAlignment = Alignment.TopEnd,
         ) {
-            FlashNoteContent(
-                titleText = titleText,
-                note = draft,
-                onNoteChange = onDraftChange,
-                todoRows = todoRows,
-                onTodoRowTextChange = onTodoRowTextChange,
-                onTodoRowToggle = onTodoRowToggle,
-                onAddTodoRow = onAddTodoRow,
-                noteMediaItems = noteMediaItems,
-                onRemoveMedia = onRemoveMedia,
-                isSaving = isSaving,
-                errorMessage = errorMessage,
-                editorMode = editorMode,
-                isOverlay = true,
-                pureEditMode = pureEditMode,
-                onPureEditModeChange = onPureEditModeChange,
-                capsuleQuickInput = capsuleQuickInput,
-                reminders = reminders,
-                voiceWaveform = voiceWaveform,
-                voiceRecordingFileWaveform = voiceRecordingFileWaveform,
-                voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
-                showVoiceWaveformStrip = showVoiceWaveformStrip,
-                modifier = Modifier,
-                textFieldExpandsInColumn = false,
-                textFieldModifier = Modifier
+            CapsuleCard(
+                modifier = Modifier
+                    .padding(top = 48.dp)
+                    .padding(horizontal = 8.dp)
                     .fillMaxWidth()
-                    .heightIn(min = 140.dp, max = 280.dp),
-            )
+                    .then(
+                        if (pureEditMode) {
+                            Modifier.wrapContentHeight()
+                        } else {
+                            Modifier.fillMaxHeight()
+                        },
+                    ),
+                contentPadding = 12.dp,
+                elevation = 0.dp,
+            ) {
+                FlashNoteContent(
+                    titleText = titleText,
+                    note = draft,
+                    onNoteChange = onDraftChange,
+                    markdownSurfaceMode = markdownSurfaceMode,
+                    onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
+                    todoRows = todoRows,
+                    onTodoRowTextChange = onTodoRowTextChange,
+                    onTodoRowToggle = onTodoRowToggle,
+                    onAddTodoRow = onAddTodoRow,
+                    noteMediaItems = noteMediaItems,
+                    onRemoveMedia = onRemoveMedia,
+                    onMoveMediaUp = onMoveMediaUp,
+                    onMoveMediaDown = onMoveMediaDown,
+                    isSaving = isSaving,
+                    errorMessage = errorMessage,
+                    editorMode = editorMode,
+                    isOverlay = true,
+                    pureEditMode = pureEditMode,
+                    onPureEditModeChange = onPureEditModeChange,
+                    capsuleQuickInput = capsuleQuickInput,
+                    reminders = reminders,
+                    modifier = if (pureEditMode) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                    textFieldExpandsInColumn = false,
+                    textFieldModifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            when {
+                                noteMediaItems.isNotEmpty() ->
+                                    Modifier.heightIn(max = overlayMarkdownMaxHeight)
+                                pureEditMode ->
+                                    Modifier.heightIn(max = overlayMarkdownMaxHeight)
+                                else ->
+                                    Modifier.heightIn(
+                                        min = overlayMarkdownMinHeight,
+                                        max = overlayMarkdownMaxHeight,
+                                    )
+                            },
+                        ),
+                    showInlineMarkdownToolbar = false,
+                )
+            }
         }
+        FlashNoteBottomEditingChrome(
+            markdownToolbarVisible = canShowMarkdownToolbar,
+            markdownToolbarEnabled = !isSaving,
+            onPickImages = toolbarPickImages,
+            horizontalPadding = 8.dp,
+            voiceSamples = voiceSamplesForChrome,
+            voiceListening = voiceStripListening,
+            voicePlaybackPath = voiceRecordingPlaybackPath,
+            voiceBarColor = voiceBarColor,
+            chromeModifier = Modifier.fillMaxWidth(),
+        )
     }
     if (requiresNoteToTodoMediaConfirm) {
         NoteToTodoMediaConfirmDialog(
@@ -185,12 +310,16 @@ private fun FlashNoteContent(
     titleText: String,
     note: String,
     onNoteChange: (String) -> Unit,
+    markdownSurfaceMode: FlashNoteMarkdownSurfaceMode,
+    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
     todoRows: List<FlashTodoEditorRow>,
     onTodoRowTextChange: (Long, String) -> Unit,
     onTodoRowToggle: (Long) -> Unit,
     onAddTodoRow: () -> Unit,
     noteMediaItems: List<FlashMediaEditorItem>,
     onRemoveMedia: (FlashMediaEditorItem) -> Unit,
+    onMoveMediaUp: (FlashMediaEditorItem) -> Unit,
+    onMoveMediaDown: (FlashMediaEditorItem) -> Unit,
     isSaving: Boolean,
     errorMessage: String?,
     editorMode: String,
@@ -199,15 +328,16 @@ private fun FlashNoteContent(
     onPureEditModeChange: ((Boolean) -> Unit)?,
     capsuleQuickInput: CapsuleQuickInputUi?,
     reminders: List<ReminderListUi>,
-    voiceWaveform: FloatArray,
-    voiceRecordingFileWaveform: FloatArray,
-    voiceRecordingPlaybackPath: String?,
-    showVoiceWaveformStrip: Boolean,
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
+    showInlineMarkdownToolbar: Boolean = true,
 ) {
     val reminderDateFormat = rememberFlashNoteReminderDateFormat()
+    val configuration = LocalConfiguration.current
+    val noteEditorMediaScrollState = rememberScrollState()
+    var pendingRemoveMedia by remember { mutableStateOf<FlashMediaEditorItem?>(null) }
+    val requestRemoveMedia: (FlashMediaEditorItem) -> Unit = { pendingRemoveMedia = it }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -233,8 +363,6 @@ private fun FlashNoteContent(
                 voiceAvailable = q.voiceAvailable,
                 onVoiceToggle = q.onVoiceToggle,
                 onOpenVoiceSettings = q.onOpenVoiceSettings,
-                onPickImages = q.onPickImages,
-                mediaCount = q.mediaCount,
                 isSaving = isSaving,
                 voiceControlsVisible = !pureEditMode || !isOverlay,
                 onPureEditExit = pureEditExit,
@@ -283,16 +411,54 @@ private fun FlashNoteContent(
         }
         val accent = selectedCapsuleType?.let { capsuleTypeColor(it) }
         // Always use the checklist when in todo mode. Hiding it during overlay "pure edit"
-        // left CapsuleInputBar visible while [onDraftChange] is ignored in the ViewModel.
+        // left the note editor visible while [onDraftChange] is ignored in the ViewModel.
         val showTodoListEditorChrome = editorMode == ContentModeValues.TODO
-        val inputModifier = if (textFieldExpandsInColumn) {
+        val expandedMinInputHeight =
+            if (configuration.screenWidthDp >= 600) 300.dp else 248.dp
+        /** Markdown + attachments share one scroll viewport so the IME never squeezes the editor to zero. */
+        val noteMarkdownScrollModifier =
+            if (!showTodoListEditorChrome && (textFieldExpandsInColumn || isOverlay)) {
+                val overlayQuickEditCompact =
+                    isOverlay && pureEditMode && !textFieldExpandsInColumn
+                if (overlayQuickEditCompact) {
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(noteEditorMediaScrollState)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(noteEditorMediaScrollState)
+                }
+            } else {
+                Modifier.fillMaxWidth()
+            }
+        val todoInputModifier = if (textFieldExpandsInColumn) {
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 220.dp)
+                .weight(1f)
+                .fillMaxHeight()
+                .heightIn(min = expandedMinInputHeight)
         } else {
             textFieldModifier
         }
-        val inputMinLines = if (textFieldExpandsInColumn) 4 else 5
+        val noteMarkdownModifier =
+            if (textFieldExpandsInColumn) {
+                if (noteMediaItems.isNotEmpty()) {
+                    Modifier.fillMaxWidth()
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = expandedMinInputHeight)
+                }
+            } else {
+                textFieldModifier
+            }
+        val inputMinLines = when {
+            textFieldExpandsInColumn -> 5
+            isOverlay && pureEditMode -> 3
+            else -> 6
+        }
         val supporting: (@Composable () -> Unit)? =
             errorMessage?.let { msg ->
                 @Composable { Text(msg) }
@@ -305,48 +471,50 @@ private fun FlashNoteContent(
                 onAddRow = onAddTodoRow,
                 enabled = !isSaving,
                 accentColor = accent ?: capsuleTypeColor(CapsuleTypeValues.ORANGE),
-                modifier = inputModifier,
+                modifier = todoInputModifier,
                 errorMessage = errorMessage,
             )
         } else {
-            CapsuleInputBar(
-                value = note,
-                onValueChange = onNoteChange,
-                label = stringResource(R.string.flash_note_input_label),
-                modifier = inputModifier,
-                enabled = !isSaving,
-                minLines = inputMinLines,
-                accentColor = accent ?: CapsuleUiColorTokens.borderFocus(),
-                isError = errorMessage != null,
-                supportingText = supporting,
-            )
-            if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
-                FlashNoteMediaSection(
-                    items = noteMediaItems,
+            val mediaStripSpacing =
+                if (noteMediaItems.isNotEmpty()) FlashNoteEditorMediaStripSpacing else null
+            Column(
+                modifier = noteMarkdownScrollModifier,
+                verticalArrangement = Arrangement.spacedBy(
+                    mediaStripSpacing ?: 16.dp,
+                ),
+            ) {
+                MarkdownWysiwygEditor(
+                    value = note,
+                    onValueChange = onNoteChange,
+                    surfaceMode = markdownSurfaceMode,
+                    onSurfaceModeChange = onMarkdownSurfaceModeChange,
+                    label = stringResource(R.string.flash_note_input_label),
+                    mediaItems = noteMediaItems,
+                    verticalExpand = false,
+                    showSurfaceLabel = false,
+                    showToolbar = showInlineMarkdownToolbar,
+                    onPickImages = capsuleQuickInput?.run {
+                        onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
+                    },
+                    onRemoveMedia = requestRemoveMedia,
+                    mediaStripOuterSpacing = mediaStripSpacing,
+                    suppressComposeEditMinHeight = isOverlay && pureEditMode,
+                    modifier = noteMarkdownModifier,
                     enabled = !isSaving,
-                    onRemoveItem = onRemoveMedia,
+                    minLines = inputMinLines,
+                    accentColor = accent ?: CapsuleUiColorTokens.borderFocus(),
+                    isError = errorMessage != null,
+                    supportingText = supporting,
                 )
-            }
-        }
-        val quickInput = capsuleQuickInput
-        if (quickInput != null &&
-            showVoiceWaveformStrip &&
-            (!isOverlay || !pureEditMode)
-        ) {
-            val listening = quickInput.isVoiceListening
-            val levelsForStrip = when {
-                listening -> voiceWaveform
-                voiceRecordingFileWaveform.isNotEmpty() -> voiceRecordingFileWaveform
-                else -> null
-            }
-            if (levelsForStrip != null) {
-                val waveAccent = accent ?: MaterialTheme.colorScheme.primary
-                FlashNoteVoiceWaveform(
-                    samples = levelsForStrip,
-                    isListening = listening,
-                    barColor = waveAccent,
-                    playbackFilePath = voiceRecordingPlaybackPath?.takeIf { !listening },
-                )
+                if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
+                    FlashNoteMediaSection(
+                        items = noteMediaItems,
+                        enabled = !isSaving,
+                        onRemoveItem = requestRemoveMedia,
+                        onMoveItemUp = onMoveMediaUp,
+                        onMoveItemDown = onMoveMediaDown,
+                    )
+                }
             }
         }
         val statusText = when {
@@ -366,6 +534,84 @@ private fun FlashNoteContent(
             )
         }
     }
+    val pendingRemove = pendingRemoveMedia
+    if (pendingRemove != null) {
+        AlertDialog(
+            onDismissRequest = { pendingRemoveMedia = null },
+            title = { Text(stringResource(R.string.flash_note_media_remove_confirm_title)) },
+            text = { Text(stringResource(R.string.flash_note_media_remove_confirm_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRemoveMedia(pendingRemove)
+                        pendingRemoveMedia = null
+                    },
+                ) {
+                    Text(stringResource(R.string.flash_note_media_remove_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveMedia = null }) {
+                    Text(stringResource(R.string.flash_note_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun FlashNoteBottomEditingChrome(
+    markdownToolbarVisible: Boolean,
+    markdownToolbarEnabled: Boolean,
+    onPickImages: (() -> Unit)?,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    voiceSamples: FloatArray?,
+    voiceListening: Boolean,
+    voicePlaybackPath: String?,
+    voiceBarColor: Color,
+    chromeModifier: Modifier = Modifier.fillMaxWidth(),
+) {
+    if (!markdownToolbarVisible && voiceSamples == null) return
+    Column(
+        modifier = chromeModifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding)
+            .padding(bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Markdown toolbar first (closer to the editor); waveform last (closer to keyboard).
+        if (markdownToolbarVisible) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CapsuleUiTokens.Shape.Panel,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                color = CapsuleUiColorTokens.surfaceInput(),
+            ) {
+                MarkdownEditToolbar(
+                    enabled = markdownToolbarEnabled,
+                    onPickImages = onPickImages,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                )
+            }
+        }
+        if (markdownToolbarVisible && voiceSamples != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+        voiceSamples?.let { samples ->
+            FlashNoteVoiceWaveform(
+                samples = samples,
+                isListening = voiceListening,
+                barColor = voiceBarColor,
+                playbackFilePath = voicePlaybackPath?.takeIf { !voiceListening },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(88.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -376,8 +622,6 @@ private fun CapsuleQuickInputRow(
     voiceAvailable: Boolean,
     onVoiceToggle: () -> Unit,
     onOpenVoiceSettings: (() -> Unit)?,
-    onPickImages: (() -> Unit)?,
-    mediaCount: Int,
     isSaving: Boolean,
     voiceControlsVisible: Boolean = true,
     /** Overlay pure-edit: same slot as the mic; restores full chrome when tapped. */
@@ -458,30 +702,6 @@ private fun CapsuleQuickInputRow(
                 }
             }
         }
-        if (onPickImages != null && selectedType != CapsuleTypeValues.ORANGE) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(
-                    onClick = onPickImages,
-                    enabled = !isSaving && !isVoiceListening,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AddPhotoAlternate,
-                        contentDescription = null,
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.flash_note_media_add_button,
-                            mediaCount,
-                        ),
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -490,11 +710,12 @@ private fun FlashNoteMediaSection(
     items: List<FlashMediaEditorItem>,
     enabled: Boolean,
     onRemoveItem: (FlashMediaEditorItem) -> Unit,
+    onMoveItemUp: (FlashMediaEditorItem) -> Unit,
+    onMoveItemDown: (FlashMediaEditorItem) -> Unit,
 ) {
     if (items.isEmpty()) return
-    val context = LocalContext.current
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
@@ -503,36 +724,172 @@ private fun FlashNoteMediaSection(
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(items, key = { item -> item.id ?: item.tempRef ?: item.uri }) { item ->
-                Card(
-                    modifier = Modifier.size(92.dp),
-                    shape = MaterialTheme.shapes.small,
+                val index = items.indexOfFirst {
+                    it.id == item.id && it.tempRef == item.tempRef && it.uri == item.uri
+                }
+                FlashNoteMediaThumbnail(
+                    item = item,
+                    enabled = enabled,
+                    onRemoveItem = onRemoveItem,
+                    onMoveItemUp = onMoveItemUp,
+                    onMoveItemDown = onMoveItemDown,
+                    canMoveUp = index > 0,
+                    canMoveDown = index >= 0 && index < items.lastIndex,
+                )
+            }
+        }
+    }
+}
+
+/** Visible for unit tests: rejects blank or scheme-less URIs before hitting the loader. */
+internal fun isPlausibleFlashMediaUri(uriString: String): Boolean {
+    if (uriString.isBlank()) return false
+    val trimmed = uriString.trim()
+    val colonIdx = trimmed.indexOf(':')
+    if (colonIdx <= 0) return false
+    val scheme = trimmed.substring(0, colonIdx)
+    if (scheme.isEmpty()) return false
+    if (!scheme[0].isLetter()) return false
+    return scheme.all { it.isLetterOrDigit() || it == '+' || it == '.' || it == '-' }
+}
+
+@Composable
+private fun FlashNoteMediaThumbnail(
+    item: FlashMediaEditorItem,
+    enabled: Boolean,
+    onRemoveItem: (FlashMediaEditorItem) -> Unit,
+    onMoveItemUp: (FlashMediaEditorItem) -> Unit,
+    onMoveItemDown: (FlashMediaEditorItem) -> Unit,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+) {
+    val context = LocalContext.current
+    var retryEpoch by remember(item.id, item.tempRef, item.uri) { mutableIntStateOf(0) }
+    val plausibleUri = remember(item.uri) { isPlausibleFlashMediaUri(item.uri) }
+    val request = remember(item.uri, retryEpoch) {
+        ImageRequest.Builder(context)
+            .data(item.uri)
+            .apply {
+                if (retryEpoch > 0) {
+                    memoryCachePolicy(CachePolicy.DISABLED)
+                    diskCachePolicy(CachePolicy.DISABLED)
+                }
+            }
+            .build()
+    }
+    Card(
+        modifier = Modifier.size(92.dp),
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (!plausibleUri) {
+                FlashNoteMediaImageErrorBody(
+                    enabled = enabled,
+                    onRetry = { retryEpoch++ },
+                )
+            } else {
+                SubcomposeAsyncImage(
+                    model = request,
+                    contentDescription = item.altText,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        AndroidView(
-                            factory = {
-                                ImageView(context).apply {
-                                    scaleType = ImageView.ScaleType.CENTER_CROP
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            update = { imageView ->
-                                imageView.contentDescription = item.altText
-                                imageView.setImageURI(Uri.parse(item.uri))
-                            },
-                        )
-                        IconButton(
-                            onClick = { onRemoveItem(item) },
-                            enabled = enabled,
-                            modifier = Modifier.align(Alignment.TopEnd),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.flash_note_media_remove_cd),
+                    when (val state = painter.state) {
+                        is AsyncImagePainter.State.Loading,
+                        is AsyncImagePainter.State.Empty,
+                        -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        }
+                        is AsyncImagePainter.State.Error -> {
+                            FlashNoteMediaImageErrorBody(
+                                enabled = enabled,
+                                onRetry = { retryEpoch++ },
                             )
+                        }
+                        is AsyncImagePainter.State.Success -> {
+                            SubcomposeAsyncImageContent()
                         }
                     }
                 }
             }
+            IconButton(
+                onClick = { onRemoveItem(item) },
+                enabled = enabled,
+                modifier = Modifier.align(Alignment.TopEnd),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.flash_note_media_remove_cd),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp),
+            ) {
+                IconButton(
+                    onClick = { onMoveItemUp(item) },
+                    enabled = enabled && canMoveUp,
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowUpward,
+                        contentDescription = stringResource(R.string.flash_note_media_move_up_cd),
+                    )
+                }
+                IconButton(
+                    onClick = { onMoveItemDown(item) },
+                    enabled = enabled && canMoveDown,
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDownward,
+                        contentDescription = stringResource(R.string.flash_note_media_move_down_cd),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlashNoteMediaImageErrorBody(
+    enabled: Boolean,
+    onRetry: () -> Unit,
+) {
+    val retryActionCd = stringResource(R.string.flash_note_media_retry_cd)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 6.dp, top = 28.dp, end = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.flash_note_media_image_failed),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(
+            onClick = onRetry,
+            enabled = enabled,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .semantics { contentDescription = retryActionCd },
+        ) {
+            Text(
+                text = stringResource(R.string.flash_note_retry),
+                style = MaterialTheme.typography.labelMedium,
+            )
         }
     }
 }

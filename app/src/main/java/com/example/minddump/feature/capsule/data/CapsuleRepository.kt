@@ -1,5 +1,6 @@
 package com.example.minddump.feature.capsule.data
 
+import androidx.room.withTransaction
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.CapsuleMediaItemDao
@@ -14,6 +15,7 @@ import com.example.minddump.feature.capsule.domain.CapsuleMediaItem
 import com.example.minddump.feature.capsule.domain.FlashCapsule
 import com.example.minddump.feature.capsule.domain.TodoItem
 import com.example.minddump.feature.capsule.domain.TodoProgress
+import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +41,7 @@ data class MediaDraft(
 )
 
 class CapsuleRepository(
+    private val database: MindDumpDatabase,
     private val capsuleDao: FlashCapsuleDao,
     private val todoItemDao: TodoItemDao,
     private val mediaItemDao: CapsuleMediaItemDao,
@@ -115,6 +118,9 @@ class CapsuleRepository(
         val todoLines = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
         if (todoLines.isEmpty()) {
             return@withContext Result.failure(EmptyTodoItemsException())
+        }
+        if (todoLines.any { MARKDOWN_MEDIA_REF_REGEX.containsMatchIn(it.text) }) {
+            return@withContext Result.failure(IllegalStateException("todo_mode_media_not_supported"))
         }
         if (!isKnownCapsuleType(capsuleType)) {
             return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
@@ -368,18 +374,12 @@ class CapsuleRepository(
         content: String,
         capsuleId: Long,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val refs = parseMarkdownMediaRefs(content)
-        if (refs.isEmpty()) return@withContext Result.success(Unit)
-        val existingIds = mediaItemDao.listByCapsuleIdSync(capsuleId).map { it.id }.toSet()
-        val invalidRef = refs.firstOrNull { it.toLongOrNull() == null }
-        if (invalidRef != null) {
-            return@withContext Result.failure(IllegalStateException("invalid_media_reference:$invalidRef"))
-        }
-        val missing = refs.mapNotNull { it.toLongOrNull() }.firstOrNull { it !in existingIds }
-        if (missing != null) {
-            return@withContext Result.failure(IllegalStateException("missing_media_reference:$missing"))
-        }
-        Result.success(Unit)
+        runCatching {
+            ensureMarkdownMediaReferencesValid(content, capsuleId, mediaItemDao)
+        }.fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { Result.failure(it) },
+        )
     }
 
     suspend fun upsertNoteWithMedia(
@@ -398,56 +398,64 @@ class CapsuleRepository(
         if (!isKnownInputMethod(inputMethod)) {
             return@withContext Result.failure(IllegalArgumentException("unknown_input_method:$inputMethod"))
         }
-        val now = System.currentTimeMillis()
-        if (id == null) {
-            val newId = capsuleDao.insert(
-                FlashCapsuleEntity(
-                    id = 0,
-                    content = content,
-                    capsuleType = capsuleType,
-                    inputMethod = inputMethod,
-                    source = source,
-                    createdAt = now,
-                    updatedAt = now,
-                    deletedAt = null,
-                    noteId = null,
-                    syncStatus = SyncStatusValues.LOCAL_ONLY,
-                    contentMode = ContentModeValues.NOTE,
-                ),
-            )
-            val persisted = replaceMediaItemsInternal(mediaItemDao, newId, items, now)
-            val rewritten = rewriteMarkdownMediaReferences(content, persisted)
-            val existing = capsuleDao.getById(newId) ?: return@withContext Result.failure(CapsuleNotFoundException(newId))
-            val rows = capsuleDao.update(
-                existing.copy(
-                    content = rewritten,
-                    updatedAt = now,
-                    contentMode = ContentModeValues.NOTE,
-                ),
-            )
-            if (rows == 0) return@withContext Result.failure(CapsuleNotFoundException(newId))
-            validateMarkdownMediaReferences(rewritten, newId).map { newId }
-        } else {
-            val existing = capsuleDao.getById(id)
-                ?: return@withContext Result.failure(CapsuleNotFoundException(id))
-            if (existing.contentMode == ContentModeValues.TODO) {
-                todoItemDao.deleteByCapsuleId(id)
+        runCatching {
+            database.withTransaction {
+                val now = System.currentTimeMillis()
+                if (id == null) {
+                    val newId = capsuleDao.insert(
+                        FlashCapsuleEntity(
+                            id = 0,
+                            content = content,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                            createdAt = now,
+                            updatedAt = now,
+                            deletedAt = null,
+                            noteId = null,
+                            syncStatus = SyncStatusValues.LOCAL_ONLY,
+                            contentMode = ContentModeValues.NOTE,
+                        ),
+                    )
+                    val persisted = replaceMediaItemsInternal(mediaItemDao, newId, items, now)
+                    val rewritten = rewriteMarkdownMediaReferences(content, persisted)
+                    val existing = capsuleDao.getById(newId) ?: throw CapsuleNotFoundException(newId)
+                    val rows = capsuleDao.update(
+                        existing.copy(
+                            content = rewritten,
+                            updatedAt = now,
+                            contentMode = ContentModeValues.NOTE,
+                        ),
+                    )
+                    if (rows == 0) throw CapsuleNotFoundException(newId)
+                    ensureMarkdownMediaReferencesValid(rewritten, newId, mediaItemDao)
+                    newId
+                } else {
+                    val existing = capsuleDao.getById(id) ?: throw CapsuleNotFoundException(id)
+                    if (existing.contentMode == ContentModeValues.TODO) {
+                        todoItemDao.deleteByCapsuleId(id)
+                    }
+                    val persisted = replaceMediaItemsInternal(mediaItemDao, id, items, now)
+                    val rewritten = rewriteMarkdownMediaReferences(content, persisted)
+                    val rows = capsuleDao.update(
+                        existing.copy(
+                            content = rewritten,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                            updatedAt = now,
+                            contentMode = ContentModeValues.NOTE,
+                        ),
+                    )
+                    if (rows == 0) throw CapsuleNotFoundException(id)
+                    ensureMarkdownMediaReferencesValid(rewritten, id, mediaItemDao)
+                    id
+                }
             }
-            val persisted = replaceMediaItemsInternal(mediaItemDao, id, items, now)
-            val rewritten = rewriteMarkdownMediaReferences(content, persisted)
-            val rows = capsuleDao.update(
-                existing.copy(
-                    content = rewritten,
-                    capsuleType = capsuleType,
-                    inputMethod = inputMethod,
-                    source = source,
-                    updatedAt = now,
-                    contentMode = ContentModeValues.NOTE,
-                ),
-            )
-            if (rows == 0) return@withContext Result.failure(CapsuleNotFoundException(id))
-            validateMarkdownMediaReferences(rewritten, id).map { id }
-        }
+        }.fold(
+            onSuccess = { Result.success(it) },
+            onFailure = { Result.failure(it) },
+        )
     }
 
     suspend fun updateExistingNoteWithMedia(
@@ -478,6 +486,9 @@ class CapsuleRepository(
             if (normalized.isEmpty()) {
                 return@withContext Result.failure(EmptyTodoItemsException())
             }
+            if (normalized.any { MARKDOWN_MEDIA_REF_REGEX.containsMatchIn(it.text) }) {
+                return@withContext Result.failure(IllegalStateException("todo_mode_media_not_supported"))
+            }
             if (!isKnownCapsuleType(capsuleType)) {
                 return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
             }
@@ -485,6 +496,7 @@ class CapsuleRepository(
                 ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
             val now = System.currentTimeMillis()
             todoItemDao.deleteByCapsuleId(capsuleId)
+            mediaItemDao.deleteByCapsuleId(capsuleId)
             todoItemDao.insertAll(
                 normalized.mapIndexed { index, line ->
                     TodoItemEntity(
@@ -645,6 +657,24 @@ private fun normalizeMediaDrafts(items: List<MediaDraft>): List<MediaDraft> =
 
 private fun parseMarkdownMediaRefs(content: String): List<String> =
     MARKDOWN_MEDIA_REF_REGEX.findAll(content).map { it.groupValues[1].trim() }.toList()
+
+private fun ensureMarkdownMediaReferencesValid(
+    content: String,
+    capsuleId: Long,
+    mediaItemDao: CapsuleMediaItemDao,
+) {
+    val refs = parseMarkdownMediaRefs(content)
+    if (refs.isEmpty()) return
+    val existingIds = mediaItemDao.listByCapsuleIdSync(capsuleId).map { it.id }.toSet()
+    val invalidRef = refs.firstOrNull { it.toLongOrNull() == null }
+    if (invalidRef != null) {
+        throw IllegalStateException("invalid_media_reference:$invalidRef")
+    }
+    val missing = refs.mapNotNull { it.toLongOrNull() }.firstOrNull { it !in existingIds }
+    if (missing != null) {
+        throw IllegalStateException("missing_media_reference:$missing")
+    }
+}
 
 private fun rewriteMarkdownMediaReferences(
     content: String,
