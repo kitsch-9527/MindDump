@@ -12,10 +12,12 @@ import androidx.lifecycle.lifecycleScope
 import com.example.minddump.app.navigation.AppNavHost
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_APP_SHORTCUT_PANEL
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.di.AppModule
+import com.example.minddump.feature.flashnote.ui.FlashCapsulePrototypeOverlayActivity
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.trigger.service.TriggerNotificationEntry
 import java.util.UUID
@@ -26,6 +28,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppModule.init(applicationContext)
+        if (redirectAppShortcutPanelIntent(intent)) return
         updateLockscreenPresentation(intent)
         handleTriggerIntent(intent)
         handleOpenCapsuleDetail(intent)
@@ -53,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (redirectAppShortcutPanelIntent(intent)) return
         updateLockscreenPresentation(intent)
         handleTriggerIntent(intent)
         handleOpenCapsuleDetail(intent)
@@ -106,5 +110,21 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
+    }
+
+    private fun redirectAppShortcutPanelIntent(intent: Intent?): Boolean {
+        val source = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: return false
+        if (source != TRIGGER_SOURCE_APP_SHORTCUT_PANEL) return false
+        startActivity(
+            Intent(this, FlashCapsulePrototypeOverlayActivity::class.java).apply {
+                putExtra(EXTRA_TRIGGER_SOURCE, source)
+                putExtra(
+                    EXTRA_TRIGGER_TRACE_ID,
+                    intent.getStringExtra(EXTRA_TRIGGER_TRACE_ID) ?: UUID.randomUUID().toString(),
+                )
+            },
+        )
+        finish()
+        return true
     }
 }

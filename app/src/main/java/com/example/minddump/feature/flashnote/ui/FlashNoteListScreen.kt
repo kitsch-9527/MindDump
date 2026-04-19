@@ -13,6 +13,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -340,6 +342,7 @@ private fun CapsuleTypeFilterRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomePermissionBanner(
     isAccessibilityEnabled: Boolean,
@@ -366,9 +369,10 @@ private fun HomePermissionBanner(
                 text = stringResource(R.string.home_permission_banner_body),
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!isAccessibilityEnabled) {
                     androidx.compose.material3.Button(onClick = onOpenAccessibilitySettings) {

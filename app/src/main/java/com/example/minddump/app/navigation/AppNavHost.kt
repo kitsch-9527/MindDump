@@ -111,12 +111,8 @@ fun AppNavHost(
             return@LaunchedEffect
         }
         val source = intent.source.name.lowercase()
-        if (source == TRIGGER_SOURCE_APP_SHORTCUT_PANEL) {
-            context.startActivity(Intent(context, FlashCapsulePrototypeOverlayActivity::class.java))
-        } else {
-            navController.navigate("flash_note/$source/${intent.traceId}") {
-                launchSingleTop = true
-            }
+        navController.navigate("flash_note/$source/${intent.traceId}") {
+            launchSingleTop = true
         }
         router.consumeCurrentIntent()
     }

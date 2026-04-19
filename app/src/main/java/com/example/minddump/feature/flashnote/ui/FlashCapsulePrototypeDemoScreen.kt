@@ -2,15 +2,18 @@ package com.example.minddump.feature.flashnote.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,9 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -58,12 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
-import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForSelection
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
-import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 private val MdToolbarBg = Color(0xEB2E3E57)
 private val MdTextOnColor = Color(0xFFFFFFFF)
@@ -85,23 +78,17 @@ private fun overlayCapsulePreviewText(item: OverlayCapsuleItem): String {
 }
 
 @Composable
-private fun rememberOverlayDetailDateFormat(): SimpleDateFormat {
-    return remember {
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-    }
-}
-
-@Composable
 fun FlashCapsulePrototypeDemoScreen(
     items: List<OverlayCapsuleItem>,
     onNavigateBack: () -> Unit,
-    onOpenCapsuleDetail: (Long) -> Unit,
     /** 工具条齿轮：进入应用主界面并结束本悬浮窗 Activity。 */
     onToolbarOpenMainApp: () -> Unit = {},
     /** 工具条「+」：打开悬浮快速输入（不自动录音）。 */
     onToolbarQuickInput: () -> Unit = {},
     /** 收起态待办方框：切换某条 todo 的完成状态（写入 DB）。 */
     onTodoItemDoneChange: (itemId: Long, isDone: Boolean) -> Unit = { _, _ -> },
+    /** 长按胶囊：在主应用内打开对应胶囊详情。 */
+    onCapsuleOpenInApp: (capsuleId: Long) -> Unit = {},
     rootModifier: Modifier = Modifier.fillMaxSize(),
 ) {
     BackHandler(onBack = onNavigateBack)
@@ -110,10 +97,10 @@ fun FlashCapsulePrototypeDemoScreen(
         OverlayPanelPrototype(
             items = items,
             onCollapse = onNavigateBack,
-            onCapsuleClick = onOpenCapsuleDetail,
             onToolbarOpenMainApp = onToolbarOpenMainApp,
             onToolbarQuickInput = onToolbarQuickInput,
             onTodoItemDoneChange = onTodoItemDoneChange,
+            onCapsuleOpenInApp = onCapsuleOpenInApp,
         )
     }
 }
@@ -122,10 +109,10 @@ fun FlashCapsulePrototypeDemoScreen(
 private fun OverlayPanelPrototype(
     items: List<OverlayCapsuleItem>,
     onCollapse: () -> Unit,
-    onCapsuleClick: (Long) -> Unit,
     onToolbarOpenMainApp: () -> Unit,
     onToolbarQuickInput: () -> Unit,
     onTodoItemDoneChange: (Long, Boolean) -> Unit,
+    onCapsuleOpenInApp: (capsuleId: Long) -> Unit,
 ) {
     var expandedCapsuleId by remember { mutableLongStateOf(-1L) }
     var expandAllTodoCapsules by remember { mutableStateOf(false) }
@@ -195,6 +182,7 @@ private fun OverlayPanelPrototype(
                             item = item,
                             expanded = expanded,
                             onTodoItemDoneChange = onTodoItemDoneChange,
+                            onOpenInApp = { onCapsuleOpenInApp(item.capsuleId) },
                             onToggleExpanded = {
                                 if (expandAllTodoCapsules && item.contentMode == ContentModeValues.TODO) {
                                     expandAllTodoCapsules = false
@@ -205,7 +193,6 @@ private fun OverlayPanelPrototype(
                                         if (expanded) -1L else item.capsuleId
                                 }
                             },
-                            onOpenInApp = { onCapsuleClick(item.capsuleId) },
                         )
                     }
                 }
@@ -328,7 +315,6 @@ private fun CompactTodoCheckbox(
 @Composable
 private fun OverlayCollapsedTodoChecklistBlock(
     item: OverlayCapsuleItem,
-    onToggleExpanded: () -> Unit,
     onTodoItemDoneChange: (Long, Boolean) -> Unit,
 ) {
     val lines = item.todoLines
@@ -354,9 +340,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
                 )
                 Text(
                     text = line.text.ifBlank { "（空）" },
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onToggleExpanded),
+                    modifier = Modifier.weight(1f),
                     color = MdTextOnColor,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
@@ -369,9 +353,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
         } else {
             Text(
                 text = stringResource(R.string.flash_capsule_prototype_todo_all_done),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggleExpanded),
+                modifier = Modifier.fillMaxWidth(),
                 color = MdTextOnColor.copy(alpha = 0.92f),
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
@@ -407,9 +389,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
             )
             Text(
                 text = firstIncomplete.text.ifBlank { "（空）" },
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onToggleExpanded),
+                modifier = Modifier.weight(1f),
                 color = MdTextOnColor,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
@@ -431,9 +411,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
             )
             Text(
                 text = firstIncomplete.text.ifBlank { "（空）" },
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onToggleExpanded),
+                modifier = Modifier.weight(1f),
                 color = MdTextOnColor,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
@@ -451,78 +429,37 @@ private fun OverlayExpandedTodoChecklistBlock(
     onTodoItemDoneChange: (Long, Boolean) -> Unit,
 ) {
     val lines = item.todoLines
-    if (lines.isNotEmpty()) {
-        val scroll = rememberScrollState()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 280.dp)
-                .verticalScroll(scroll),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            lines.forEach { line ->
-                val lineCd = stringResource(
-                    R.string.flash_capsule_prototype_todo_checkbox_cd,
-                    line.text.ifBlank { "…" },
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CompactTodoCheckbox(
-                        checked = line.isDone,
-                        onCheckedChange = { onTodoItemDoneChange(line.itemId, it) },
-                        toggleContentDescription = lineCd,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                    Text(
-                        text = line.text.ifBlank { "（空）" },
-                        modifier = Modifier.weight(1f),
-                        color = MdTextOnColor,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        textDecoration = if (line.isDone) TextDecoration.LineThrough else null,
-                    )
-                }
-            }
-        }
-    }
-}
+    if (lines.isEmpty()) return
 
-@Composable
-private fun CapsuleTypeUpperStrip(
-    selectedType: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 280.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CapsuleTypesForSelection.forEachIndexed { index, type ->
-            if (index > 0) Spacer(Modifier.width(4.dp))
-            val selected = type == selectedType
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(capsuleTypeColor(type))
-                    .alpha(if (selected) 1f else 0.4f)
-                    .then(
-                        if (selected) {
-                            Modifier.border(2.dp, Color.White.copy(alpha = 0.88f), CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
+        items(lines, key = { it.itemId }) { line ->
+            val lineCd = stringResource(
+                R.string.flash_capsule_prototype_todo_checkbox_cd,
+                line.text.ifBlank { "…" },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = capsuleTypeIcon(type),
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.95f),
-                    modifier = Modifier.size(15.dp),
+                CompactTodoCheckbox(
+                    checked = line.isDone,
+                    onCheckedChange = { onTodoItemDoneChange(line.itemId, it) },
+                    toggleContentDescription = lineCd,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Text(
+                    text = line.text.ifBlank { "（空）" },
+                    modifier = Modifier.weight(1f),
+                    color = MdTextOnColor,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    textDecoration = if (line.isDone) TextDecoration.LineThrough else null,
                 )
             }
         }
@@ -534,21 +471,26 @@ private fun OverlayCapsuleFlashCard(
     item: OverlayCapsuleItem,
     expanded: Boolean,
     onTodoItemDoneChange: (Long, Boolean) -> Unit,
-    onToggleExpanded: () -> Unit,
     onOpenInApp: () -> Unit,
+    onToggleExpanded: () -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
     val cardBg = capsuleTypeColor(item.capsuleType)
     val preview = overlayCapsulePreviewText(item)
     val fullBody = item.content.trim().ifEmpty { "（空内容）" }
-    val dateFormat = rememberOverlayDetailDateFormat()
-    val metaColor = MdTextOnColor.copy(alpha = 0.78f)
-    val metaFont = 11.sp
+    val fullBodyLines = remember(fullBody) { fullBody.lines() }
+    val cardInteraction = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize()
+            .animateContentSize(
+                animationSpec = tween(
+                    durationMillis = 220,
+                    easing = FastOutSlowInEasing,
+                ),
+                alignment = Alignment.TopStart,
+            )
             .shadow(
                 elevation = 8.dp,
                 shape = shape,
@@ -558,7 +500,13 @@ private fun OverlayCapsuleFlashCard(
             .clip(shape)
             .background(cardBg)
             .border(1.dp, MdStrokeCapsule, shape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .combinedClickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClick = onToggleExpanded,
+                onLongClick = onOpenInApp,
+            ),
     ) {
         if (!expanded) {
             val collapsedTodoChecklist =
@@ -566,15 +514,12 @@ private fun OverlayCapsuleFlashCard(
             if (collapsedTodoChecklist) {
                 OverlayCollapsedTodoChecklistBlock(
                     item = item,
-                    onToggleExpanded = onToggleExpanded,
                     onTodoItemDoneChange = onTodoItemDoneChange,
                 )
             } else {
                 Text(
                     text = preview,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onToggleExpanded),
+                    modifier = Modifier.fillMaxWidth(),
                     color = MdTextOnColor,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
@@ -584,71 +529,32 @@ private fun OverlayCapsuleFlashCard(
                 )
             }
         } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CapsuleTypeUpperStrip(
-                    selectedType = item.capsuleType,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = onToggleExpanded) {
-                    Text(
-                        text = stringResource(R.string.flash_capsule_prototype_card_collapse),
-                        color = MdTextOnColor,
-                        fontSize = 12.sp,
-                    )
-                }
-            }
             if (item.contentMode == ContentModeValues.TODO && item.todoLines.isNotEmpty()) {
                 OverlayExpandedTodoChecklistBlock(
                     item = item,
                     onTodoItemDoneChange = onTodoItemDoneChange,
                 )
             } else {
-                Text(
-                    text = fullBody,
-                    color = MdTextOnColor,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                )
-            }
-            if (item.hasUpcomingReminder) {
-                val at = item.nextActiveReminderAtMillis ?: 0L
-                Text(
-                    text = stringResource(
-                        R.string.capsule_overlay_feed_reminder_label,
-                        dateFormat.format(Date(at)),
-                    ),
-                    color = MdTextOnColor.copy(alpha = 0.85f),
-                    fontSize = metaFont,
-                    lineHeight = 14.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-            if (item.inputMethod.isNotBlank()) {
-                Text(
-                    text = item.inputMethod,
-                    color = metaColor,
-                    fontSize = metaFont,
-                    lineHeight = 14.sp,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            TextButton(
-                onClick = onOpenInApp,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .padding(top = 4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.flash_capsule_prototype_open_in_app),
-                    color = MdTextOnColor,
-                    fontSize = 12.sp,
-                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                ) {
+                    items(
+                        count = fullBodyLines.size,
+                        key = { it },
+                        contentType = { _ -> "line" },
+                    ) { index ->
+                        Text(
+                            text = fullBodyLines[index],
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MdTextOnColor,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
             }
         }
     }

@@ -4,10 +4,10 @@
     <selectionStates>
       <SelectionState runConfigName="app">
         <option name="selectionMode" value="DROPDOWN" />
-        <DropdownSelection timestamp="2026-04-15T17:27:23.672672825Z">
+        <DropdownSelection timestamp="2026-04-19T14:14:00.270240592Z">
           <Target type="DEFAULT_BOOT">
             <handle>
-              <DeviceId pluginId="PhysicalDevice" identifier="serial=bfa22a46" />
+              <DeviceId pluginId="LocalEmulator" identifier="path=/home/kitsch/.config/.android/avd/Pixel_9.avd" />
             </handle>
           </Target>
         </DropdownSelection>

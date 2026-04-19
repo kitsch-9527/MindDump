@@ -71,6 +71,17 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
                 FlashCapsulePrototypeDemoScreen(
                     items = items,
                     onTodoItemDoneChange = overlayDemoVm::setTodoItemDone,
+                    onCapsuleOpenInApp = { capsuleId ->
+                        startActivity(
+                            Intent(this@FlashCapsulePrototypeOverlayActivity, MainActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                putExtra(MainActivity.EXTRA_OPEN_CAPSULE_DETAIL_ID, capsuleId)
+                            },
+                        )
+                        finish()
+                    },
                     rootModifier = Modifier
                         .fillMaxHeight()
                         .wrapContentWidth(Alignment.End)
@@ -82,15 +93,6 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
                                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                                     Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            },
-                        )
-                        finish()
-                    },
-                    onOpenCapsuleDetail = { id ->
-                        startActivity(
-                            Intent(this@FlashCapsulePrototypeOverlayActivity, MainActivity::class.java).apply {
-                                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                                putExtra(MainActivity.EXTRA_OPEN_CAPSULE_DETAIL_ID, id)
                             },
                         )
                         finish()
