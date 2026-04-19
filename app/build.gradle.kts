@@ -1,5 +1,6 @@
 import java.io.File
 import java.net.URI
+import org.gradle.api.GradleException
 
 plugins {
     alias(libs.plugins.android.application)
@@ -24,6 +25,28 @@ private val sherpaAsrModelArchiveUrl =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$sherpaAsrModelArchiveName"
 private val sherpaAsrModelAssetFile: File =
     layout.projectDirectory.dir("src/main/assets/models").asFile.resolve(sherpaAsrModelArchiveName)
+
+/**
+ * Must run during configuration (not in an execution-only task): resolving
+ * `implementation("minddump.local:sherpa-onnx-aar:…")` happens before `preBuild`.
+ */
+private fun ensureSherpaOnnxAarPresent() {
+    if (sherpaOnnxAarFile.exists()) return
+    sherpaOnnxAarFile.parentFile?.mkdirs()
+    if (gradle.startParameter.isOffline) {
+        throw GradleException(
+            "Missing Sherpa ONNX AAR at ${sherpaOnnxAarFile.absolutePath}. " +
+                "Run a networked build once (without --offline), or copy the file from:\n" +
+                sherpaOnnxAarUrl
+        )
+    }
+    logger.lifecycle("Downloading Sherpa ONNX AAR to ${sherpaOnnxAarFile.absolutePath} …")
+    URI(sherpaOnnxAarUrl).toURL().openStream().use { input ->
+        sherpaOnnxAarFile.outputStream().use { output -> input.copyTo(output) }
+    }
+}
+
+ensureSherpaOnnxAarPresent()
 
 android {
     namespace = "com.example.minddump"
@@ -66,32 +89,43 @@ android {
     }
 }
 
+// Task bodies must not call script-local functions or close over script properties
+// (breaks configuration cache); paths are duplicated intentionally.
 tasks.register("downloadSherpaOnnxAar") {
-    outputs.file(sherpaOnnxAarFile)
+    val rel =
+        "libs/sherpa-onnx-maven/minddump/local/sherpa-onnx-aar/$sherpaOnnxAarVersion/sherpa-onnx-aar-$sherpaOnnxAarVersion.aar"
+    val downloadUrl = sherpaOnnxAarUrl
+    val target = layout.projectDirectory.file(rel).asFile
+    outputs.file(target)
     doLast {
-        sherpaOnnxAarFile.parentFile?.mkdirs()
-        if (!sherpaOnnxAarFile.exists()) {
-            URI(sherpaOnnxAarUrl).toURL().openStream().use { input ->
-                sherpaOnnxAarFile.outputStream().use { output -> input.copyTo(output) }
-            }
+        target.parentFile?.mkdirs()
+        if (target.exists()) return@doLast
+        logger.lifecycle("Downloading Sherpa ONNX AAR to ${target.absolutePath} …")
+        URI(downloadUrl).toURL().openStream().use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
         }
     }
 }
 
 tasks.register("downloadSherpaAsrModel") {
-    outputs.file(sherpaAsrModelAssetFile)
+    val rel = "src/main/assets/models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
+    val url =
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
+    val target = layout.projectDirectory.file(rel).asFile
+    outputs.file(target)
     doLast {
-        sherpaAsrModelAssetFile.parentFile?.mkdirs()
-        if (!sherpaAsrModelAssetFile.exists()) {
-            URI(sherpaAsrModelArchiveUrl).toURL().openStream().use { input ->
-                sherpaAsrModelAssetFile.outputStream().use { output -> input.copyTo(output) }
-            }
+        target.parentFile?.mkdirs()
+        if (target.exists()) return@doLast
+        logger.lifecycle("Downloading Sherpa ASR model to ${target.absolutePath} …")
+        URI(url).toURL().openStream().use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
         }
     }
 }
 
 tasks.named("preBuild").configure {
-    dependsOn("downloadSherpaOnnxAar", "downloadSherpaAsrModel")
+    // AAR is fetched during configuration (see [ensureSherpaOnnxAarPresent]); only the model stays here.
+    dependsOn("downloadSherpaAsrModel")
 }
 
 dependencies {
