@@ -3,6 +3,7 @@ package com.example.minddump.feature.notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.minddump.di.AppModule
 import com.example.minddump.di.RepositoryModule
 import com.example.minddump.feature.capsule.data.local.ReminderStatusValues
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
                     scheduler.schedule(r.id, r.remindAtMillis)
                 }
             }
+            AppModule.init(app)
+            AppModule.bootRecoveryCoordinator.onBootCompleted(app)
         }
     }
 }

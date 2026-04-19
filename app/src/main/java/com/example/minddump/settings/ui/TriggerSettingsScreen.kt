@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
+import com.example.minddump.a11y.recovery.model.BootRecoveryState
+import com.example.minddump.a11y.recovery.model.RecoveryState
 import com.example.minddump.settings.MAX_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.VolumeTriggerKey
@@ -45,6 +47,9 @@ fun TriggerSettingsScreen(
     onVolumeHoldAutorecordArmChanged: (Long) -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
     onShowFallbackEntry: () -> Unit,
+    bootRecoveryState: BootRecoveryState,
+    bootRecoveryLastCheckLabel: String,
+    onOpenBootRecoveryAction: () -> Unit,
     hasOverlayPermission: Boolean,
     onOpenOverlaySettings: () -> Unit,
     onTestOverlayClick: () -> Unit,
@@ -84,6 +89,37 @@ fun TriggerSettingsScreen(
             text = "启用后可长按所选音量键进入快速记录",
             style = MaterialTheme.typography.bodyMedium
         )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.boot_recovery_status_card_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(
+                        R.string.boot_recovery_status_last_state,
+                        bootRecoveryStateLabel(bootRecoveryState)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = stringResource(
+                        R.string.boot_recovery_status_last_check,
+                        bootRecoveryLastCheckLabel
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (bootRecoveryNeedsAction(bootRecoveryState)) {
+                    Button(onClick = onOpenBootRecoveryAction) {
+                        Text(text = bootRecoveryActionLabel(bootRecoveryState))
+                    }
+                }
+            }
+        }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -298,5 +334,38 @@ fun TriggerSettingsScreen(
         }
 
         }
+    }
+}
+
+@Composable
+private fun bootRecoveryStateLabel(state: BootRecoveryState): String {
+    if (state.lastBootCheckAt <= 0L) {
+        return stringResource(R.string.boot_recovery_status_state_unknown)
+    }
+    return when (state.lastRecoveryState) {
+        RecoveryState.HEALTHY -> stringResource(R.string.boot_recovery_status_state_healthy)
+        RecoveryState.A11Y_DISABLED -> stringResource(R.string.boot_recovery_status_state_a11y_disabled)
+        RecoveryState.A11Y_ENABLED_BUT_NO_KEY_FILTER ->
+            stringResource(R.string.boot_recovery_status_state_a11y_filter_missing)
+        RecoveryState.NOTIFICATION_BLOCKED ->
+            stringResource(R.string.boot_recovery_status_state_notification_blocked)
+    }
+}
+
+private fun bootRecoveryNeedsAction(state: BootRecoveryState): Boolean {
+    if (state.lastBootCheckAt <= 0L) return false
+    return state.lastRecoveryState != RecoveryState.HEALTHY
+}
+
+@Composable
+private fun bootRecoveryActionLabel(state: BootRecoveryState): String {
+    return when (state.lastRecoveryState) {
+        RecoveryState.A11Y_DISABLED,
+        RecoveryState.A11Y_ENABLED_BUT_NO_KEY_FILTER ->
+            stringResource(R.string.boot_recovery_status_action_open_accessibility)
+        RecoveryState.NOTIFICATION_BLOCKED ->
+            stringResource(R.string.boot_recovery_status_action_open_notifications)
+        RecoveryState.HEALTHY ->
+            stringResource(R.string.boot_recovery_status_action_open_accessibility)
     }
 }

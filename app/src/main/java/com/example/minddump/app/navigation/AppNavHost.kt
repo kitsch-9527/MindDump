@@ -5,13 +5,16 @@ import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.speech.SpeechRecognizer
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,9 +35,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.minddump.R
+import com.example.minddump.a11y.recovery.model.BootRecoveryState
+import com.example.minddump.a11y.recovery.model.RecoveryState
 import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.capsule.ui.CapsuleTrashScreen
@@ -59,6 +65,8 @@ import com.example.minddump.settings.TriggerSettingsStore
 import com.example.minddump.settings.ui.SpeechRecognitionTestScreen
 import com.example.minddump.settings.ui.TriggerSettingsScreen
 import com.example.minddump.trigger.domain.TriggerRouter
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -70,6 +78,7 @@ private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}?markdownSurf
 private const val ROUTE_CAPSULE_TRASH = "capsule_trash"
 
 private const val THIRTY_DAYS_MS: Long = 30L * 24 * 60 * 60 * 1000
+private const val ONE_DAY_MS: Long = 24L * 60 * 60 * 1000
 
 @Composable
 fun AppNavHost(
@@ -87,6 +96,12 @@ fun AppNavHost(
     val settings by settingsStore.settingsFlow.collectAsState(initial = TriggerSettings())
     val latestIntent by router.latestIntent.collectAsState()
     val pendingCapsuleDetailId by router.pendingCapsuleDetailId.collectAsState()
+    val bootRecoveryState by AppModule.bootRecoveryStateStore.stateFlow.collectAsState(
+        initial = BootRecoveryState()
+    )
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    var showRecoveryPrompt by remember { mutableStateOf(false) }
 
     LaunchedEffect(latestIntent?.traceId, lifecycleOwner) {
         val intent = latestIntent ?: return@LaunchedEffect
@@ -111,6 +126,68 @@ fun AppNavHost(
         }
         navController.navigate("flash_note_edit/$id") { launchSingleTop = true }
         router.consumePendingCapsuleDetail()
+    }
+
+    val canShowRecoveryPromptOnCurrentRoute =
+        currentRoute == ROUTE_SETTINGS || currentRoute == ROUTE_FLASH_NOTE_LIST
+    val shouldShowRecoveryPrompt =
+        canShowRecoveryPromptOnCurrentRoute &&
+            bootRecoveryState.pendingInAppPrompt &&
+            bootRecoveryState.lastRecoveryState != RecoveryState.HEALTHY &&
+            (System.currentTimeMillis() - bootRecoveryState.lastPromptAt >= ONE_DAY_MS)
+    LaunchedEffect(shouldShowRecoveryPrompt) {
+        if (!shouldShowRecoveryPrompt) return@LaunchedEffect
+        AppModule.bootRecoveryStateStore.markPromptShown(System.currentTimeMillis())
+        showRecoveryPrompt = true
+    }
+
+    if (showRecoveryPrompt && canShowRecoveryPromptOnCurrentRoute) {
+        AlertDialog(
+            onDismissRequest = {
+                showRecoveryPrompt = false
+                coroutineScope.launch {
+                    AppModule.bootRecoveryCoordinator.dismissCurrentRecoveryPrompt()
+                }
+            },
+            title = { Text(text = stringResource(R.string.boot_recovery_prompt_title)) },
+            text = {
+                Text(
+                    text = bootRecoveryPromptMessage(
+                        state = bootRecoveryState.lastRecoveryState,
+                        context = context,
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRecoveryPrompt = false
+                        openBootRecoveryAction(
+                            state = bootRecoveryState.lastRecoveryState,
+                            context = context,
+                            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                        )
+                        coroutineScope.launch {
+                            AppModule.bootRecoveryCoordinator.dismissCurrentRecoveryPrompt()
+                        }
+                    }
+                ) {
+                    Text(text = stringResource(R.string.boot_recovery_prompt_action))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRecoveryPrompt = false
+                        coroutineScope.launch {
+                            AppModule.bootRecoveryCoordinator.dismissCurrentRecoveryPrompt()
+                        }
+                    }
+                ) {
+                    Text(text = stringResource(R.string.boot_recovery_prompt_dismiss))
+                }
+            }
+        )
     }
 
     NavHost(
@@ -165,6 +242,18 @@ fun AppNavHost(
                 },
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onShowFallbackEntry = onShowFallbackEntry,
+                bootRecoveryState = bootRecoveryState,
+                bootRecoveryLastCheckLabel = formatBootRecoveryLastCheckLabel(
+                    context = context,
+                    lastCheckAt = bootRecoveryState.lastBootCheckAt,
+                ),
+                onOpenBootRecoveryAction = {
+                    openBootRecoveryAction(
+                        state = bootRecoveryState.lastRecoveryState,
+                        context = context,
+                        onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                    )
+                },
                 hasOverlayPermission = hasOverlayPermission,
                 onOpenOverlaySettings = onOpenOverlaySettings,
                 onTestOverlayClick = {
@@ -318,6 +407,59 @@ fun AppNavHost(
             )
         }
     }
+}
+
+private fun bootRecoveryPromptMessage(
+    state: RecoveryState,
+    context: android.content.Context,
+): String {
+    return when (state) {
+        RecoveryState.A11Y_DISABLED ->
+            context.getString(R.string.boot_recovery_prompt_message_a11y_disabled)
+        RecoveryState.A11Y_ENABLED_BUT_NO_KEY_FILTER ->
+            context.getString(R.string.boot_recovery_prompt_message_a11y_filter_missing)
+        RecoveryState.NOTIFICATION_BLOCKED ->
+            context.getString(R.string.boot_recovery_prompt_message_notification_blocked)
+        RecoveryState.HEALTHY ->
+            context.getString(R.string.boot_recovery_prompt_message_healthy)
+    }
+}
+
+private fun openBootRecoveryAction(
+    state: RecoveryState,
+    context: android.content.Context,
+    onOpenAccessibilitySettings: () -> Unit,
+) {
+    when (state) {
+        RecoveryState.A11Y_DISABLED,
+        RecoveryState.A11Y_ENABLED_BUT_NO_KEY_FILTER -> onOpenAccessibilitySettings()
+        RecoveryState.NOTIFICATION_BLOCKED -> {
+            val intent =
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    }
+                } else {
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null),
+                    )
+                }
+            context.startActivity(intent)
+        }
+        RecoveryState.HEALTHY -> Unit
+    }
+}
+
+private fun formatBootRecoveryLastCheckLabel(
+    context: android.content.Context,
+    lastCheckAt: Long,
+): String {
+    if (lastCheckAt <= 0L) {
+        return context.getString(R.string.boot_recovery_status_unknown_time)
+    }
+    return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+        .format(Date(lastCheckAt))
 }
 
 @Composable

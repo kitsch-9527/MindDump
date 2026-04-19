@@ -8,6 +8,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import com.example.minddump.app.navigation.AppNavHost
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
@@ -18,6 +19,7 @@ import com.example.minddump.di.AppModule
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.trigger.service.TriggerNotificationEntry
 import java.util.UUID
+import kotlinx.coroutines.launch
 import com.example.minddump.ui.theme.MindDumpTheme
 
 class MainActivity : ComponentActivity() {
@@ -54,6 +56,13 @@ class MainActivity : ComponentActivity() {
         updateLockscreenPresentation(intent)
         handleTriggerIntent(intent)
         handleOpenCapsuleDetail(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            AppModule.bootRecoveryCoordinator.onAppForeground(this@MainActivity)
+        }
     }
 
     private fun handleTriggerIntent(intent: Intent?) {

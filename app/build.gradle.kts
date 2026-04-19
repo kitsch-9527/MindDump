@@ -91,6 +91,7 @@ android {
 
 // Task bodies must not call script-local functions or close over script properties
 // (breaks configuration cache); paths are duplicated intentionally.
+// Do not use `gradle.startParameter` in doLast — it binds to the script and breaks the CC.
 tasks.register("downloadSherpaOnnxAar") {
     val rel =
         "libs/sherpa-onnx-maven/minddump/local/sherpa-onnx-aar/$sherpaOnnxAarVersion/sherpa-onnx-aar-$sherpaOnnxAarVersion.aar"

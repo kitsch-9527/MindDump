@@ -1,6 +1,8 @@
 package com.example.minddump.di
 
 import android.content.Context
+import com.example.minddump.a11y.recovery.BootRecoveryCoordinator
+import com.example.minddump.a11y.recovery.BootRecoveryStateStore
 import com.example.minddump.feature.capsule.data.CapsuleRepository
 import com.example.minddump.feature.capsule.data.ReminderRepository
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
@@ -22,6 +24,17 @@ object AppModule {
 
     val accessibilityStatusChecker: AccessibilityStatusChecker by lazy {
         AccessibilityStatusChecker(requireContext())
+    }
+
+    val bootRecoveryStateStore: BootRecoveryStateStore by lazy {
+        BootRecoveryStateStore(requireContext())
+    }
+
+    val bootRecoveryCoordinator: BootRecoveryCoordinator by lazy {
+        BootRecoveryCoordinator(
+            checker = accessibilityStatusChecker,
+            store = bootRecoveryStateStore
+        )
     }
 
     val flashNoteRepository: FlashNoteRepository by lazy {
