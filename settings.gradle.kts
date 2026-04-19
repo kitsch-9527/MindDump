@@ -1,12 +1,7 @@
 pluginManagement {
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
-            }
-        }
+        // Broad `com.google.*` on `google()` breaks KSP: that group must resolve from Maven Central.
+        google()
         mavenCentral()
         gradlePluginPortal()
     }
@@ -19,6 +14,19 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Prebuilt sherpa-onnx AAR is vendored as a file Maven repo so AGP can extract it
+        // (implementation(files("*.aar")) often yields extractedFolder=null on AGP 9).
+        maven {
+            name = "SherpaOnnxPrebuilt"
+            url = rootDir.resolve("app/libs/sherpa-onnx-maven").toURI()
+            content {
+                includeGroup("minddump.local")
+            }
+            metadataSources {
+                mavenPom()
+                artifact()
+            }
+        }
     }
 }
 

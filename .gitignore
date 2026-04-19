@@ -17,3 +17,6 @@ local.properties
 
 # Sherpa ASR model bundle (~440 MB); fetched at build time into assets, do not commit
 app/src/main/assets/models/*.tar.bz2
+
+# Sherpa JNI AAR (file Maven repo layout); POM is committed, binary is downloaded at build time
+app/libs/sherpa-onnx-maven/**/*.aar

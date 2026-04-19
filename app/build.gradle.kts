@@ -10,9 +10,12 @@ plugins {
 private val sherpaOnnxAarVersion = "1.12.36"
 private val sherpaOnnxAarUrl =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaOnnxAarVersion}/sherpa-onnx-${sherpaOnnxAarVersion}.aar"
+/** Matches [app/libs/sherpa-onnx-maven/.../sherpa-onnx-aar-1.12.36.pom] (committed). */
 private val sherpaOnnxAarFile: File =
-    rootProject.layout.buildDirectory.dir("sherpa-onnx-import").get().asFile
-        .resolve("sherpa-onnx-${sherpaOnnxAarVersion}.aar")
+    layout.projectDirectory
+        .dir("libs/sherpa-onnx-maven/minddump/local/sherpa-onnx-aar/$sherpaOnnxAarVersion")
+        .file("sherpa-onnx-aar-$sherpaOnnxAarVersion.aar")
+        .asFile
 
 /** Bundled into APK as `assets/models/...` (see SherpaOnnxModelInstaller). */
 private val sherpaAsrModelArchiveName =
@@ -92,7 +95,7 @@ tasks.named("preBuild").configure {
 }
 
 dependencies {
-    implementation(files(sherpaOnnxAarFile))
+    implementation("minddump.local:sherpa-onnx-aar:$sherpaOnnxAarVersion")
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
