@@ -95,8 +95,11 @@ fun FlashNoteListScreen(
     items: List<FlashNoteItem>,
     isAccessibilityEnabled: Boolean,
     hasOverlayPermission: Boolean,
+    autostartNeedsAttention: Boolean,
+    canOpenAutostartSettings: Boolean,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
+    onOpenAutostartSettings: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenNote: (Long) -> Unit,
     onDeleteNote: (Long) -> Unit,
@@ -109,7 +112,7 @@ fun FlashNoteListScreen(
     onOpenTrash: () -> Unit = {},
 ) {
     val overlayDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission
-    val showPermissionBanner = !isAccessibilityEnabled || overlayDenied
+    val showPermissionBanner = !isAccessibilityEnabled || overlayDenied || autostartNeedsAttention
     val listRows = remember(items) { buildGroupedListRows(items) }
 
     Scaffold(
@@ -155,8 +158,11 @@ fun FlashNoteListScreen(
                     HomePermissionBanner(
                         isAccessibilityEnabled = isAccessibilityEnabled,
                         overlayDenied = overlayDenied,
+                        autostartNeedsAttention = autostartNeedsAttention,
+                        canOpenAutostartSettings = canOpenAutostartSettings,
                         onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                         onOpenOverlaySettings = onOpenOverlaySettings,
+                        onOpenAutostartSettings = onOpenAutostartSettings,
                     )
                 }
             }
@@ -338,8 +344,11 @@ private fun CapsuleTypeFilterRow(
 private fun HomePermissionBanner(
     isAccessibilityEnabled: Boolean,
     overlayDenied: Boolean,
+    autostartNeedsAttention: Boolean,
+    canOpenAutostartSettings: Boolean,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
+    onOpenAutostartSettings: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -369,6 +378,19 @@ private fun HomePermissionBanner(
                 if (overlayDenied) {
                     androidx.compose.material3.Button(onClick = onOpenOverlaySettings) {
                         Text(stringResource(R.string.overlay_permission_open_settings))
+                    }
+                }
+                if (autostartNeedsAttention) {
+                    androidx.compose.material3.Button(onClick = onOpenAutostartSettings) {
+                        Text(
+                            stringResource(
+                                if (canOpenAutostartSettings) {
+                                    R.string.autostart_permission_open_settings
+                                } else {
+                                    R.string.autostart_permission_open_battery_settings
+                                }
+                            )
+                        )
                     }
                 }
             }

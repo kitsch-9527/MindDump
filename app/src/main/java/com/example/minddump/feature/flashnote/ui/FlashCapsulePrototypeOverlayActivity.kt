@@ -27,6 +27,7 @@ import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_APP_SHORTCUT_PANEL
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.di.AppModule
 import com.example.minddump.ui.theme.MindDumpTheme
@@ -48,6 +49,18 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppModule.init(applicationContext)
+        if (shouldRedirectLegacyShortcutLaunch(intent)) {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_APP_SHORTCUT_PANEL)
+                },
+            )
+            finish()
+            return
+        }
         enableEdgeToEdge()
         configureFloatingWindowGeometry()
         applySystemBarStyleForUiMode()
@@ -128,5 +141,11 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
             isAppearanceLightStatusBars = !nightMode
             isAppearanceLightNavigationBars = !nightMode
         }
+    }
+
+    private fun shouldRedirectLegacyShortcutLaunch(sourceIntent: Intent?): Boolean {
+        // Old launcher shortcut versions opened this transparent activity directly from desktop,
+        // which can look like "stuck on icon". Route through MainActivity instead.
+        return sourceIntent?.action == Intent.ACTION_VIEW
     }
 }

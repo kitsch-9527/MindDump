@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.example.minddump.R
 import com.example.minddump.a11y.recovery.model.BootRecoveryState
 import com.example.minddump.a11y.recovery.model.RecoveryState
+import com.example.minddump.settings.AutostartPermissionStatus
 import com.example.minddump.settings.MAX_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.VolumeTriggerKey
@@ -56,6 +57,9 @@ fun TriggerSettingsScreen(
     onTestOverlayOnDesktopClick: () -> Unit,
     onOpenFlashCapsulePrototype: () -> Unit,
     onOpenSpeechRecognitionTest: () -> Unit,
+    autostartPermissionStatus: AutostartPermissionStatus,
+    canOpenAutostartSettings: Boolean,
+    onOpenAutostartSettings: () -> Unit,
 ) {
     val scroll = rememberScrollState()
     Scaffold(
@@ -253,6 +257,48 @@ fun TriggerSettingsScreen(
                             }
                         )
                     }
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.autostart_permission_card_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = when (autostartPermissionStatus) {
+                        AutostartPermissionStatus.LIKELY_ALLOWED ->
+                            stringResource(R.string.autostart_permission_status_likely_allowed)
+                        AutostartPermissionStatus.NEEDS_ATTENTION ->
+                            stringResource(R.string.autostart_permission_status_needs_attention)
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = stringResource(
+                        if (canOpenAutostartSettings) {
+                            R.string.autostart_permission_card_body_with_jump
+                        } else {
+                            R.string.autostart_permission_card_body_generic
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onOpenAutostartSettings) {
+                    Text(
+                        stringResource(
+                            if (canOpenAutostartSettings) {
+                                R.string.autostart_permission_open_settings
+                            } else {
+                                R.string.autostart_permission_open_battery_settings
+                            }
+                        )
+                    )
                 }
             }
         }

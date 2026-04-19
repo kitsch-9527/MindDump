@@ -58,6 +58,8 @@ import com.example.minddump.feature.flashnote.ui.FlashNoteMarkdownSurfaceMode
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
 import com.example.minddump.settings.AccessibilityStatusChecker
+import com.example.minddump.settings.AutostartPermissionHelper
+import com.example.minddump.settings.AutostartPermissionStatus
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
@@ -205,12 +207,16 @@ fun AppNavHost(
                     statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
                 )
             }
+            var autostartCheckResult by remember {
+                mutableStateOf(AutostartPermissionHelper.check(context))
+            }
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         hasOverlayPermission = OverlayPermissionHelper.canDrawOverlays(context)
                         isAccessibilityEnabled =
                             statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
+                        autostartCheckResult = AutostartPermissionHelper.check(context)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -294,6 +300,11 @@ fun AppNavHost(
                 onOpenSpeechRecognitionTest = {
                     navController.navigate(ROUTE_SPEECH_RECOGNITION_TEST)
                 },
+                autostartPermissionStatus = autostartCheckResult.status,
+                canOpenAutostartSettings = autostartCheckResult.canOpenAutostartSettings,
+                onOpenAutostartSettings = {
+                    AutostartPermissionHelper.openAutostartSettings(context)
+                },
             )
         }
         composable(ROUTE_SPEECH_RECOGNITION_TEST) {
@@ -310,12 +321,16 @@ fun AppNavHost(
                     statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
                 )
             }
+            var autostartCheckResult by remember {
+                mutableStateOf(AutostartPermissionHelper.check(context))
+            }
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
                         hasOverlayPermission = OverlayPermissionHelper.canDrawOverlays(context)
                         isAccessibilityEnabled =
                             statusChecker.isServiceEnabled() && statusChecker.canAccessKeyEvents()
+                        autostartCheckResult = AutostartPermissionHelper.check(context)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
@@ -334,8 +349,14 @@ fun AppNavHost(
                 items = items,
                 isAccessibilityEnabled = isAccessibilityEnabled,
                 hasOverlayPermission = hasOverlayPermission,
+                autostartNeedsAttention =
+                    autostartCheckResult.status == AutostartPermissionStatus.NEEDS_ATTENTION,
+                canOpenAutostartSettings = autostartCheckResult.canOpenAutostartSettings,
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onOpenOverlaySettings = onOpenOverlaySettings,
+                onOpenAutostartSettings = {
+                    AutostartPermissionHelper.openAutostartSettings(context)
+                },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onOpenNote = { id ->
                     navController.navigate("flash_note_edit/$id")
