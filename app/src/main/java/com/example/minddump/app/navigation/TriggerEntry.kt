@@ -26,3 +26,6 @@ const val TRIGGER_SOURCE_HOME_LIST = "home_list"
 const val TRIGGER_SOURCE_APP_SHORTCUT_PANEL = "app_shortcut_panel"
 /** 侧边胶囊工具条「+」：仅文本快速输入，不触发长按音量键的自动录音流程。 */
 const val TRIGGER_SOURCE_CAPSULE_TOOLBAR = "capsule_toolbar"
+
+/** 其它应用通过系统「分享」发送到本应用并自动保存（与 DB [FlashCapsuleEntity.source] 一致）。 */
+const val TRIGGER_SOURCE_SYSTEM_SHARE = "system_share"

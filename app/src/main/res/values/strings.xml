@@ -241,4 +241,12 @@
     <string name="settings_speech_test_card_title">语音识别测试</string>
     <string name="settings_speech_test_card_body">打开独立页面：下载 Sherpa ONNX 流式中英双语模型并离线识别，同时可用系统语音识别（含局部结果）对照测试。</string>
     <string name="settings_speech_test_open">打开语音识别测试</string>
+
+    <!-- 系统分享入口（ShareIngressActivity） -->
+    <string name="share_ingress_image_only_placeholder">分享的图片</string>
+    <string name="share_ingress_image_alt">图片%1$d</string>
+    <string name="share_ingress_saved">已保存到闪念</string>
+    <string name="share_ingress_failed_empty">没有可保存的内容</string>
+    <string name="share_ingress_failed_save">保存失败</string>
+    <string name="capsule_source_system_share">系统分享</string>
 </resources>
