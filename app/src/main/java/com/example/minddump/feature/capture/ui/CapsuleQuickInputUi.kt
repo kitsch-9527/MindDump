@@ -1,7 +1,7 @@
-package com.example.minddump.feature.flashnote.ui
+package com.example.minddump.feature.capture.ui
 
 /**
- * Optional capsule quick-input row (color + voice) for [FlashNoteScreen].
+ * Optional capsule quick-input row (color + voice) for capture / flash note surfaces.
  */
 data class CapsuleQuickInputUi(
     val selectedType: String,

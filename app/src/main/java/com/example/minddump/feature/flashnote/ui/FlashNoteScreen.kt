@@ -71,6 +71,7 @@ import com.example.minddump.feature.capsule.ui.components.CapsuleCard
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
+import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.ReminderStatusValues
@@ -100,6 +101,7 @@ fun FlashNoteScreen(
     onMoveMediaDown: (FlashMediaEditorItem) -> Unit = {},
     isSaving: Boolean,
     errorMessage: String?,
+    presentation: FlashNoteFlowPresentation = FlashNoteFlowPresentation.FullEditor,
     isOverlay: Boolean = false,
     /** When true (overlay only), hides voice UI and title for distraction-free typing. */
     pureEditMode: Boolean = false,
@@ -117,6 +119,7 @@ fun FlashNoteScreen(
     onConfirmNoteToTodoWithMedia: () -> Unit = {},
     onDismissNoteToTodoMediaConfirm: () -> Unit = {},
 ) {
+    remember(presentation) { presentation }
     val configuration = LocalConfiguration.current
     val overlayMarkdownMaxHeight = remember(configuration.screenHeightDp) {
         (configuration.screenHeightDp * 0.5f).roundToInt().coerceIn(320, 680).dp
@@ -507,7 +510,7 @@ private fun FlashNoteContent(
                     supportingText = supporting,
                 )
                 if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
-                    FlashNoteMediaSection(
+                    FlashNoteEditorMediaStrip(
                         items = noteMediaItems,
                         enabled = !isSaving,
                         onRemoveItem = requestRemoveMedia,
@@ -706,7 +709,7 @@ private fun CapsuleQuickInputRow(
 }
 
 @Composable
-private fun FlashNoteMediaSection(
+internal fun FlashNoteEditorMediaStrip(
     items: List<FlashMediaEditorItem>,
     enabled: Boolean,
     onRemoveItem: (FlashMediaEditorItem) -> Unit,

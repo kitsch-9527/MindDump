@@ -19,11 +19,22 @@ import com.example.minddump.feature.capsule.data.ReminderRepository
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
+import com.example.minddump.feature.capsule.domain.CapsuleMediaItem
 import com.example.minddump.feature.capsule.domain.FlashCapsule
+import com.example.minddump.feature.capsule.domain.TodoItem
 import com.example.minddump.feature.capsule.ui.ReminderListUi
 import com.example.minddump.feature.flashnote.data.EmptyNoteContentException
 import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.trimmedNonBlankContent
+import com.example.minddump.feature.sharednote.data.CapsuleNoteGateway
+import com.example.minddump.feature.sharednote.data.DefaultCapsuleNoteGateway
+import com.example.minddump.feature.capture.domain.NavSessionDelta
+import com.example.minddump.feature.capture.domain.SubmitCaptureNavPersistParams
+import com.example.minddump.feature.capture.domain.SubmitCaptureUseCase
+import com.example.minddump.feature.editor.domain.LoadDraftUseCase
+import com.example.minddump.feature.editor.domain.PublishDraftUseCase
+import com.example.minddump.feature.editor.domain.PublishNavCapsuleParams
+import com.example.minddump.feature.editor.domain.UpdateDraftUseCase
 import com.example.minddump.feature.flashnote.domain.FlashNoteItem
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.domain.toFlashNoteItem
@@ -69,7 +80,31 @@ class FlashNoteViewModel(
     private val reminderRepository: ReminderRepository? = null,
     /** When non-null (instrumentation tests), overrides volume idle auto-save delay. */
     private val overlayVolumeIdleAutosaveMsForTests: Long? = null,
+    private val injectedCapsuleGateway: CapsuleNoteGateway? = null,
+    private val injectedLoadDraftUseCase: LoadDraftUseCase? = null,
+    private val injectedSubmitCaptureUseCase: SubmitCaptureUseCase? = null,
+    private val injectedUpdateDraftUseCase: UpdateDraftUseCase? = null,
+    private val injectedPublishDraftUseCase: PublishDraftUseCase? = null,
 ) : AndroidViewModel(application) {
+
+    private fun capsuleGatewayOrNull(): CapsuleNoteGateway? =
+        injectedCapsuleGateway
+            ?: (backend as? QuickCaptureBackend.Capsules)?.let { DefaultCapsuleNoteGateway(it.repository) }
+
+    private fun requireCapsuleGateway(): CapsuleNoteGateway =
+        capsuleGatewayOrNull() ?: error("Expected capsule backend")
+
+    private fun loadDraftOrNull(): LoadDraftUseCase? =
+        injectedLoadDraftUseCase ?: capsuleGatewayOrNull()?.let { LoadDraftUseCase(it) }
+
+    private fun submitCaptureOrNull(): SubmitCaptureUseCase? =
+        injectedSubmitCaptureUseCase ?: capsuleGatewayOrNull()?.let { SubmitCaptureUseCase(it) }
+
+    private fun updateDraftOrNull(): UpdateDraftUseCase? =
+        injectedUpdateDraftUseCase ?: capsuleGatewayOrNull()?.let { UpdateDraftUseCase(it) }
+
+    private fun publishDraftOrNull(): PublishDraftUseCase? =
+        injectedPublishDraftUseCase ?: capsuleGatewayOrNull()?.let { PublishDraftUseCase(it) }
 
     private val isCapsuleBackend: Boolean = backend is QuickCaptureBackend.Capsules
 
@@ -251,9 +286,9 @@ class FlashNoteViewModel(
 
     private fun attachPendingVoiceToCapsule(capsuleId: Long) {
         val path = pendingVoiceWavPath ?: return
-        val repo = (backend as? QuickCaptureBackend.Capsules)?.repository ?: return
+        val gw = capsuleGatewayOrNull() ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            repo.updateVoiceRecordingPath(capsuleId, path).onSuccess {
+            gw.updateVoiceRecordingPath(capsuleId, path).onSuccess {
                 pendingVoiceWavPath = null
             }
         }
@@ -277,11 +312,11 @@ class FlashNoteViewModel(
                     return@launch
                 }
                 pcm.delete()
-                val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
+                val gw = capsuleGatewayOrNull()
                 val id = resolveVoiceAttachmentCapsuleId()
-                if (repo != null && id != null) {
+                if (gw != null && id != null) {
                     withContext(Dispatchers.IO) {
-                        repo.updateVoiceRecordingPath(id, wav.absolutePath)
+                        gw.updateVoiceRecordingPath(id, wav.absolutePath)
                     }
                     pendingVoiceWavPath = null
                 } else {
@@ -356,8 +391,13 @@ class FlashNoteViewModel(
                         _displaySource.value = item.source
                     }
                     is QuickCaptureBackend.Capsules -> {
-                        val capsule = backend.repository.getById(id) ?: return@launch
-                        applyLoadedCapsule(capsule)
+                        val bundle = loadDraftOrNull()?.execute(id)?.getOrNull()
+                        if (bundle != null) {
+                            applyLoadedCapsule(bundle.capsule, bundle.todos, bundle.media)
+                        } else {
+                            val capsule = requireCapsuleGateway().getById(id) ?: return@launch
+                            applyLoadedCapsule(capsule)
+                        }
                     }
                 }
             }
@@ -370,7 +410,11 @@ class FlashNoteViewModel(
         }
     }
 
-    private suspend fun applyLoadedCapsule(capsule: FlashCapsule) {
+    private suspend fun applyLoadedCapsule(
+        capsule: FlashCapsule,
+        todosPrefetched: List<TodoItem>? = null,
+        mediaPrefetched: List<CapsuleMediaItem>? = null,
+    ) {
         _pendingCapsuleTypeToConfirm.value = null
         _draft.value = capsule.content
         _displaySource.value = capsule.source
@@ -380,10 +424,8 @@ class FlashNoteViewModel(
         if (capsule.contentMode == ContentModeValues.TODO) {
             _markdownSurfaceMode.value = FlashNoteMarkdownSurfaceMode.EDIT
             _noteMediaItems.value = emptyList()
-            val todos = (backend as? QuickCaptureBackend.Capsules)
-                ?.repository
-                ?.listTodoItemsSync(capsule.id)
-                .orEmpty()
+            val todos = todosPrefetched
+                ?: capsuleGatewayOrNull()?.listTodoItemsSync(capsule.id).orEmpty()
             if (todos.isNotEmpty()) {
                 _todoRows.value = todos.map {
                     FlashTodoEditorRow(
@@ -401,10 +443,8 @@ class FlashNoteViewModel(
             }
         } else {
             _todoRows.value = emptyList()
-            val mediaItems = (backend as? QuickCaptureBackend.Capsules)
-                ?.repository
-                ?.listMediaItemsSync(capsule.id)
-                .orEmpty()
+            val mediaItems = mediaPrefetched
+                ?: capsuleGatewayOrNull()?.listMediaItemsSync(capsule.id).orEmpty()
             _noteMediaItems.value = mediaItems.mapIndexed { index, media ->
                 FlashMediaEditorItem(
                     id = media.id,
@@ -654,11 +694,11 @@ class FlashNoteViewModel(
                     return@launch
                 }
                 pcm.delete()
-                val repo = (backend as? QuickCaptureBackend.Capsules)?.repository
+                val gw = capsuleGatewayOrNull()
                 val id = activeNoteId ?: draftNoteIdCreatedThisSession
-                if (repo != null && id != null) {
+                if (gw != null && id != null) {
                     withContext(Dispatchers.IO) {
-                        repo.updateVoiceRecordingPath(id, wav.absolutePath)
+                        gw.updateVoiceRecordingPath(id, wav.absolutePath)
                     }
                 } else {
                     pendingVoiceWavPath = wav.absolutePath
@@ -1103,33 +1143,16 @@ class FlashNoteViewModel(
         when (backend) {
             is QuickCaptureBackend.FlashNotes ->
                 backend.repository.updateExisting(editId, _draft.value)
-            is QuickCaptureBackend.Capsules -> {
-                val editorMode = _editorMode.value
-                val loadedMode = _loadedContentMode.value
-                when {
-                    loadedMode == ContentModeValues.TODO &&
-                        editorMode == ContentModeValues.NOTE ->
-                        backend.repository.updateExistingNoteWithMedia(
-                            editId,
-                            _draft.value,
-                            _selectedCapsuleType.value,
-                            mediaDraftsFromState(),
-                        )
-                    editorMode == ContentModeValues.TODO ->
-                        backend.repository.replaceTodoItems(
-                            editId,
-                            todoLineDraftsFromRows(),
-                            _selectedCapsuleType.value,
-                        )
-                    else ->
-                        backend.repository.updateExistingNoteWithMedia(
-                            editId,
-                            _draft.value,
-                            _selectedCapsuleType.value,
-                            mediaDraftsFromState(),
-                        )
-                }
-            }
+            is QuickCaptureBackend.Capsules ->
+                checkNotNull(updateDraftOrNull()).updateExisting(
+                    editId = editId,
+                    editorMode = _editorMode.value,
+                    loadedContentMode = _loadedContentMode.value,
+                    draft = _draft.value,
+                    capsuleType = _selectedCapsuleType.value,
+                    todoLines = todoLineDraftsFromRows(),
+                    mediaDrafts = mediaDraftsFromState(),
+                )
         }
 
     private suspend fun persistNavNewQuickDraftLocked(sourceKey: String?): Result<Unit> {
@@ -1144,64 +1167,31 @@ class FlashNoteViewModel(
                         Unit
                     }
             is QuickCaptureBackend.Capsules -> {
-                val editorMode = _editorMode.value
-                val todoLines = todoLineDraftsFromRows()
-                if (editorMode == ContentModeValues.TODO) {
-                    if (todoLines.isEmpty()) return Result.success(Unit)
-                    val id = navNewDraftId
-                    if (id == null) {
-                        backend.repository.insertTodoCapsule(
-                            lines = todoLines,
-                            capsuleType = _selectedCapsuleType.value,
-                            inputMethod = resolveNavInputMethod(),
-                            source = persistedSource,
-                        ).map {
-                            navNewDraftId = it
-                            navNewDraftContentMode = ContentModeValues.TODO
-                            attachPendingVoiceToCapsule(it)
-                            Unit
-                        }
-                    } else {
-                        backend.repository.replaceTodoItems(
-                            id,
-                            todoLines,
-                            _selectedCapsuleType.value,
-                        ).map {
-                            navNewDraftContentMode = ContentModeValues.TODO
-                            Unit
-                        }
-                    }
-                } else {
-                    if (trimmedNonBlankContent(_draft.value) == null) return Result.success(Unit)
-                    val id = navNewDraftId
-                    if (id == null || navNewDraftContentMode == ContentModeValues.TODO) {
-                        backend.repository.upsertNoteWithMedia(
-                            id = id,
-                            rawContent = _draft.value,
-                            capsuleType = _selectedCapsuleType.value,
-                            inputMethod = resolveNavInputMethod(),
-                            source = persistedSource,
-                            items = mediaDraftsFromState(),
-                        ).map {
-                            navNewDraftId = it
-                            navNewDraftContentMode = ContentModeValues.NOTE
-                            attachPendingVoiceToCapsule(it)
-                            Unit
-                        }
-                    } else {
-                        backend.repository.updateExistingNoteWithMedia(
-                            id,
-                            _draft.value,
-                            _selectedCapsuleType.value,
-                            mediaDraftsFromState(),
-                        ).map {
-                            navNewDraftContentMode = ContentModeValues.NOTE
-                            Unit
-                        }
-                    }
+                val params = SubmitCaptureNavPersistParams(
+                    persistedSource = persistedSource,
+                    editorMode = _editorMode.value,
+                    draftRaw = _draft.value,
+                    capsuleType = _selectedCapsuleType.value,
+                    inputMethod = resolveNavInputMethod(),
+                    navNewDraftId = navNewDraftId,
+                    navNewDraftContentMode = navNewDraftContentMode,
+                    todoLines = todoLineDraftsFromRows(),
+                    mediaDrafts = mediaDraftsFromState(),
+                )
+                checkNotNull(submitCaptureOrNull()).persistNavNewQuickDraft(params).map { delta ->
+                    applyNavSessionDelta(delta)
+                    Unit
                 }
             }
         }
+    }
+
+    private fun applyNavSessionDelta(delta: NavSessionDelta) {
+        delta.assignNavNewDraftId?.let {
+            navNewDraftId = it
+            attachPendingVoiceToCapsule(it)
+        }
+        delta.assignNavNewDraftContentMode?.let { navNewDraftContentMode = it }
     }
 
     private fun buildNavEditFingerprint(): String {
@@ -1268,7 +1258,7 @@ class FlashNoteViewModel(
             val id = draftNoteIdCreatedThisSession ?: return@withLock
             when (backend) {
                 is QuickCaptureBackend.FlashNotes -> backend.repository.deleteById(id)
-                is QuickCaptureBackend.Capsules -> backend.repository.deleteHardById(id)
+                is QuickCaptureBackend.Capsules -> requireCapsuleGateway().deleteHardById(id)
             }
             activeNoteId = null
             draftNoteIdCreatedThisSession = null
@@ -1340,7 +1330,7 @@ class FlashNoteViewModel(
     }
 
     private suspend fun persistOverlayCapsuleDraftLocked(source: String): Result<Long?> {
-        val repo = (backend as QuickCaptureBackend.Capsules).repository
+        val gw = requireCapsuleGateway()
         val editorMode = _editorMode.value
         val capsuleType = _selectedCapsuleType.value
         val inputMethod = resolveOverlayInputMethod()
@@ -1364,7 +1354,7 @@ class FlashNoteViewModel(
                 val lines = todoLineDraftsFromRows()
                 when {
                     id == null ->
-                        repo.insertTodoCapsule(
+                        gw.insertTodoCapsule(
                             lines = lines,
                             capsuleType = capsuleType,
                             inputMethod = inputMethod,
@@ -1377,7 +1367,7 @@ class FlashNoteViewModel(
                             onFailure = { Result.failure(it) },
                         )
                     else ->
-                        repo.replaceTodoItems(id, lines, capsuleType).fold(
+                        gw.replaceTodoItems(id, lines, capsuleType).fold(
                             onSuccess = {
                                 markOverlayCapsuleDraftPersisted(id, fingerprint, ContentModeValues.TODO)
                                 Result.success(id)
@@ -1389,7 +1379,7 @@ class FlashNoteViewModel(
             ContentModeValues.NOTE -> {
                 when {
                     id == null ->
-                        repo.upsertNoteWithMedia(
+                        gw.upsertNoteWithMedia(
                             id = null,
                             rawContent = _draft.value,
                             capsuleType = capsuleType,
@@ -1408,7 +1398,7 @@ class FlashNoteViewModel(
                             onFailure = { Result.failure(it) },
                         )
                     overlayDraftContentMode == ContentModeValues.TODO ->
-                        repo.upsertNoteWithMedia(
+                        gw.upsertNoteWithMedia(
                             id = id,
                             rawContent = _draft.value,
                             capsuleType = capsuleType,
@@ -1423,7 +1413,7 @@ class FlashNoteViewModel(
                             onFailure = { Result.failure(it) },
                         )
                     else ->
-                        repo.upsertNoteWithMedia(
+                        gw.upsertNoteWithMedia(
                             id = id,
                             rawContent = _draft.value,
                             capsuleType = capsuleType,
@@ -1491,57 +1481,21 @@ class FlashNoteViewModel(
                         backend.repository.insertNew(_draft.value, source)
                     }
                 }
-                is QuickCaptureBackend.Capsules -> {
-                    val editorMode = _editorMode.value
-                    if (initialEditNoteId == null) {
-                        if (editorMode == ContentModeValues.TODO) {
-                            backend.repository.insertTodoCapsule(
-                                lines = todoLineDraftsFromRows(),
-                                capsuleType = _selectedCapsuleType.value,
-                                inputMethod = resolveNavInputMethod(),
-                                source = source,
-                            ).map { }
-                        } else {
-                            backend.repository.upsertNoteWithMedia(
-                                id = null,
-                                rawContent = _draft.value,
-                                capsuleType = _selectedCapsuleType.value,
-                                inputMethod = resolveNavInputMethod(),
-                                source = source,
-                                items = mediaDraftsFromState(),
-                            ).map { }
-                        }
-                    } else {
-                        val loadedMode = _loadedContentMode.value
-                        when {
-                            loadedMode == ContentModeValues.TODO &&
-                                editorMode == ContentModeValues.NOTE &&
-                                !allowTodoToNoteConversion ->
-                                Result.failure(IllegalStateException("todo_to_note_confirm_required"))
-                            loadedMode == ContentModeValues.TODO &&
-                                editorMode == ContentModeValues.NOTE ->
-                                backend.repository.updateExistingNoteWithMedia(
-                                    initialEditNoteId,
-                                    _draft.value,
-                                    _selectedCapsuleType.value,
-                                    mediaDraftsFromState(),
-                                )
-                            editorMode == ContentModeValues.TODO ->
-                                backend.repository.replaceTodoItems(
-                                    initialEditNoteId,
-                                    todoLineDraftsFromRows(),
-                                    _selectedCapsuleType.value,
-                                )
-                            else ->
-                                backend.repository.updateExistingNoteWithMedia(
-                                    initialEditNoteId,
-                                    _draft.value,
-                                    _selectedCapsuleType.value,
-                                    mediaDraftsFromState(),
-                                )
-                        }
-                    }
-                }
+                is QuickCaptureBackend.Capsules ->
+                    checkNotNull(publishDraftOrNull()).publishCapsuleNavSave(
+                        PublishNavCapsuleParams(
+                            sourcePersisted = source,
+                            editNoteId = initialEditNoteId,
+                            editorMode = _editorMode.value,
+                            loadedContentMode = _loadedContentMode.value,
+                            draft = _draft.value,
+                            capsuleType = _selectedCapsuleType.value,
+                            inputMethod = resolveNavInputMethod(),
+                            todoLines = todoLineDraftsFromRows(),
+                            mediaDrafts = mediaDraftsFromState(),
+                            allowTodoToNoteConversion = allowTodoToNoteConversion,
+                        ),
+                    )
             }
         }
     }

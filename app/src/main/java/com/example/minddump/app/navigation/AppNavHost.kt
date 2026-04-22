@@ -1,17 +1,12 @@
 package com.example.minddump.app.navigation
 
-import android.Manifest
 import android.app.Application
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import android.speech.SpeechRecognizer
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -41,7 +35,6 @@ import androidx.navigation.navArgument
 import com.example.minddump.R
 import com.example.minddump.a11y.recovery.model.BootRecoveryState
 import com.example.minddump.a11y.recovery.model.RecoveryState
-import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.capsule.ui.CapsuleTrashScreen
 import com.example.minddump.feature.capsule.ui.CapsuleTrashViewModel
@@ -51,16 +44,14 @@ import com.example.minddump.feature.flashnote.ui.FlashNoteListScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModelFactory
 import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
-import com.example.minddump.feature.flashnote.ui.FlashNoteScreen
+import com.example.minddump.feature.capture.ui.QuickCaptureScreen
+import com.example.minddump.feature.editor.ui.EditorScreen
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
-import com.example.minddump.feature.flashnote.ui.CapsuleQuickInputUi
-import com.example.minddump.feature.flashnote.ui.FlashNoteMarkdownSurfaceMode
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModelFactory
 import com.example.minddump.settings.AccessibilityStatusChecker
 import com.example.minddump.settings.AutostartPermissionHelper
 import com.example.minddump.settings.AutostartPermissionStatus
-import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.TriggerSettingsStore
@@ -111,7 +102,7 @@ fun AppNavHost(
             return@LaunchedEffect
         }
         val source = intent.source.name.lowercase()
-        navController.navigate("flash_note/$source/${intent.traceId}") {
+        navController.navigate(buildCaptureRoute(source, intent.traceId)) {
             launchSingleTop = true
         }
         router.consumeCurrentIntent()
@@ -122,7 +113,7 @@ fun AppNavHost(
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             return@LaunchedEffect
         }
-        navController.navigate("flash_note_edit/$id") { launchSingleTop = true }
+        navController.navigate(buildEditorRoute(id)) { launchSingleTop = true }
         router.consumePendingCapsuleDetail()
     }
 
@@ -355,11 +346,13 @@ fun AppNavHost(
                 },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onOpenNote = { id ->
-                    navController.navigate("flash_note_edit/$id")
+                    navController.navigate(buildEditorRoute(id))
                 },
                 onDeleteNote = { id -> listVm.deleteNote(id) },
                 onAddNote = {
-                    navController.navigate("flash_note/$TRIGGER_SOURCE_HOME_LIST/${UUID.randomUUID()}")
+                    navController.navigate(
+                        buildCaptureRoute(TRIGGER_SOURCE_HOME_LIST, UUID.randomUUID().toString()),
+                    )
                 },
                 searchQuery = searchQuery,
                 onSearchQueryChange = listVm::setSearchQuery,
@@ -390,11 +383,11 @@ fun AppNavHost(
             )
         }
         composable(
-            route = ROUTE_FLASH_NOTE,
+            route = ROUTE_CAPTURE,
             arguments = listOf(
                 navArgument("source") { type = NavType.StringType },
-                navArgument("traceId") { type = NavType.StringType }
-            )
+                navArgument("traceId") { type = NavType.StringType },
+            ),
         ) { entry ->
             val source = entry.arguments?.getString("source") ?: TRIGGER_SOURCE_NOTIFICATION
             val traceId = entry.arguments?.getString("traceId") ?: UUID.randomUUID().toString()
@@ -402,6 +395,40 @@ fun AppNavHost(
                 source = source,
                 traceId = traceId,
                 editNoteId = null,
+            )
+        }
+        composable(
+            route = ROUTE_FLASH_NOTE,
+            arguments = listOf(
+                navArgument("source") { type = NavType.StringType },
+                navArgument("traceId") { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val source = entry.arguments?.getString("source") ?: TRIGGER_SOURCE_NOTIFICATION
+            val traceId = entry.arguments?.getString("traceId") ?: UUID.randomUUID().toString()
+            FlashNoteEditorRoute(
+                source = source,
+                traceId = traceId,
+                editNoteId = null,
+            )
+        }
+        composable(
+            route = ROUTE_EDITOR,
+            arguments = listOf(
+                navArgument("noteId") { type = NavType.LongType },
+                navArgument("markdownSurface") {
+                    type = NavType.StringType
+                    defaultValue = "edit"
+                },
+            ),
+        ) { entry ->
+            val noteId = entry.arguments?.getLong("noteId") ?: return@composable
+            val markdownSurfaceArg = entry.arguments?.getString("markdownSurface")
+            FlashNoteEditorRoute(
+                source = "",
+                traceId = "edit-$noteId",
+                editNoteId = noteId,
+                initialMarkdownSurfaceNav = markdownSurfaceArg,
             )
         }
         composable(
@@ -507,112 +534,24 @@ private fun FlashNoteEditorRoute(
             editNoteId,
             newNoteDisplaySource,
             reminderRepository = AppModule.reminderRepository,
-        )
-    )
-    LaunchedEffect(key, initialMarkdownSurfaceNav) {
-        vm.onMarkdownSurfaceModeChange(
-            FlashNoteMarkdownSurfaceMode.fromNavArgument(initialMarkdownSurfaceNav),
-        )
-    }
-    val draft by vm.draft.collectAsState()
-    val todoRows by vm.todoRows.collectAsState()
-    val isSaving by vm.isSaving.collectAsState()
-    val error by vm.errorMessage.collectAsState()
-    val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
-    val isVoiceListening by vm.isVoiceListening.collectAsState()
-    val editorMode by vm.editorMode.collectAsState()
-    val markdownSurfaceMode by vm.markdownSurfaceMode.collectAsState()
-    val requiresNoteToTodoMediaConfirm by vm.requiresNoteToTodoMediaConfirm.collectAsState()
-    val noteMediaItems by vm.noteMediaItems.collectAsState()
-    val reminders by vm.reminders.collectAsState()
-    val voiceWaveform by vm.voiceWaveform.collectAsState()
-    val voiceRecordingFileWaveform by vm.voiceRecordingFileWaveform.collectAsState()
-    val voiceRecordingPlaybackPath by vm.voiceRecordingPlaybackPath.collectAsState()
-    val isNewNoteRoute = !vm.isEditMode
-    val voiceAvailable = remember(context) {
-        SpeechRecognizer.isRecognitionAvailable(context) ||
-            SherpaOnnxModelInstaller.isModelInstalled(context)
-    }
-    val requestRecordAudio = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) vm.onVoiceToggle()
-    }
-    val pickVisualMedia = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(),
-    ) { uris ->
-        vm.onAddPickedMedia(uris)
-    }
-
-    DisposableEffect(vm) {
-        val act = context.findActivityOrNull()
-        if (act != null) vm.setSpeechRecognizerHost(act)
-        vm.configureNavAutoSaveSource(
-            if (isNewNoteRoute) source.ifBlank { TRIGGER_SOURCE_NOTIFICATION } else null,
-        )
-        onDispose {
-            vm.flushNavEditAutosaveNow()
-            vm.configureNavAutoSaveSource(null)
-            vm.setSpeechRecognizerHost(null)
-        }
-    }
-
-    val titleText = stringResource(
-        if (vm.isEditMode) R.string.flash_note_title_edit else R.string.flash_note_title_new
-    )
-    FlashNoteScreen(
-        titleText = titleText,
-        draft = draft,
-        onDraftChange = vm::onDraftChange,
-        markdownSurfaceMode = markdownSurfaceMode,
-        onMarkdownSurfaceModeChange = vm::onMarkdownSurfaceModeChange,
-        todoRows = todoRows,
-        onTodoRowTextChange = vm::onTodoRowTextChange,
-        onTodoRowToggle = vm::onTodoRowToggle,
-        onAddTodoRow = vm::onAddTodoRow,
-        noteMediaItems = noteMediaItems,
-        onRemoveMedia = vm::onRemoveMedia,
-        onMoveMediaUp = vm::onMoveMediaUp,
-        onMoveMediaDown = vm::onMoveMediaDown,
-        isSaving = isSaving,
-        errorMessage = error,
-        editorMode = editorMode,
-        isOverlay = false,
-        capsuleQuickInput = CapsuleQuickInputUi(
-            selectedType = selectedCapsuleType,
-            onTypeChange = vm::onSelectedCapsuleTypeChange,
-            isVoiceListening = isVoiceListening,
-            voiceAvailable = voiceAvailable,
-            onVoiceToggle = {
-                when {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
-                    else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
-                }
-            },
-            onOpenVoiceSettings = {
-                val appSettingsIntent = Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", context.packageName, null),
-                )
-                context.startActivity(appSettingsIntent)
-            },
-            onPickImages = {
-                pickVisualMedia.launch(
-                    androidx.activity.result.PickVisualMediaRequest(
-                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                    ),
-                )
-            },
-            mediaCount = noteMediaItems.size,
         ),
-        reminders = reminders,
-        voiceWaveform = voiceWaveform,
-        voiceRecordingFileWaveform = voiceRecordingFileWaveform,
-        voiceRecordingPlaybackPath = voiceRecordingPlaybackPath,
-        showVoiceWaveformStrip = true,
-        requiresNoteToTodoMediaConfirm = requiresNoteToTodoMediaConfirm,
-        onConfirmNoteToTodoWithMedia = vm::confirmSwitchNoteToTodoAndClearMedia,
-        onDismissNoteToTodoMediaConfirm = vm::dismissSwitchNoteToTodoConfirm,
     )
+    val isNewNoteRoute = !vm.isEditMode
+    if (editNoteId == null) {
+        QuickCaptureScreen(
+            vm = vm,
+            routeKey = key,
+            source = source,
+            isNewNoteRoute = isNewNoteRoute,
+            initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
+        )
+    } else {
+        EditorScreen(
+            vm = vm,
+            routeKey = key,
+            source = source,
+            isNewNoteRoute = isNewNoteRoute,
+            initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
+        )
+    }
 }

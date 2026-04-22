@@ -40,6 +40,7 @@ import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_VOICE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.di.AppModule
+import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.ui.theme.MindDumpTheme
@@ -202,6 +203,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     onMoveMediaDown = vm::onMoveMediaDown,
                     isSaving = isSaving,
                     errorMessage = error,
+                    presentation = FlashNoteFlowPresentation.QuickCapture,
                     editorMode = editorMode,
                     isOverlay = true,
                     pureEditMode = pureEditMode,
