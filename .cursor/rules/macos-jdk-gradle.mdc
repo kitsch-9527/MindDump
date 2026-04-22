@@ -1,0 +1,29 @@
+---
+description: macOS — use a local JDK for Gradle (JAVA_HOME / java_home)
+alwaysApply: true
+---
+
+# macOS JDK and Gradle
+
+When running `./gradlew` or any JVM tool from a shell, if you see **Unable to locate a Java Runtime** (or similar), the process does not inherit a GUI JDK path.
+
+## Resolve JDK on this machine
+
+- List installed JDKs: `/usr/libexec/java_home -V`
+- Pick a version (example 17): `export JAVA_HOME="$(/usr/libexec/java_home -v 17)"`
+- Or use the default: `export JAVA_HOME="$(/usr/libexec/java_home)"`
+
+## One-shot Gradle (preferred in automation)
+
+Run Gradle in the same command so the variable applies:
+
+```bash
+JAVA_HOME="$(/usr/libexec/java_home -v 17 2>/dev/null || /usr/libexec/java_home)" ./gradlew :app:compileDebugKotlin
+```
+
+Adjust `-v 17` to match the project’s Gradle/Android Plugin requirement (often 17 or 21).
+
+## Do not
+
+- Assume `java` is on `PATH` in non-interactive or agent shells.
+- Tell the user to “install Java” if they already have a JDK; fix the shell environment first.

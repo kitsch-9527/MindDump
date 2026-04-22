@@ -154,6 +154,8 @@ fun CapsuleNoteEditorLayout(
         qi?.selectedType?.let { capsuleTypeColor(it) } ?: MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
+    /** Formatting actions need a focused editor; keep the bar tied to IME visibility like the system keyboard strip. */
+    val showBottomMarkdownToolbar = canShowMarkdownToolbar && keyboardVisible
     /** Waveform stays at the physical bottom; when the IME is open it would sit under the keyboard — hide it. */
     val voiceSamplesForChrome = voiceSamples?.takeUnless { keyboardVisible }
     if (!isOverlay) {
@@ -198,7 +200,7 @@ fun CapsuleNoteEditorLayout(
                     showInlineMarkdownToolbar = false,
                 )
                 FlashNoteBottomEditingChrome(
-                    markdownToolbarVisible = canShowMarkdownToolbar,
+                    markdownToolbarVisible = showBottomMarkdownToolbar,
                     markdownToolbarEnabled = !isSaving,
                     onPickImages = toolbarPickImages,
                     horizontalPadding = 16.dp,
@@ -294,7 +296,7 @@ fun CapsuleNoteEditorLayout(
             }
         }
         FlashNoteBottomEditingChrome(
-            markdownToolbarVisible = canShowMarkdownToolbar,
+            markdownToolbarVisible = showBottomMarkdownToolbar,
             markdownToolbarEnabled = !isSaving,
             onPickImages = toolbarPickImages,
             horizontalPadding = 8.dp,
