@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import com.example.minddump.feature.flashnote.ui.FlashNoteInAppEditorScaffold
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
 
-/** Editor route entry (existing capsule / persisted draft). */
+/** In-app editor route entry (new note from home or triggers, and existing capsule / persisted draft). */
 @Composable
 fun EditorScreen(
     vm: FlashNoteViewModel,

@@ -44,7 +44,6 @@ import com.example.minddump.feature.flashnote.ui.FlashNoteListScreen
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModel
 import com.example.minddump.feature.flashnote.ui.FlashNoteListViewModelFactory
 import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
-import com.example.minddump.feature.capture.ui.QuickCaptureScreen
 import com.example.minddump.feature.editor.ui.EditorScreen
 import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.feature.flashnote.ui.FlashNoteViewModel
@@ -498,21 +497,11 @@ private fun FlashNoteEditorRoute(
         ),
     )
     val isNewNoteRoute = !vm.isEditMode
-    if (editNoteId == null) {
-        QuickCaptureScreen(
-            vm = vm,
-            routeKey = key,
-            source = source,
-            isNewNoteRoute = isNewNoteRoute,
-            initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
-        )
-    } else {
-        EditorScreen(
-            vm = vm,
-            routeKey = key,
-            source = source,
-            isNewNoteRoute = isNewNoteRoute,
-            initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
-        )
-    }
+    EditorScreen(
+        vm = vm,
+        routeKey = key,
+        source = source,
+        isNewNoteRoute = isNewNoteRoute,
+        initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
+    )
 }

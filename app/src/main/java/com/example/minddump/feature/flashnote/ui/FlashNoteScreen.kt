@@ -86,8 +86,7 @@ private val FlashNoteEditorMediaStripSpacing = 4.dp
 
 /**
  * Shared note capture / editor layout for overlay and in-app routes.
- * Route-level entry points are [com.example.minddump.feature.capture.ui.QuickCaptureScreen] and
- * [com.example.minddump.feature.editor.ui.EditorScreen].
+ * In-app routes use [com.example.minddump.feature.editor.ui.EditorScreen] for both new notes and edits.
  */
 @Composable
 fun CapsuleNoteEditorLayout(

@@ -55,8 +55,6 @@
   - 统一快速保存流程。
 - `app/src/main/java/com/example/minddump/feature/capture/domain/CaptureErrorMapper.kt`
   - 统一错误映射。
-- `app/src/main/java/com/example/minddump/feature/capture/ui/QuickCaptureScreen.kt`
-  - 快速录入主屏。
 - `app/src/main/java/com/example/minddump/feature/capture/ui/QuickCaptureInputBar.kt`
   - 文本输入区组件。
 - `app/src/main/java/com/example/minddump/feature/capture/ui/QuickCaptureVoiceRow.kt`
@@ -73,7 +71,7 @@
 - `app/src/main/java/com/example/minddump/feature/editor/domain/PublishDraftUseCase.kt`
   - 提交发布。
 - `app/src/main/java/com/example/minddump/feature/editor/ui/EditorScreen.kt`
-  - 编辑主屏。
+  - 应用内编辑与新建会话入口（`capture/*`、`editor/*` 均经此进入 `FlashNoteInAppEditorScaffold`；不再保留与之前 `QuickCaptureScreen` 等价的重复壳文件）。
 - `app/src/main/java/com/example/minddump/feature/editor/ui/EditorToolbar.kt`
   - 编辑工具栏。
 - `app/src/main/java/com/example/minddump/feature/editor/ui/EditorTodoSection.kt`
@@ -122,7 +120,7 @@
 - `app/src/main/java/com/example/minddump/feature/flashnote/domain/QuickCaptureBackend.kt`
   - 过渡期适配，逐步弱化分支职责。
 - `app/src/main/java/com/example/minddump/feature/flashnote/ui/FlashNoteScreen.kt`
-  - 过渡为壳层，分发到新 `QuickCaptureScreen` 与 `EditorScreen`。
+  - 布局体演变为 `CapsuleNoteEditorLayout`；`AppNavHost` 内 `FlashNoteEditorRoute` 统一装配 `EditorScreen`。
 
 ### D. 复用组件迁移
 
@@ -167,8 +165,8 @@
 
 ### Phase 2：拆 UI（2~4 天）
 
-- 引入 `QuickCaptureScreen`、`EditorScreen` 与子组件。
-- `FlashNoteScreen` 降级为壳层或兼容桥接。
+- 引入 `EditorScreen` 与子组件；应用内新建与编辑共用 `FlashNoteInAppEditorScaffold` / `CapsuleNoteEditorLayout`。
+- `FlashNoteScreen` 以布局体（`CapsuleNoteEditorLayout`）形式被 scaffold / Overlay 装配，不再作为 Nav 混合入口。
 - **建议提交**：`refactor(ui): split quick capture and editor screens`
 
 ### Phase 3：入口收敛（1~2 天）
