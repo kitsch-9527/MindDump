@@ -28,7 +28,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.example.minddump.R
@@ -165,7 +164,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     }
                 }
 
-                val titleText = stringResource(R.string.capsule_title_new)
                 val tick = overlayIntentTick
                 val holdVoiceCapture =
                     remember(tick) { intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) }
@@ -186,7 +184,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 }
 
                 CapsuleNoteEditorLayout(
-                    titleText = titleText,
                     draft = draft,
                     onDraftChange = vm::onDraftChange,
                     markdownSurfaceMode = markdownSurfaceMode,

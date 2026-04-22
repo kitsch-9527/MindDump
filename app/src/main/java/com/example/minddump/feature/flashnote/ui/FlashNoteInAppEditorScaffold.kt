@@ -15,9 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
-import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
@@ -82,11 +80,7 @@ fun FlashNoteInAppEditorScaffold(
         }
     }
 
-    val titleText = stringResource(
-        if (vm.isEditMode) R.string.capsule_title_edit else R.string.capsule_title_new,
-    )
     CapsuleNoteEditorLayout(
-        titleText = titleText,
         draft = draft,
         onDraftChange = vm::onDraftChange,
         markdownSurfaceMode = markdownSurfaceMode,

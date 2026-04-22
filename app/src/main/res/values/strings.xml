@@ -56,9 +56,7 @@
     <string name="capsule_save">保存</string>
     <string name="capsule_cancel">取消</string>
     <string name="capsule_saved_toast">已保存</string>
-    <string name="capsule_title_new">快速记录</string>
     <string name="capsule_pure_edit_exit">完整</string>
-    <string name="capsule_title_edit">编辑记录</string>
     <string name="capsule_voice_waveform_cd">语音频谱图</string>
     <string name="capsule_voice_play_cd">播放录音</string>
     <string name="capsule_voice_pause_cd">暂停播放</string>

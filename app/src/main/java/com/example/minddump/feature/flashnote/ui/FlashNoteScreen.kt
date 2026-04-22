@@ -90,7 +90,6 @@ private val FlashNoteEditorMediaStripSpacing = 4.dp
  */
 @Composable
 fun CapsuleNoteEditorLayout(
-    titleText: String,
     draft: String,
     onDraftChange: (String) -> Unit,
     markdownSurfaceMode: FlashNoteMarkdownSurfaceMode = FlashNoteMarkdownSurfaceMode.EDIT,
@@ -171,7 +170,6 @@ fun CapsuleNoteEditorLayout(
                     .navigationBarsPadding(),
             ) {
                 FlashNoteContent(
-                    titleText = titleText,
                     note = draft,
                     onNoteChange = onDraftChange,
                     markdownSurfaceMode = markdownSurfaceMode,
@@ -249,7 +247,6 @@ fun CapsuleNoteEditorLayout(
                 elevation = 0.dp,
             ) {
                 FlashNoteContent(
-                    titleText = titleText,
                     note = draft,
                     onNoteChange = onDraftChange,
                     markdownSurfaceMode = markdownSurfaceMode,
@@ -317,7 +314,6 @@ fun CapsuleNoteEditorLayout(
 
 @Composable
 private fun FlashNoteContent(
-    titleText: String,
     note: String,
     onNoteChange: (String) -> Unit,
     markdownSurfaceMode: FlashNoteMarkdownSurfaceMode,
@@ -352,12 +348,6 @@ private fun FlashNoteContent(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (!isOverlay) {
-            Text(
-                text = titleText,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
         val selectedCapsuleType = capsuleQuickInput?.selectedType
         capsuleQuickInput?.let { q ->
             val pureEditExit =
