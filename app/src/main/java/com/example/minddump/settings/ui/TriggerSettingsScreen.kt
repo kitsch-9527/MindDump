@@ -70,7 +70,7 @@ fun TriggerSettingsScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.flash_note_list_back_cd)
+                            contentDescription = stringResource(R.string.capsule_list_back_cd)
                         )
                     }
                 }

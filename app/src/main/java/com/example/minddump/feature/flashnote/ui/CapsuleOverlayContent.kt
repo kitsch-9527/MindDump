@@ -94,7 +94,7 @@ fun CapsuleOverlayContent(
                 CapsuleInputBar(
                     value = state.noteText,
                     onValueChange = onNoteChange,
-                    label = stringResource(R.string.flash_note_input_label),
+                    label = stringResource(R.string.capsule_input_label),
                     modifier = inputModifier,
                     enabled = !state.isSaving,
                     minLines = 5,
@@ -125,7 +125,7 @@ fun CapsuleOverlayContent(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = onRetry) {
-                        Text(stringResource(R.string.flash_note_retry))
+                        Text(stringResource(R.string.capsule_retry))
                     }
                 }
             }
@@ -142,7 +142,7 @@ fun CapsuleOverlayContent(
                     enabled = !state.isSaving,
                     modifier = Modifier.widthIn(min = 96.dp)
                 ) {
-                    Text(stringResource(R.string.flash_note_save))
+                    Text(stringResource(R.string.capsule_save))
                 }
             }
         }

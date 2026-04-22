@@ -85,9 +85,9 @@ class MarkdownWysiwygEditorComposeTest {
                 label = "note",
             )
         }
-        composeRule.onNodeWithTag("flash_note_markdown_switch_preview").performClick()
+        composeRule.onNodeWithTag("capsule_markdown_switch_preview").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("flash_note_markdown_preview_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("capsule_markdown_preview_text").assertIsDisplayed()
     }
 
     @Test
@@ -102,9 +102,9 @@ class MarkdownWysiwygEditorComposeTest {
                 label = "note",
             )
         }
-        composeRule.onNodeWithTag("flash_note_markdown_continue_edit").performClick()
+        composeRule.onNodeWithTag("capsule_markdown_continue_edit").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("flash_note_markdown_edit_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("capsule_markdown_edit_text").assertIsDisplayed()
     }
 
     @Test

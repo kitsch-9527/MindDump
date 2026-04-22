@@ -65,9 +65,6 @@ import kotlinx.coroutines.launch
 
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_SPEECH_RECOGNITION_TEST = "speech_recognition_test"
-private const val ROUTE_FLASH_NOTE = "flash_note/{source}/{traceId}"
-private const val ROUTE_FLASH_NOTE_LIST = "flash_note_list"
-private const val ROUTE_FLASH_NOTE_EDIT = "flash_note_edit/{noteId}?markdownSurface={markdownSurface}"
 private const val ROUTE_CAPSULE_TRASH = "capsule_trash"
 
 private const val THIRTY_DAYS_MS: Long = 30L * 24 * 60 * 60 * 1000
@@ -118,7 +115,7 @@ fun AppNavHost(
     }
 
     val canShowRecoveryPromptOnCurrentRoute =
-        currentRoute == ROUTE_SETTINGS || currentRoute == ROUTE_FLASH_NOTE_LIST
+        currentRoute == ROUTE_SETTINGS || currentRoute == ROUTE_CAPSULE_LIST
     val shouldShowRecoveryPrompt =
         canShowRecoveryPromptOnCurrentRoute &&
             bootRecoveryState.pendingInAppPrompt &&
@@ -181,7 +178,7 @@ fun AppNavHost(
 
     NavHost(
         navController = navController,
-        startDestination = ROUTE_FLASH_NOTE_LIST
+        startDestination = ROUTE_CAPSULE_LIST
     ) {
         composable(ROUTE_SETTINGS) {
             val overlayTestSourceLabel = stringResource(R.string.overlay_test_source_label)
@@ -256,7 +253,7 @@ fun AppNavHost(
                             overlayTestSourceLabel,
                         )
                         putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
-                        putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)
+                        putExtra(EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT, false)
                     }
                     context.startActivity(intent)
                 },
@@ -274,7 +271,7 @@ fun AppNavHost(
                             overlayDesktopTestSourceLabel,
                         )
                         putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
-                        putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)
+                        putExtra(EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT, false)
                     }
                     Handler(Looper.getMainLooper()).postDelayed(
                         { appContext.startActivity(overlayIntent) },
@@ -299,7 +296,7 @@ fun AppNavHost(
                 onBack = { navController.popBackStack() },
             )
         }
-        composable(ROUTE_FLASH_NOTE_LIST) {
+        composable(ROUTE_CAPSULE_LIST) {
             var hasOverlayPermission by remember {
                 mutableStateOf(OverlayPermissionHelper.canDrawOverlays(context))
             }
@@ -398,41 +395,7 @@ fun AppNavHost(
             )
         }
         composable(
-            route = ROUTE_FLASH_NOTE,
-            arguments = listOf(
-                navArgument("source") { type = NavType.StringType },
-                navArgument("traceId") { type = NavType.StringType },
-            ),
-        ) { entry ->
-            val source = entry.arguments?.getString("source") ?: TRIGGER_SOURCE_NOTIFICATION
-            val traceId = entry.arguments?.getString("traceId") ?: UUID.randomUUID().toString()
-            FlashNoteEditorRoute(
-                source = source,
-                traceId = traceId,
-                editNoteId = null,
-            )
-        }
-        composable(
             route = ROUTE_EDITOR,
-            arguments = listOf(
-                navArgument("noteId") { type = NavType.LongType },
-                navArgument("markdownSurface") {
-                    type = NavType.StringType
-                    defaultValue = "edit"
-                },
-            ),
-        ) { entry ->
-            val noteId = entry.arguments?.getLong("noteId") ?: return@composable
-            val markdownSurfaceArg = entry.arguments?.getString("markdownSurface")
-            FlashNoteEditorRoute(
-                source = "",
-                traceId = "edit-$noteId",
-                editNoteId = noteId,
-                initialMarkdownSurfaceNav = markdownSurfaceArg,
-            )
-        }
-        composable(
-            route = ROUTE_FLASH_NOTE_EDIT,
             arguments = listOf(
                 navArgument("noteId") { type = NavType.LongType },
                 navArgument("markdownSurface") {
@@ -514,9 +477,8 @@ private fun FlashNoteEditorRoute(
     initialMarkdownSurfaceNav: String? = null,
 ) {
     val context = LocalContext.current
-    val sourceHomeText = stringResource(R.string.flash_note_source_home)
+    val sourceHomeText = stringResource(R.string.capsule_source_home)
     val app = context.applicationContext as Application
-    val captureBackend = remember { QuickCaptureBackend.Capsules(AppModule.capsuleRepository) }
     val key = if (editNoteId != null) "edit-$editNoteId" else "new-$traceId"
     val newNoteDisplaySource =
         if (editNoteId != null) {
@@ -530,7 +492,6 @@ private fun FlashNoteEditorRoute(
         key = key,
         factory = FlashNoteViewModelFactory(
             app,
-            captureBackend,
             editNoteId,
             newNoteDisplaySource,
             reminderRepository = AppModule.reminderRepository,

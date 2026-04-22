@@ -22,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import com.example.minddump.MainActivity
-import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
+import com.example.minddump.app.navigation.EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
@@ -105,7 +105,7 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
                                     Intent.FLAG_ACTIVITY_CLEAR_TOP
                                 putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_CAPSULE_TOOLBAR)
                                 putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
-                                putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)
+                                putExtra(EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT, false)
                                 putExtra(EXTRA_VOLUME_HOLD_VOICE, false)
                                 putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L)
                                 putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L)

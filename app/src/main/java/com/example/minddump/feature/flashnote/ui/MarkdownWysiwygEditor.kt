@@ -161,13 +161,13 @@ fun MarkdownWysiwygEditor(
                 TextButton(
                     onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.EDIT) },
                     enabled = enabled,
-                    modifier = Modifier.testTag("flash_note_markdown_continue_edit"),
+                    modifier = Modifier.testTag("capsule_markdown_continue_edit"),
                 ) {
-                    Text(stringResource(R.string.flash_note_markdown_continue_edit))
+                    Text(stringResource(R.string.capsule_markdown_continue_edit))
                 }
             } else {
                 Text(
-                    text = stringResource(R.string.flash_note_markdown_mode_edit),
+                    text = stringResource(R.string.capsule_markdown_mode_edit),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -175,9 +175,9 @@ fun MarkdownWysiwygEditor(
                 TextButton(
                     onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.PREVIEW) },
                     enabled = enabled,
-                    modifier = Modifier.testTag("flash_note_markdown_switch_preview"),
+                    modifier = Modifier.testTag("capsule_markdown_switch_preview"),
                 ) {
-                    Text(stringResource(R.string.flash_note_markdown_mode_preview))
+                    Text(stringResource(R.string.capsule_markdown_mode_preview))
                 }
             }
         }
@@ -231,7 +231,7 @@ fun MarkdownWysiwygEditor(
                                         Modifier
                                     },
                                 )
-                                .testTag("flash_note_markdown_edit_text"),
+                                .testTag("capsule_markdown_edit_text"),
                             factory = { ctx ->
                                 EditText(ctx).apply {
                                     MarkdownEditTextHolder.current = this
@@ -310,7 +310,7 @@ fun MarkdownWysiwygEditor(
                                         Modifier
                                     },
                                 )
-                                .testTag("flash_note_markdown_preview_text"),
+                                .testTag("capsule_markdown_preview_text"),
                             factory = { ctx ->
                                 ScrollView(ctx).apply {
                                     isFillViewport = true

@@ -13,7 +13,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import com.example.minddump.feature.flashnote.ui.FlashNoteOverlayActivity
-import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
+import com.example.minddump.app.navigation.EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
@@ -248,7 +248,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_VOLUME_KEY)
             putExtra(EXTRA_TRIGGER_TRACE_ID, traceId)
-            putExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, overlayFallback)
+            putExtra(EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT, overlayFallback)
             putExtra(EXTRA_VOLUME_HOLD_VOICE, holdVoice)
             putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, holdSessionId)
             putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, volumeHoldAutorecordArmMs)

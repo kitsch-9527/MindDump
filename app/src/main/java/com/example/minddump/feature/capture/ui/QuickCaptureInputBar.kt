@@ -24,7 +24,7 @@ fun QuickCaptureInputBar(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
-        label = { Text(stringResource(R.string.flash_note_input_label)) },
+        label = { Text(stringResource(R.string.capsule_input_label)) },
         textStyle = MaterialTheme.typography.bodyLarge,
         minLines = 3,
     )

@@ -10,13 +10,17 @@ import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_HOME_LIST
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.capsule.data.CapsuleRepository
+import com.example.minddump.feature.capture.domain.SubmitCaptureUseCase
 import com.example.minddump.feature.capsule.data.MediaDraft
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.data.local.InputMethodValues
-import com.example.minddump.feature.flashnote.data.FlashNoteRepository
+import com.example.minddump.feature.editor.domain.LoadDraftUseCase
+import com.example.minddump.feature.editor.domain.PublishDraftUseCase
+import com.example.minddump.feature.editor.domain.UpdateDraftUseCase
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
-import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
+import com.example.minddump.feature.sharednote.data.CapsuleNoteGateway
+import com.example.minddump.feature.sharednote.data.DefaultCapsuleNoteGateway
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -33,7 +37,6 @@ import org.junit.runner.RunWith
 class FlashNoteViewModelAndroidTest {
 
     private lateinit var db: MindDumpDatabase
-    private lateinit var repository: FlashNoteRepository
     private lateinit var app: Application
 
     @Before
@@ -41,7 +44,6 @@ class FlashNoteViewModelAndroidTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         app = context.applicationContext as Application
         db = Room.inMemoryDatabaseBuilder(context, MindDumpDatabase::class.java).build()
-        repository = FlashNoteRepository(db.flashNoteDao())
     }
 
     @After
@@ -51,6 +53,25 @@ class FlashNoteViewModelAndroidTest {
 
     private fun capsuleRepo(): CapsuleRepository =
         CapsuleRepository(db, db.flashCapsuleDao(), db.todoItemDao(), db.capsuleMediaItemDao())
+
+    private data class CapsuleNoteDeps(
+        val gateway: CapsuleNoteGateway,
+        val loadDraft: LoadDraftUseCase,
+        val submitCapture: SubmitCaptureUseCase,
+        val updateDraft: UpdateDraftUseCase,
+        val publishDraft: PublishDraftUseCase,
+    )
+
+    private fun capsuleNoteDeps(repo: CapsuleRepository): CapsuleNoteDeps {
+        val gw = DefaultCapsuleNoteGateway(repo)
+        return CapsuleNoteDeps(
+            gw,
+            LoadDraftUseCase(gw),
+            SubmitCaptureUseCase(gw),
+            UpdateDraftUseCase(gw),
+            PublishDraftUseCase(gw),
+        )
+    }
 
     private fun writeOneByOnePngToCache(): Uri {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -80,11 +101,17 @@ class FlashNoteViewModelAndroidTest {
 
     @Test
     fun saveWhitespace_setsEmptyErrorAndKeepsDraft() = runBlocking {
+        val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.FlashNotes(repository),
             null,
             "volume_key",
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.onDraftChange(" \t ")
         vm.saveForNavSource("volume_key")
@@ -93,19 +120,24 @@ class FlashNoteViewModelAndroidTest {
             delay(10)
             waited += 10
         }
-        assertEquals(app.getString(R.string.flash_note_error_empty), vm.errorMessage.value)
+        assertEquals(app.getString(R.string.capsule_error_empty), vm.errorMessage.value)
         assertEquals(" \t ", vm.draft.value)
     }
 
     @Test
     fun navAutosave_newNote_persistsMediaAfterFlush() = runBlocking {
         val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = null,
             newNoteDisplaySource = null,
             enableOverlayAutoSave = false,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.configureNavAutoSaveSource(TRIGGER_SOURCE_HOME_LIST)
         vm.onDraftChange("caption for shot")
@@ -140,12 +172,17 @@ class FlashNoteViewModelAndroidTest {
         ).getOrThrow()
         assertEquals(1, repo.listMediaItemsSync(capsuleId).size)
 
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = capsuleId,
             newNoteDisplaySource = null,
             enableOverlayAutoSave = false,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.configureNavAutoSaveSource(TRIGGER_SOURCE_HOME_LIST)
         delay(200)
@@ -162,12 +199,17 @@ class FlashNoteViewModelAndroidTest {
     @Test
     fun noteToTodoWithMedia_dismissConfirm_fullRollback() = runBlocking {
         val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = null,
             newNoteDisplaySource = null,
             enableOverlayAutoSave = false,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.configureNavAutoSaveSource(TRIGGER_SOURCE_HOME_LIST)
         vm.onDraftChange("has media")
@@ -200,12 +242,17 @@ class FlashNoteViewModelAndroidTest {
     @Test
     fun noteToTodoWithMedia_confirmClearsMediaAndSwitchesToTodo() = runBlocking {
         val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = null,
             newNoteDisplaySource = null,
             enableOverlayAutoSave = false,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.configureNavAutoSaveSource(TRIGGER_SOURCE_HOME_LIST)
         vm.onDraftChange("note with image")
@@ -229,12 +276,17 @@ class FlashNoteViewModelAndroidTest {
     @Test
     fun navAutosave_newNote_twoImages_persistsBothAndKeepsReferenceOrder() = runBlocking {
         val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = null,
             newNoteDisplaySource = null,
             enableOverlayAutoSave = false,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.configureNavAutoSaveSource(TRIGGER_SOURCE_HOME_LIST)
         vm.onDraftChange("caption for two images")
@@ -260,12 +312,17 @@ class FlashNoteViewModelAndroidTest {
     @Test
     fun navAutosave_newNote_reorderMedia_updatesSortOrderAndMarkdownSequence() = runBlocking {
         val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = null,
             newNoteDisplaySource = null,
             enableOverlayAutoSave = false,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.configureNavAutoSaveSource(TRIGGER_SOURCE_HOME_LIST)
         vm.onDraftChange("reorder media")
@@ -289,12 +346,17 @@ class FlashNoteViewModelAndroidTest {
     @Test
     fun overlayFlush_capsule_persistsMediaWithoutDebounceWait() = runBlocking {
         val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = null,
             newNoteDisplaySource = TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.onDraftChange("overlay and image")
         vm.onAddPickedMedia(listOf(writeOneByOnePngToCache()))
@@ -308,12 +370,17 @@ class FlashNoteViewModelAndroidTest {
     @Test
     fun overlayFlush_capsule_twoImages_persistsMarkdownAndMedia() = runBlocking {
         val repo = capsuleRepo()
+        val deps = capsuleNoteDeps(repo)
         val vm = FlashNoteViewModel(
             app,
-            QuickCaptureBackend.Capsules(repo),
             initialEditNoteId = null,
             newNoteDisplaySource = TRIGGER_SOURCE_VOLUME_KEY,
             enableOverlayAutoSave = true,
+            injectedCapsuleGateway = deps.gateway,
+            injectedLoadDraftUseCase = deps.loadDraft,
+            injectedSubmitCaptureUseCase = deps.submitCapture,
+            injectedUpdateDraftUseCase = deps.updateDraft,
+            injectedPublishDraftUseCase = deps.publishDraft,
         )
         vm.onDraftChange("overlay two images")
         vm.onAddPickedMedia(listOf(writeOneByOnePngToCache(), writeOneByOnePngToCache()))

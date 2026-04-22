@@ -32,7 +32,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.example.minddump.R
-import com.example.minddump.app.navigation.EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT
+import com.example.minddump.app.navigation.EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.app.navigation.EXTRA_VOLUME_HOLD_SESSION_ID
@@ -41,15 +41,14 @@ import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.di.AppModule
 import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
-import com.example.minddump.feature.flashnote.domain.QuickCaptureBackend
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.ui.theme.MindDumpTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 /**
- * Translucent activity that presents [FlashNoteScreen] over the current task (same UI as the
- * volume-key quick-capture path). Used for triggers and for the settings "test floating input" action.
+ * Translucent activity that presents quick capture ([CapsuleNoteEditorLayout]) over the current task.
+ * Used for triggers and for the settings "test floating input" action.
  */
 class FlashNoteOverlayActivity : ComponentActivity() {
 
@@ -59,7 +58,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     private val vm: FlashNoteViewModel by viewModels {
         FlashNoteViewModelFactory(
             application,
-            QuickCaptureBackend.Capsules(AppModule.capsuleRepository),
             null,
             sourceLabel,
             enableOverlayAutoSave = true,
@@ -83,7 +81,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         applySystemBarStyleForUiMode()
         configureLockscreenBehavior()
 
-        if (intent?.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false) == true) {
+        if (intent?.getBooleanExtra(EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT, false) == true) {
             Toast.makeText(
                 this,
                 getString(R.string.capsule_overlay_attach_failed),
@@ -160,14 +158,14 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     vm.saveSucceeded.collect {
                         Toast.makeText(
                             activity,
-                            activity.getString(R.string.flash_note_saved_toast),
+                            activity.getString(R.string.capsule_saved_toast),
                             Toast.LENGTH_SHORT
                         ).show()
                         activity.finish()
                     }
                 }
 
-                val titleText = stringResource(R.string.flash_note_title_new)
+                val titleText = stringResource(R.string.capsule_title_new)
                 val tick = overlayIntentTick
                 val holdVoiceCapture =
                     remember(tick) { intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) }
@@ -187,7 +185,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     }
                 }
 
-                FlashNoteScreen(
+                CapsuleNoteEditorLayout(
                     titleText = titleText,
                     draft = draft,
                     onDraftChange = vm::onDraftChange,
@@ -203,11 +201,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     onMoveMediaDown = vm::onMoveMediaDown,
                     isSaving = isSaving,
                     errorMessage = error,
-                    presentation = FlashNoteFlowPresentation.QuickCapture,
                     editorMode = editorMode,
                     isOverlay = true,
                     pureEditMode = pureEditMode,
                     onPureEditModeChange = { pureEditMode = it },
+                    suppressMarkdownToolbar = isVolumeTrigger,
                     capsuleQuickInput = CapsuleQuickInputUi(
                         selectedType = selectedCapsuleType,
                         onTypeChange = vm::onSelectedCapsuleTypeChange,
@@ -266,7 +264,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
             intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false),
             intent.getLongExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L),
         )
-        if (intent.getBooleanExtra(EXTRA_FLASH_NOTE_OVERLAY_FALLBACK_HINT, false)) {
+        if (intent.getBooleanExtra(EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT, false)) {
             Toast.makeText(
                 this,
                 getString(R.string.capsule_overlay_attach_failed),

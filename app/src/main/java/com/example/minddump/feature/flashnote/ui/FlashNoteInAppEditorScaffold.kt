@@ -24,13 +24,12 @@ import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 
 /**
- * In-app flash note editor: VM wiring, permissions, and [FlashNoteScreen] presentation.
+ * In-app capture / editor: permissions, autosave wiring, and [CapsuleNoteEditorLayout].
  */
 @Composable
 fun FlashNoteInAppEditorScaffold(
     vm: FlashNoteViewModel,
     routeKey: String,
-    presentation: FlashNoteFlowPresentation,
     source: String,
     isNewNoteRoute: Boolean,
     initialMarkdownSurfaceNav: String?,
@@ -84,9 +83,9 @@ fun FlashNoteInAppEditorScaffold(
     }
 
     val titleText = stringResource(
-        if (vm.isEditMode) R.string.flash_note_title_edit else R.string.flash_note_title_new,
+        if (vm.isEditMode) R.string.capsule_title_edit else R.string.capsule_title_new,
     )
-    FlashNoteScreen(
+    CapsuleNoteEditorLayout(
         titleText = titleText,
         draft = draft,
         onDraftChange = vm::onDraftChange,
@@ -104,7 +103,6 @@ fun FlashNoteInAppEditorScaffold(
         errorMessage = error,
         editorMode = editorMode,
         isOverlay = false,
-        presentation = presentation,
         capsuleQuickInput = CapsuleQuickInputUi(
             selectedType = selectedCapsuleType,
             onTypeChange = vm::onSelectedCapsuleTypeChange,

@@ -84,8 +84,13 @@ import kotlin.math.roundToInt
 /** Gap between the Markdown input surface and the attachment strip; mirrored as the card bottom inset. */
 private val FlashNoteEditorMediaStripSpacing = 4.dp
 
+/**
+ * Shared note capture / editor layout for overlay and in-app routes.
+ * Route-level entry points are [com.example.minddump.feature.capture.ui.QuickCaptureScreen] and
+ * [com.example.minddump.feature.editor.ui.EditorScreen].
+ */
 @Composable
-fun FlashNoteScreen(
+fun CapsuleNoteEditorLayout(
     titleText: String,
     draft: String,
     onDraftChange: (String) -> Unit,
@@ -101,11 +106,12 @@ fun FlashNoteScreen(
     onMoveMediaDown: (FlashMediaEditorItem) -> Unit = {},
     isSaving: Boolean,
     errorMessage: String?,
-    presentation: FlashNoteFlowPresentation = FlashNoteFlowPresentation.FullEditor,
     isOverlay: Boolean = false,
     /** When true (overlay only), hides voice UI and title for distraction-free typing. */
     pureEditMode: Boolean = false,
     onPureEditModeChange: ((Boolean) -> Unit)? = null,
+    /** When true (overlay only), hides the bottom Markdown formatting toolbar (e.g. volume-key quick capture). */
+    suppressMarkdownToolbar: Boolean = false,
     /** Mirrors quick capture content mode; orange maps to todo in the ViewModel. */
     editorMode: String = ContentModeValues.NOTE,
     capsuleQuickInput: CapsuleQuickInputUi? = null,
@@ -119,7 +125,6 @@ fun FlashNoteScreen(
     onConfirmNoteToTodoWithMedia: () -> Unit = {},
     onDismissNoteToTodoMediaConfirm: () -> Unit = {},
 ) {
-    remember(presentation) { presentation }
     val configuration = LocalConfiguration.current
     val overlayMarkdownMaxHeight = remember(configuration.screenHeightDp) {
         (configuration.screenHeightDp * 0.5f).roundToInt().coerceIn(320, 680).dp
@@ -128,7 +133,8 @@ fun FlashNoteScreen(
         if (configuration.screenHeightDp >= 720) 196.dp else 160.dp
     }
     val canShowMarkdownToolbar =
-        editorMode != ContentModeValues.TODO &&
+        !suppressMarkdownToolbar &&
+            editorMode != ContentModeValues.TODO &&
             markdownSurfaceMode == FlashNoteMarkdownSurfaceMode.EDIT
     val toolbarPickImages = capsuleQuickInput?.run {
         onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
@@ -491,7 +497,7 @@ private fun FlashNoteContent(
                     onValueChange = onNoteChange,
                     surfaceMode = markdownSurfaceMode,
                     onSurfaceModeChange = onMarkdownSurfaceModeChange,
-                    label = stringResource(R.string.flash_note_input_label),
+                    label = stringResource(R.string.capsule_input_label),
                     mediaItems = noteMediaItems,
                     verticalExpand = false,
                     showSurfaceLabel = false,
@@ -541,8 +547,8 @@ private fun FlashNoteContent(
     if (pendingRemove != null) {
         AlertDialog(
             onDismissRequest = { pendingRemoveMedia = null },
-            title = { Text(stringResource(R.string.flash_note_media_remove_confirm_title)) },
-            text = { Text(stringResource(R.string.flash_note_media_remove_confirm_message)) },
+            title = { Text(stringResource(R.string.capsule_media_remove_confirm_title)) },
+            text = { Text(stringResource(R.string.capsule_media_remove_confirm_message)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -550,12 +556,12 @@ private fun FlashNoteContent(
                         pendingRemoveMedia = null
                     },
                 ) {
-                    Text(stringResource(R.string.flash_note_media_remove_confirm))
+                    Text(stringResource(R.string.capsule_media_remove_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRemoveMedia = null }) {
-                    Text(stringResource(R.string.flash_note_cancel))
+                    Text(stringResource(R.string.capsule_cancel))
                 }
             },
         )
@@ -666,7 +672,7 @@ private fun CapsuleQuickInputRow(
                     contentDescription = stringResource(R.string.capsule_voice_cd),
                 )
             } else if (onPureEditExit != null) {
-                val exitCd = stringResource(R.string.flash_note_pure_edit_exit)
+                val exitCd = stringResource(R.string.capsule_pure_edit_exit)
                 IconButton(
                     onClick = onPureEditExit,
                     enabled = !isSaving,
@@ -722,7 +728,7 @@ internal fun FlashNoteEditorMediaStrip(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
-            text = stringResource(R.string.flash_note_media_section_title),
+            text = stringResource(R.string.capsule_media_section_title),
             style = MaterialTheme.typography.labelLarge,
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -830,7 +836,7 @@ private fun FlashNoteMediaThumbnail(
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.flash_note_media_remove_cd),
+                    contentDescription = stringResource(R.string.capsule_media_remove_cd),
                 )
             }
             Row(
@@ -845,7 +851,7 @@ private fun FlashNoteMediaThumbnail(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ArrowUpward,
-                        contentDescription = stringResource(R.string.flash_note_media_move_up_cd),
+                        contentDescription = stringResource(R.string.capsule_media_move_up_cd),
                     )
                 }
                 IconButton(
@@ -855,7 +861,7 @@ private fun FlashNoteMediaThumbnail(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ArrowDownward,
-                        contentDescription = stringResource(R.string.flash_note_media_move_down_cd),
+                        contentDescription = stringResource(R.string.capsule_media_move_down_cd),
                     )
                 }
             }
@@ -868,7 +874,7 @@ private fun FlashNoteMediaImageErrorBody(
     enabled: Boolean,
     onRetry: () -> Unit,
 ) {
-    val retryActionCd = stringResource(R.string.flash_note_media_retry_cd)
+    val retryActionCd = stringResource(R.string.capsule_media_retry_cd)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -877,7 +883,7 @@ private fun FlashNoteMediaImageErrorBody(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = stringResource(R.string.flash_note_media_image_failed),
+            text = stringResource(R.string.capsule_media_image_failed),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -890,7 +896,7 @@ private fun FlashNoteMediaImageErrorBody(
                 .semantics { contentDescription = retryActionCd },
         ) {
             Text(
-                text = stringResource(R.string.flash_note_retry),
+                text = stringResource(R.string.capsule_retry),
                 style = MaterialTheme.typography.labelMedium,
             )
         }

@@ -120,7 +120,7 @@ fun FlashNoteListScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.flash_note_list_title)) },
+                title = { Text(stringResource(R.string.capsule_list_title)) },
                 actions = {
                     if (showCapsuleManagement) {
                         IconButton(onClick = onOpenTrash) {
@@ -188,7 +188,7 @@ fun FlashNoteListScreen(
             if (items.isEmpty()) {
                 item {
                     Text(
-                        text = stringResource(R.string.flash_note_list_empty),
+                        text = stringResource(R.string.capsule_list_empty),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
@@ -413,7 +413,7 @@ private fun SwipeableFlashNoteRow(
     val offsetX = remember(item.id) { Animatable(0f) }
     val density = LocalDensity.current
     val revealPx = remember(density) { with(density) { revealWidth.toPx() } }
-    val deleteCd = stringResource(R.string.flash_note_list_swipe_delete_cd)
+    val deleteCd = stringResource(R.string.capsule_list_swipe_delete_cd)
     val openFraction = (offsetX.value / revealPx).coerceIn(0f, 1f)
     val trashVisible = openFraction > 0.02f
     val trashAlpha = openFraction * openFraction

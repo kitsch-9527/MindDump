@@ -190,17 +190,17 @@ class CapsuleOverlayController(
             if (result.isSuccess) {
                 Toast.makeText(
                     service,
-                    service.getString(R.string.flash_note_saved_toast),
+                    service.getString(R.string.capsule_saved_toast),
                     Toast.LENGTH_SHORT
                 ).show()
                 hide()
             } else {
                 val msg = when (result.exceptionOrNull()) {
                     is EmptyCapsuleContentException ->
-                        service.getString(R.string.flash_note_error_empty)
+                        service.getString(R.string.capsule_error_empty)
                     is EmptyTodoItemsException ->
                         service.getString(R.string.todo_empty_error)
-                    else -> service.getString(R.string.flash_note_error_save_failed)
+                    else -> service.getString(R.string.capsule_error_save_failed)
                 }
                 uiState.value = uiState.value.copy(isSaving = false, errorMessage = msg)
             }

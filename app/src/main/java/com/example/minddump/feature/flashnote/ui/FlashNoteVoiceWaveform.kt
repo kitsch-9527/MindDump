@@ -52,7 +52,7 @@ fun FlashNoteVoiceWaveform(
     val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     val guide = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
     val axis = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-    val waveDesc = stringResource(R.string.flash_note_voice_waveform_cd)
+    val waveDesc = stringResource(R.string.capsule_voice_waveform_cd)
     var isPlaying by remember { mutableStateOf(false) }
     val player = remember(playbackFilePath) {
         if (playbackFilePath.isNullOrBlank()) {
@@ -82,8 +82,8 @@ fun FlashNoteVoiceWaveform(
             isPlaying = false
         }
     }
-    val playCd = stringResource(R.string.flash_note_voice_play_cd)
-    val pauseCd = stringResource(R.string.flash_note_voice_pause_cd)
+    val playCd = stringResource(R.string.capsule_voice_play_cd)
+    val pauseCd = stringResource(R.string.capsule_voice_pause_cd)
     Box(
         modifier = modifier.semantics { contentDescription = waveDesc },
         contentAlignment = Alignment.Center,
