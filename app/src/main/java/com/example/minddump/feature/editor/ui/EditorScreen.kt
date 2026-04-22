@@ -12,6 +12,7 @@ fun EditorScreen(
     source: String,
     isNewNoteRoute: Boolean,
     initialMarkdownSurfaceNav: String?,
+    onNavigateBack: () -> Unit,
 ) {
     FlashNoteInAppEditorScaffold(
         vm = vm,
@@ -19,5 +20,6 @@ fun EditorScreen(
         source = source,
         isNewNoteRoute = isNewNoteRoute,
         initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
+        onNavigateBack = onNavigateBack,
     )
 }

@@ -391,6 +391,7 @@ fun AppNavHost(
                 source = source,
                 traceId = traceId,
                 editNoteId = null,
+                onNavigateBack = { navController.popBackStack() },
             )
         }
         composable(
@@ -410,6 +411,7 @@ fun AppNavHost(
                 traceId = "edit-$noteId",
                 editNoteId = noteId,
                 initialMarkdownSurfaceNav = markdownSurfaceArg,
+                onNavigateBack = { navController.popBackStack() },
             )
         }
     }
@@ -474,6 +476,7 @@ private fun FlashNoteEditorRoute(
     traceId: String,
     editNoteId: Long?,
     initialMarkdownSurfaceNav: String? = null,
+    onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val sourceHomeText = stringResource(R.string.capsule_source_home)
@@ -503,5 +506,6 @@ private fun FlashNoteEditorRoute(
         source = source,
         isNewNoteRoute = isNewNoteRoute,
         initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
+        onNavigateBack = onNavigateBack,
     )
 }

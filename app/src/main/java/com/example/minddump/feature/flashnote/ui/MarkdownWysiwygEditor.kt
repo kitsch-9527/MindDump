@@ -6,11 +6,14 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.text.method.LinkMovementMethod
 import android.text.InputType
+import android.util.TypedValue
 import android.view.Gravity
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,11 +50,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.widget.TextViewCompat
 import com.example.minddump.R
 import com.example.minddump.di.RepositoryModule
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
@@ -60,6 +66,10 @@ import io.noties.markwon.editor.MarkwonEditor
 import io.noties.markwon.editor.MarkwonEditorTextWatcher
 import io.noties.markwon.image.AsyncDrawableScheduler
 import java.util.concurrent.Executors
+
+/** Warm charcoal-brown body text (lined in-app editor, aligned with reference notepad UI). */
+private val NotepadInkColor = Color(0xFF5D5046)
+private val NotepadHintColor = Color(0xFF90887E)
 
 @Composable
 fun MarkdownWysiwygEditor(
@@ -81,6 +91,8 @@ fun MarkdownWysiwygEditor(
      * When false, [label] is shown as the [EditText] hint only (wider typing band, like a full-page note).
      */
     showSurfaceLabel: Boolean = true,
+    /** When false, hides the edit/preview mode row above the toolbar (used by in-app editor chrome). */
+    showMarkdownSurfaceModeControls: Boolean = true,
     showToolbar: Boolean = true,
     onPickImages: (() -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER")
@@ -95,11 +107,26 @@ fun MarkdownWysiwygEditor(
      * drafts do not show a blank band under the input surface. Main in-app editor should leave this false.
      */
     suppressComposeEditMinHeight: Boolean = false,
+    /**
+     * When non-null, enables ruled-notepad styling: borderless transparent surface, fixed line height
+     * matching the paper rule spacing, and no inner vertical scroll on the [EditText] (Compose column scrolls).
+     */
+    notepadLineSpacing: Dp? = null,
 ) {
     val context = LocalContext.current
-    val onSurfaceArgb = MaterialTheme.colorScheme.onSurface.toArgb()
-    val onSurfaceVariantArgb =
+    val density = LocalDensity.current
+    val notepad = notepadLineSpacing != null
+    val notepadLineSpacingPx =
+        notepadLineSpacing?.let { with(density) { it.roundToPx() } }
+    val notepadBodyTextSp = MaterialTheme.typography.bodyLarge.fontSize.let { u ->
+        if (u.type == TextUnitType.Sp) u.value else 16f
+    }
+    val onSurfaceArgb = (if (notepad) NotepadInkColor else MaterialTheme.colorScheme.onSurface).toArgb()
+    val onSurfaceVariantArgb = if (notepad) {
+        NotepadHintColor.toArgb()
+    } else {
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f).toArgb()
+    }
     val markwonFactory = remember {
         RepositoryModule.provideMarkwonFactory(context.applicationContext)
     }
@@ -130,7 +157,14 @@ fun MarkdownWysiwygEditor(
     }
 
     val surfaceInnerPadding =
-        if (showSurfaceLabel) {
+        if (notepad) {
+            PaddingValues(
+                start = 0.dp,
+                top = 0.dp,
+                end = 0.dp,
+                bottom = mediaStripOuterSpacing ?: 0.dp,
+            )
+        } else if (showSurfaceLabel) {
             PaddingValues(12.dp)
         } else if (mediaStripOuterSpacing != null) {
             PaddingValues(
@@ -152,32 +186,34 @@ fun MarkdownWysiwygEditor(
             .then(if (verticalExpand) Modifier.fillMaxHeight() else Modifier),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (surfaceMode == FlashNoteMarkdownSurfaceMode.PREVIEW) {
-                TextButton(
-                    onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.EDIT) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("capsule_markdown_continue_edit"),
-                ) {
-                    Text(stringResource(R.string.capsule_markdown_continue_edit))
-                }
-            } else {
-                Text(
-                    text = stringResource(R.string.capsule_markdown_mode_edit),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                TextButton(
-                    onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.PREVIEW) },
-                    enabled = enabled,
-                    modifier = Modifier.testTag("capsule_markdown_switch_preview"),
-                ) {
-                    Text(stringResource(R.string.capsule_markdown_mode_preview))
+        if (showMarkdownSurfaceModeControls) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (surfaceMode == FlashNoteMarkdownSurfaceMode.PREVIEW) {
+                    TextButton(
+                        onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.EDIT) },
+                        enabled = enabled,
+                        modifier = Modifier.testTag("capsule_markdown_continue_edit"),
+                    ) {
+                        Text(stringResource(R.string.capsule_markdown_continue_edit))
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.capsule_markdown_mode_edit),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    TextButton(
+                        onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.PREVIEW) },
+                        enabled = enabled,
+                        modifier = Modifier.testTag("capsule_markdown_switch_preview"),
+                    ) {
+                        Text(stringResource(R.string.capsule_markdown_mode_preview))
+                    }
                 }
             }
         }
@@ -193,12 +229,16 @@ fun MarkdownWysiwygEditor(
                 .fillMaxWidth()
                 .then(if (verticalExpand) Modifier.weight(1f) else Modifier)
                 .heightIn(min = CapsuleUiTokens.Size.CapsuleMinHeight),
-            shape = CapsuleUiTokens.Shape.Panel,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isError) MaterialTheme.colorScheme.error else accentColor.copy(alpha = 0.42f),
-            ),
-            color = CapsuleUiColorTokens.surfaceInput(),
+            shape = if (notepad) RectangleShape else CapsuleUiTokens.Shape.Panel,
+            border = if (notepad) {
+                null
+            } else {
+                BorderStroke(
+                    width = 1.dp,
+                    color = if (isError) MaterialTheme.colorScheme.error else accentColor.copy(alpha = 0.42f),
+                )
+            },
+            color = if (notepad) Color.Transparent else CapsuleUiColorTokens.surfaceInput(),
         ) {
             Column(
                 modifier = Modifier
@@ -239,13 +279,22 @@ fun MarkdownWysiwygEditor(
                                     setTextColor(onSurfaceArgb)
                                     setHintTextColor(onSurfaceVariantArgb)
                                     hint = if (showSurfaceLabel) "" else label
-                                    setLineSpacing(0f, 1.22f)
+                                    if (notepadLineSpacingPx != null) {
+                                        setTextSize(
+                                            TypedValue.COMPLEX_UNIT_SP,
+                                            notepadBodyTextSp,
+                                        )
+                                        TextViewCompat.setLineHeight(this, notepadLineSpacingPx)
+                                        setLineSpacing(0f, 1f)
+                                    } else {
+                                        setLineSpacing(0f, 1.22f)
+                                    }
                                     setPadding(0, 0, 0, 0)
                                     gravity = Gravity.TOP or Gravity.START
                                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
                                     setMinLines(minLines)
                                     maxLines = Int.MAX_VALUE
-                                    isVerticalScrollBarEnabled = true
+                                    isVerticalScrollBarEnabled = notepadLineSpacingPx == null
                                     importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
                                     addTextChangedListener(
                                         MarkwonEditorTextWatcher.withPreRender(
@@ -288,6 +337,18 @@ fun MarkdownWysiwygEditor(
                                 et.setTextColor(onSurfaceArgb)
                                 et.setHintTextColor(onSurfaceVariantArgb)
                                 et.hint = if (showSurfaceLabel) "" else label
+                                if (notepadLineSpacingPx != null) {
+                                    et.setTextSize(
+                                        TypedValue.COMPLEX_UNIT_SP,
+                                        notepadBodyTextSp,
+                                    )
+                                    TextViewCompat.setLineHeight(et, notepadLineSpacingPx)
+                                    et.setLineSpacing(0f, 1f)
+                                    et.isVerticalScrollBarEnabled = false
+                                } else {
+                                    et.setLineSpacing(0f, 1.22f)
+                                    et.isVerticalScrollBarEnabled = true
+                                }
                                 val cur = et.text?.toString() ?: ""
                                 if (value != cur) {
                                     val oldCursor = et.selectionStart.coerceAtLeast(0)
@@ -312,27 +373,63 @@ fun MarkdownWysiwygEditor(
                                 )
                                 .testTag("capsule_markdown_preview_text"),
                             factory = { ctx ->
-                                ScrollView(ctx).apply {
-                                    isFillViewport = true
-                                    val tv = TextView(ctx).apply {
-                                        movementMethod = LinkMovementMethod.getInstance()
-                                        setTextIsSelectable(true)
-                                        setTextColor(onSurfaceArgb)
-                                        textSize = 15f
-                                        AsyncDrawableScheduler.schedule(this)
+                                if (notepadLineSpacingPx != null) {
+                                    FrameLayout(ctx).apply {
+                                        val tv = TextView(ctx).apply {
+                                            movementMethod = LinkMovementMethod.getInstance()
+                                            setTextIsSelectable(true)
+                                            setTextColor(onSurfaceArgb)
+                                            setTextSize(
+                                                TypedValue.COMPLEX_UNIT_SP,
+                                                notepadBodyTextSp,
+                                            )
+                                            TextViewCompat.setLineHeight(this, notepadLineSpacingPx)
+                                            setPadding(0, 0, 0, 0)
+                                            AsyncDrawableScheduler.schedule(this)
+                                        }
+                                        addView(
+                                            tv,
+                                            FrameLayout.LayoutParams(
+                                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                                FrameLayout.LayoutParams.WRAP_CONTENT,
+                                            ),
+                                        )
                                     }
-                                    addView(
-                                        tv,
-                                        android.view.ViewGroup.LayoutParams(
-                                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ),
-                                    )
+                                } else {
+                                    ScrollView(ctx).apply {
+                                        isFillViewport = true
+                                        val tv = TextView(ctx).apply {
+                                            movementMethod = LinkMovementMethod.getInstance()
+                                            setTextIsSelectable(true)
+                                            setTextColor(onSurfaceArgb)
+                                            textSize = 15f
+                                            AsyncDrawableScheduler.schedule(this)
+                                        }
+                                        addView(
+                                            tv,
+                                            android.view.ViewGroup.LayoutParams(
+                                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                                            ),
+                                        )
+                                    }
                                 }
                             },
-                            update = { scroll ->
-                                val tv = scroll.getChildAt(0) as TextView
+                            update = { root ->
+                                val tv =
+                                    if (notepadLineSpacingPx != null) {
+                                        (root as FrameLayout).getChildAt(0) as TextView
+                                    } else {
+                                        (root as ScrollView).getChildAt(0) as TextView
+                                    }
                                 tv.setTextColor(onSurfaceArgb)
+                                if (notepadLineSpacingPx != null) {
+                                    tv.setTextSize(
+                                        TypedValue.COMPLEX_UNIT_SP,
+                                        notepadBodyTextSp,
+                                    )
+                                    TextViewCompat.setLineHeight(tv, notepadLineSpacingPx)
+                                }
                                 AsyncDrawableScheduler.schedule(tv)
                                 runCatching {
                                     previewMarkwon.setMarkdown(tv, previewMarkdown)

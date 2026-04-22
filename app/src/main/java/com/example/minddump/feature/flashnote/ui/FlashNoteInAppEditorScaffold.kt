@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.speech.SpeechRecognizer
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -16,10 +18,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
+import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
+import com.example.minddump.feature.editor.ui.EditorInAppChromeBars
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
+
+private const val EditorStatusBarColor = 0xFF5D4D43.toInt()
 
 /**
  * In-app capture / editor: permissions, autosave wiring, and [CapsuleNoteEditorLayout].
@@ -31,8 +39,26 @@ fun FlashNoteInAppEditorScaffold(
     source: String,
     isNewNoteRoute: Boolean,
     initialMarkdownSurfaceNav: String?,
+    onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    DisposableEffect(context) {
+        val activity = context.findActivityOrNull()
+        val window = activity?.window
+        if (window != null) {
+            window.statusBarColor = EditorStatusBarColor
+            WindowCompat.getInsetsController(window, window.decorView)?.isAppearanceLightStatusBars = false
+        }
+        onDispose {
+            if (window != null) {
+                val nightMode =
+                    (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                window.statusBarColor = AndroidColor.TRANSPARENT
+                WindowCompat.getInsetsController(window, window.decorView)?.isAppearanceLightStatusBars = !nightMode
+            }
+        }
+    }
     LaunchedEffect(routeKey, initialMarkdownSurfaceNav) {
         vm.onMarkdownSurfaceModeChange(
             FlashNoteMarkdownSurfaceMode.fromNavArgument(initialMarkdownSurfaceNav),
@@ -65,6 +91,36 @@ fun FlashNoteInAppEditorScaffold(
         ActivityResultContracts.PickMultipleVisualMedia(),
     ) { uris ->
         vm.onAddPickedMedia(uris)
+    }
+
+    val recordMetaUpdatedAtMs by vm.recordMetaUpdatedAtMs.collectAsState()
+    val editorChromeStarred by vm.editorChromeStarred.collectAsState()
+    val draftCharCount = remember(draft, todoRows, editorMode) {
+        if (editorMode == ContentModeValues.TODO) {
+            todoRows.sumOf { it.text.length }
+        } else {
+            draft.length
+        }
+    }
+    val imagePickAction: (() -> Unit)? = remember(editorMode, selectedCapsuleType) {
+        if (editorMode != ContentModeValues.TODO && selectedCapsuleType != CapsuleTypeValues.ORANGE) {
+            {
+                pickVisualMedia.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
+            }
+        } else {
+            null
+        }
+    }
+    val voiceToggle: () -> Unit = {
+        when {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
+            else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
+        }
     }
 
     DisposableEffect(vm, isNewNoteRoute, source) {
@@ -102,13 +158,7 @@ fun FlashNoteInAppEditorScaffold(
             onTypeChange = vm::onSelectedCapsuleTypeChange,
             isVoiceListening = isVoiceListening,
             voiceAvailable = voiceAvailable,
-            onVoiceToggle = {
-                when {
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
-                    else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
-                }
-            },
+            onVoiceToggle = voiceToggle,
             onOpenVoiceSettings = {
                 val appSettingsIntent = Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -116,13 +166,7 @@ fun FlashNoteInAppEditorScaffold(
                 )
                 context.startActivity(appSettingsIntent)
             },
-            onPickImages = {
-                pickVisualMedia.launch(
-                    androidx.activity.result.PickVisualMediaRequest(
-                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                    ),
-                )
-            },
+            onPickImages = imagePickAction,
             mediaCount = noteMediaItems.size,
         ),
         reminders = reminders,
@@ -133,5 +177,26 @@ fun FlashNoteInAppEditorScaffold(
         requiresNoteToTodoMediaConfirm = requiresNoteToTodoMediaConfirm,
         onConfirmNoteToTodoWithMedia = vm::confirmSwitchNoteToTodoAndClearMedia,
         onDismissNoteToTodoMediaConfirm = vm::dismissSwitchNoteToTodoConfirm,
+        inAppLeadingChrome = {
+            EditorInAppChromeBars(
+                onNavigateBack = onNavigateBack,
+                onPickImages = imagePickAction,
+                onDoneClick = onNavigateBack,
+                isSaving = isSaving,
+                canUseImagePick = imagePickAction != null && !isSaving,
+                onVoiceToggle = voiceToggle,
+                voiceAvailable = voiceAvailable,
+                isVoiceListening = isVoiceListening,
+                selectedCapsuleType = selectedCapsuleType,
+                onCapsuleTypeSelected = vm::onSelectedCapsuleTypeChange,
+                recordMetaUpdatedAtMs = recordMetaUpdatedAtMs,
+                draftCharCount = draftCharCount,
+                isStarred = editorChromeStarred,
+                onStarToggle = vm::toggleEditorChromeStarred,
+                onMarkdownSurfaceModeChange = vm::onMarkdownSurfaceModeChange,
+            )
+        },
+        hideCapsuleQuickInputRow = true,
+        showMarkdownSurfaceModeControls = false,
     )
 }

@@ -2,6 +2,8 @@ package com.example.minddump.feature.flashnote.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
@@ -47,6 +49,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -56,6 +61,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
@@ -83,6 +89,131 @@ import kotlin.math.roundToInt
 
 /** Gap between the Markdown input surface and the attachment strip; mirrored as the card bottom inset. */
 private val FlashNoteEditorMediaStripSpacing = 4.dp
+
+/** Ruled “notebook paper” metrics for in-app note edit + preview ([MarkdownWysiwygEditor] line height must match [lineSpacing]). */
+private data class NotePaperMetrics(
+    /** Warm cream sheet (reference-style notepad, fig.1). */
+    val paperBackground: Color = Color(0xFFFDFBF7),
+    val horizontalLineColor: Color = Color(0xFFE4DDD2),
+    val gutterLineColor: Color = Color(0xFFC9C0B4),
+    val leftStripColor: Color = Color(0xFFFDFBF7),
+    val leftStripWidth: Dp = 24.dp,
+    val lineSpacing: Dp = 40.dp,
+    val lineThickness: Dp = 1.dp,
+    /** Vertical rule from the left edge of the paper [Box]. */
+    val gutterLineFromStart: Dp = 22.dp,
+    /** Content inset from the left edge of the paper [Box] (text starts to the right of the gutter). */
+    val contentPaddingStart: Dp = 36.dp,
+    val contentPaddingTop: Dp = 10.dp,
+    val contentPaddingEnd: Dp = 14.dp,
+    val contentPaddingBottom: Dp = 10.dp,
+)
+
+private val InAppNotePaperMetrics = NotePaperMetrics()
+
+@Composable
+private fun NotePaperContainer(
+    metrics: NotePaperMetrics,
+    modifier: Modifier = Modifier.fillMaxWidth(),
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val lineSpacingPx = with(density) { metrics.lineSpacing.toPx() }
+    val lineThicknessPx = with(density) { metrics.lineThickness.toPx().coerceAtLeast(1f) }
+    val gutterLineX = with(density) { metrics.gutterLineFromStart.toPx() }
+    val leftStripWidthPx = with(density) { metrics.leftStripWidth.toPx() }
+    Box(modifier = modifier) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawRect(metrics.paperBackground)
+                    drawRect(
+                        color = metrics.leftStripColor,
+                        topLeft = Offset.Zero,
+                        size = Size(leftStripWidthPx, size.height),
+                    )
+                    drawLine(
+                        color = metrics.gutterLineColor,
+                        start = Offset(gutterLineX, 0f),
+                        end = Offset(gutterLineX, size.height),
+                        strokeWidth = lineThicknessPx,
+                    )
+                    var y = lineSpacingPx - lineThicknessPx
+                    while (y < size.height) {
+                        drawLine(
+                            color = metrics.horizontalLineColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = lineThicknessPx,
+                        )
+                        y += lineSpacingPx
+                    }
+                },
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = metrics.contentPaddingStart,
+                    top = metrics.contentPaddingTop,
+                    end = metrics.contentPaddingEnd,
+                    bottom = metrics.contentPaddingBottom,
+                ),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun FlashNoteNoteMarkdownEditor(
+    note: String,
+    onNoteChange: (String) -> Unit,
+    markdownSurfaceMode: FlashNoteMarkdownSurfaceMode,
+    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
+    showMarkdownSurfaceModeControls: Boolean,
+    showInlineMarkdownToolbar: Boolean,
+    capsuleQuickInput: CapsuleQuickInputUi?,
+    noteMediaItems: List<FlashMediaEditorItem>,
+    onRemoveMedia: (FlashMediaEditorItem) -> Unit,
+    mediaStripSpacing: Dp?,
+    isOverlay: Boolean,
+    pureEditMode: Boolean,
+    noteMarkdownModifier: Modifier,
+    isSaving: Boolean,
+    inputMinLines: Int,
+    accent: Color?,
+    isError: Boolean,
+    supporting: (@Composable () -> Unit)?,
+    notepadLineSpacing: Dp? = null,
+) {
+    MarkdownWysiwygEditor(
+        value = note,
+        onValueChange = onNoteChange,
+        surfaceMode = markdownSurfaceMode,
+        onSurfaceModeChange = onMarkdownSurfaceModeChange,
+        label = stringResource(R.string.capsule_input_label),
+        mediaItems = noteMediaItems,
+        verticalExpand = false,
+        showSurfaceLabel = false,
+        showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
+        showToolbar = showInlineMarkdownToolbar,
+        onPickImages = capsuleQuickInput?.run {
+            onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
+        },
+        onRemoveMedia = onRemoveMedia,
+        mediaStripOuterSpacing = mediaStripSpacing,
+        suppressComposeEditMinHeight = isOverlay && pureEditMode,
+        modifier = noteMarkdownModifier,
+        enabled = !isSaving,
+        minLines = inputMinLines,
+        accentColor = accent ?: CapsuleUiColorTokens.borderFocus(),
+        isError = isError,
+        supportingText = supporting,
+        notepadLineSpacing = notepadLineSpacing,
+    )
+}
 
 /**
  * Shared note capture / editor layout for overlay and in-app routes.
@@ -122,6 +253,10 @@ fun CapsuleNoteEditorLayout(
     requiresNoteToTodoMediaConfirm: Boolean = false,
     onConfirmNoteToTodoWithMedia: () -> Unit = {},
     onDismissNoteToTodoMediaConfirm: () -> Unit = {},
+    /** Full-width chrome above the padded editor body (in-app only). */
+    inAppLeadingChrome: (@Composable () -> Unit)? = null,
+    hideCapsuleQuickInputRow: Boolean = false,
+    showMarkdownSurfaceModeControls: Boolean = true,
 ) {
     val configuration = LocalConfiguration.current
     val overlayMarkdownMaxHeight = remember(configuration.screenHeightDp) {
@@ -161,7 +296,10 @@ fun CapsuleNoteEditorLayout(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
+                .safeDrawingPadding(),
+            color = InAppNotePaperMetrics.paperBackground,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
         ) {
             Column(
                 modifier = Modifier
@@ -169,6 +307,7 @@ fun CapsuleNoteEditorLayout(
                     .imePadding()
                     .navigationBarsPadding(),
             ) {
+                inAppLeadingChrome?.invoke()
                 FlashNoteContent(
                     note = draft,
                     onNoteChange = onDraftChange,
@@ -190,10 +329,11 @@ fun CapsuleNoteEditorLayout(
                     onPureEditModeChange = onPureEditModeChange,
                     capsuleQuickInput = capsuleQuickInput,
                     reminders = reminders,
+                    hideCapsuleQuickInputRow = hideCapsuleQuickInputRow,
+                    showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                        .fillMaxWidth(),
                     textFieldExpandsInColumn = true,
                     showInlineMarkdownToolbar = false,
                 )
@@ -334,6 +474,8 @@ private fun FlashNoteContent(
     onPureEditModeChange: ((Boolean) -> Unit)?,
     capsuleQuickInput: CapsuleQuickInputUi?,
     reminders: List<ReminderListUi>,
+    hideCapsuleQuickInputRow: Boolean = false,
+    showMarkdownSurfaceModeControls: Boolean = true,
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
@@ -350,23 +492,25 @@ private fun FlashNoteContent(
     ) {
         val selectedCapsuleType = capsuleQuickInput?.selectedType
         capsuleQuickInput?.let { q ->
-            val pureEditExit =
-                if (isOverlay && pureEditMode && onPureEditModeChange != null) {
-                    { onPureEditModeChange(false) }
-                } else {
-                    null
-                }
-            CapsuleQuickInputRow(
-                selectedType = q.selectedType,
-                onTypeChange = q.onTypeChange,
-                isVoiceListening = q.isVoiceListening,
-                voiceAvailable = q.voiceAvailable,
-                onVoiceToggle = q.onVoiceToggle,
-                onOpenVoiceSettings = q.onOpenVoiceSettings,
-                isSaving = isSaving,
-                voiceControlsVisible = !pureEditMode || !isOverlay,
-                onPureEditExit = pureEditExit,
-            )
+            if (!hideCapsuleQuickInputRow) {
+                val pureEditExit =
+                    if (isOverlay && pureEditMode && onPureEditModeChange != null) {
+                        { onPureEditModeChange(false) }
+                    } else {
+                        null
+                    }
+                CapsuleQuickInputRow(
+                    selectedType = q.selectedType,
+                    onTypeChange = q.onTypeChange,
+                    isVoiceListening = q.isVoiceListening,
+                    voiceAvailable = q.voiceAvailable,
+                    onVoiceToggle = q.onVoiceToggle,
+                    onOpenVoiceSettings = q.onOpenVoiceSettings,
+                    isSaving = isSaving,
+                    voiceControlsVisible = !pureEditMode || !isOverlay,
+                    onPureEditExit = pureEditExit,
+                )
+            }
         }
         if (!isOverlay && reminders.isNotEmpty()) {
             Card(
@@ -464,56 +608,160 @@ private fun FlashNoteContent(
                 @Composable { Text(msg) }
             }
         if (showTodoListEditorChrome) {
-            FlashTodoChecklistSection(
-                rows = todoRows,
-                onRowTextChange = onTodoRowTextChange,
-                onRowToggle = onTodoRowToggle,
-                onAddRow = onAddTodoRow,
-                enabled = !isSaving,
-                accentColor = accent ?: capsuleTypeColor(CapsuleTypeValues.ORANGE),
-                modifier = todoInputModifier,
-                errorMessage = errorMessage,
-            )
+            if (!isOverlay) {
+                val paperMetrics = InAppNotePaperMetrics
+                BoxWithConstraints(modifier = todoInputModifier) {
+                    val viewportMinHeight = maxHeight
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(noteEditorMediaScrollState),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = viewportMinHeight),
+                        ) {
+                            NotePaperContainer(
+                                metrics = paperMetrics,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                FlashTodoChecklistSection(
+                                    rows = todoRows,
+                                    onRowTextChange = onTodoRowTextChange,
+                                    onRowToggle = onTodoRowToggle,
+                                    onAddRow = onAddTodoRow,
+                                    enabled = !isSaving,
+                                    accentColor = accent ?: capsuleTypeColor(CapsuleTypeValues.ORANGE),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    errorMessage = errorMessage,
+                                    linedPaperStyle = true,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                FlashTodoChecklistSection(
+                    rows = todoRows,
+                    onRowTextChange = onTodoRowTextChange,
+                    onRowToggle = onTodoRowToggle,
+                    onAddRow = onAddTodoRow,
+                    enabled = !isSaving,
+                    accentColor = accent ?: capsuleTypeColor(CapsuleTypeValues.ORANGE),
+                    modifier = todoInputModifier,
+                    errorMessage = errorMessage,
+                )
+            }
         } else {
             val mediaStripSpacing =
                 if (noteMediaItems.isNotEmpty()) FlashNoteEditorMediaStripSpacing else null
-            Column(
-                modifier = noteMarkdownScrollModifier,
-                verticalArrangement = Arrangement.spacedBy(
-                    mediaStripSpacing ?: 16.dp,
-                ),
-            ) {
-                MarkdownWysiwygEditor(
-                    value = note,
-                    onValueChange = onNoteChange,
-                    surfaceMode = markdownSurfaceMode,
-                    onSurfaceModeChange = onMarkdownSurfaceModeChange,
-                    label = stringResource(R.string.capsule_input_label),
-                    mediaItems = noteMediaItems,
-                    verticalExpand = false,
-                    showSurfaceLabel = false,
-                    showToolbar = showInlineMarkdownToolbar,
-                    onPickImages = capsuleQuickInput?.run {
-                        onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
-                    },
-                    onRemoveMedia = requestRemoveMedia,
-                    mediaStripOuterSpacing = mediaStripSpacing,
-                    suppressComposeEditMinHeight = isOverlay && pureEditMode,
-                    modifier = noteMarkdownModifier,
-                    enabled = !isSaving,
-                    minLines = inputMinLines,
-                    accentColor = accent ?: CapsuleUiColorTokens.borderFocus(),
-                    isError = errorMessage != null,
-                    supportingText = supporting,
-                )
-                if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
-                    FlashNoteEditorMediaStrip(
-                        items = noteMediaItems,
-                        enabled = !isSaving,
-                        onRemoveItem = requestRemoveMedia,
-                        onMoveItemUp = onMoveMediaUp,
-                        onMoveItemDown = onMoveMediaDown,
+            val useInAppNotePaper = !isOverlay
+            val paperMetrics = InAppNotePaperMetrics
+            val noteMarkdownArrangement = Arrangement.spacedBy(
+                if (useInAppNotePaper) 0.dp else (mediaStripSpacing ?: 16.dp),
+            )
+            if (useInAppNotePaper) {
+                // Ruled paper must fill at least the scroll viewport; otherwise only the short
+                // content column is drawn and the rest reads as a flat cream surface (no lines).
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    val viewportMinHeight = maxHeight
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(noteEditorMediaScrollState),
+                        verticalArrangement = noteMarkdownArrangement,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = viewportMinHeight),
+                        ) {
+                            NotePaperContainer(
+                                metrics = paperMetrics,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        mediaStripSpacing ?: 16.dp,
+                                    ),
+                                ) {
+                                    FlashNoteNoteMarkdownEditor(
+                                        note = note,
+                                        onNoteChange = onNoteChange,
+                                        markdownSurfaceMode = markdownSurfaceMode,
+                                        onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
+                                        showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
+                                        showInlineMarkdownToolbar = showInlineMarkdownToolbar,
+                                        capsuleQuickInput = capsuleQuickInput,
+                                        noteMediaItems = noteMediaItems,
+                                        onRemoveMedia = requestRemoveMedia,
+                                        mediaStripSpacing = mediaStripSpacing,
+                                        isOverlay = isOverlay,
+                                        pureEditMode = pureEditMode,
+                                        noteMarkdownModifier = noteMarkdownModifier,
+                                        isSaving = isSaving,
+                                        inputMinLines = inputMinLines,
+                                        accent = accent,
+                                        isError = errorMessage != null,
+                                        supporting = supporting,
+                                        notepadLineSpacing = paperMetrics.lineSpacing,
+                                    )
+                                    if (noteMediaItems.isNotEmpty() ||
+                                        capsuleQuickInput?.onPickImages != null
+                                    ) {
+                                        FlashNoteEditorMediaStrip(
+                                            items = noteMediaItems,
+                                            enabled = !isSaving,
+                                            onRemoveItem = requestRemoveMedia,
+                                            onMoveItemUp = onMoveMediaUp,
+                                            onMoveItemDown = onMoveMediaDown,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = noteMarkdownScrollModifier,
+                    verticalArrangement = noteMarkdownArrangement,
+                ) {
+                    FlashNoteNoteMarkdownEditor(
+                        note = note,
+                        onNoteChange = onNoteChange,
+                        markdownSurfaceMode = markdownSurfaceMode,
+                        onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
+                        showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
+                        showInlineMarkdownToolbar = showInlineMarkdownToolbar,
+                        capsuleQuickInput = capsuleQuickInput,
+                        noteMediaItems = noteMediaItems,
+                        onRemoveMedia = requestRemoveMedia,
+                        mediaStripSpacing = mediaStripSpacing,
+                        isOverlay = isOverlay,
+                        pureEditMode = pureEditMode,
+                        noteMarkdownModifier = noteMarkdownModifier,
+                        isSaving = isSaving,
+                        inputMinLines = inputMinLines,
+                        accent = accent,
+                        isError = errorMessage != null,
+                        supporting = supporting,
                     )
+                    if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
+                        FlashNoteEditorMediaStrip(
+                            items = noteMediaItems,
+                            enabled = !isSaving,
+                            onRemoveItem = requestRemoveMedia,
+                            onMoveItemUp = onMoveMediaUp,
+                            onMoveItemDown = onMoveMediaDown,
+                        )
+                    }
                 }
             }
         }

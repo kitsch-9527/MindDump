@@ -111,6 +111,22 @@ class FlashNoteViewModel(
     )
     val displaySource: StateFlow<String> = _displaySource.asStateFlow()
 
+    /** In-app editor chrome: star is session-local (not persisted). */
+    private val _editorChromeStarred = MutableStateFlow(false)
+    val editorChromeStarred: StateFlow<Boolean> = _editorChromeStarred.asStateFlow()
+
+    /** Shown in the record meta bar as “last touched” time; seeded from DB on load, bumped on nav autosave. */
+    private val _recordMetaUpdatedAtMs = MutableStateFlow(System.currentTimeMillis())
+    val recordMetaUpdatedAtMs: StateFlow<Long> = _recordMetaUpdatedAtMs.asStateFlow()
+
+    fun toggleEditorChromeStarred() {
+        _editorChromeStarred.update { !it }
+    }
+
+    private fun touchRecordMetaTimestamp() {
+        _recordMetaUpdatedAtMs.value = System.currentTimeMillis()
+    }
+
     private val _draft = MutableStateFlow("")
     val draft: StateFlow<String> = _draft.asStateFlow()
 
@@ -443,6 +459,8 @@ class FlashNoteViewModel(
             }
         }
         scheduleDecodeRecordingWaveform(capsule.voiceRecordingPath)
+        _recordMetaUpdatedAtMs.value = capsule.updatedAt
+        _editorChromeStarred.value = false
     }
 
     fun onSelectedCapsuleTypeChange(type: String) {
@@ -1105,6 +1123,7 @@ class FlashNoteViewModel(
         }
         result.onSuccess {
             lastNavEditFingerprint = fingerprint
+            touchRecordMetaTimestamp()
             if (editId != null && _loadedContentMode.value != _editorMode.value) {
                 _loadedContentMode.value = _editorMode.value
             }
