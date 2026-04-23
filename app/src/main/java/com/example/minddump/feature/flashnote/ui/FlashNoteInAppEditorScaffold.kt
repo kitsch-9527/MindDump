@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
@@ -37,12 +39,14 @@ private const val EditorStatusBarColor = 0xFF5D4D43.toInt()
 @Composable
 fun FlashNoteInAppEditorScaffold(
     vm: FlashNoteViewModel,
-    @Suppress("UNUSED_PARAMETER") routeKey: String,
+    routeKey: String,
     source: String,
     isNewNoteRoute: Boolean,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     DisposableEffect(context) {
         val activity = context.findActivityOrNull()
         val window = activity?.window
@@ -91,9 +95,18 @@ fun FlashNoteInAppEditorScaffold(
     val recordMetaUpdatedAtMs by vm.recordMetaUpdatedAtMs.collectAsState()
     val editorChromeStarred by vm.editorChromeStarred.collectAsState()
     var isNoteMarkdownPreview by remember { mutableStateOf(false) }
+    LaunchedEffect(routeKey) {
+        isNoteMarkdownPreview = false
+    }
     LaunchedEffect(editorMode) {
         if (editorMode == ContentModeValues.TODO) {
             isNoteMarkdownPreview = false
+        }
+    }
+    LaunchedEffect(isNoteMarkdownPreview) {
+        if (isNoteMarkdownPreview) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
         }
     }
     val draftCharCount = remember(draft, todoRows, editorMode) {

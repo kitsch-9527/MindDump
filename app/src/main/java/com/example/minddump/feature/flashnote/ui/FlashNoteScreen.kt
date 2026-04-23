@@ -188,10 +188,38 @@ private fun FlashNoteNoteMarkdownEditor(
     notepadLineSpacing: Dp? = null,
     markdownPreview: Boolean = false,
 ) {
+    val tokenToUri = remember(noteMediaItems) {
+        buildMap {
+            noteMediaItems.forEach { item ->
+                val token = item.id?.toString() ?: item.tempRef?.takeIf { it.isNotBlank() } ?: return@forEach
+                val uri = item.uri.trim()
+                if (uri.isNotEmpty()) {
+                    put(token, uri)
+                }
+            }
+        }
+    }
+    val uriToToken = remember(noteMediaItems) {
+        buildMap {
+            noteMediaItems.forEach { item ->
+                val token = item.id?.toString() ?: item.tempRef?.takeIf { it.isNotBlank() } ?: return@forEach
+                val uri = item.uri.trim()
+                if (uri.isNotEmpty()) {
+                    put(uri, token)
+                }
+            }
+        }
+    }
+    val displayMarkdown = remember(note, tokenToUri) {
+        MarkdownMediaAdapter.materializeDisplayMarkdown(
+            markdown = note,
+            tokenToUri = tokenToUri,
+        )
+    }
     if (markdownPreview) {
         Column(modifier = noteMarkdownModifier) {
             MarkdownReadOnlyPreview(
-                markdown = note,
+                markdown = displayMarkdown,
                 placeholder = stringResource(R.string.capsule_input_label),
                 modifier = Modifier.fillMaxWidth(),
                 notepadLineSpacing = notepadLineSpacing,
@@ -200,8 +228,15 @@ private fun FlashNoteNoteMarkdownEditor(
         }
     } else {
         MarkdownWysiwygEditor(
-            value = note,
-            onValueChange = onNoteChange,
+            value = displayMarkdown,
+            onValueChange = { editedDisplayMarkdown ->
+                onNoteChange(
+                    MarkdownMediaAdapter.normalizeEditorMarkdownToTokens(
+                        markdown = editedDisplayMarkdown,
+                        uriToToken = uriToToken,
+                    ),
+                )
+            },
             label = stringResource(R.string.capsule_input_label),
             mediaItems = noteMediaItems,
             verticalExpand = false,
@@ -296,7 +331,8 @@ fun CapsuleNoteEditorLayout(
     val density = LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
     /** Formatting actions need a focused editor; keep the bar tied to IME visibility like the system keyboard strip. */
-    val showBottomMarkdownToolbar = canShowMarkdownToolbar && keyboardVisible
+    val showBottomMarkdownToolbar =
+        canShowMarkdownToolbar && keyboardVisible && !isNoteMarkdownPreview
     /** Waveform stays at the physical bottom; when the IME is open it would sit under the keyboard — hide it. */
     val voiceSamplesForChrome = voiceSamples?.takeUnless { keyboardVisible }
     if (!isOverlay) {
