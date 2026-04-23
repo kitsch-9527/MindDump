@@ -42,7 +42,6 @@ import com.example.minddump.R
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForSelection
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeHintLabel
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
-import com.example.minddump.feature.flashnote.ui.FlashNoteMarkdownSurfaceMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -72,7 +71,6 @@ fun EditorInAppChromeBars(
     draftCharCount: Int,
     isStarred: Boolean,
     onStarToggle: () -> Unit,
-    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         EditorInAppTopBar(
@@ -89,7 +87,6 @@ fun EditorInAppChromeBars(
             draftCharCount = draftCharCount,
             isStarred = isStarred,
             onStarToggle = onStarToggle,
-            onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
             onVoiceToggle = onVoiceToggle,
             voiceAvailable = voiceAvailable,
             isVoiceListening = isVoiceListening,
@@ -199,14 +196,12 @@ private fun EditorRecordMetaBar(
     draftCharCount: Int,
     isStarred: Boolean,
     onStarToggle: () -> Unit,
-    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
     onVoiceToggle: () -> Unit,
     voiceAvailable: Boolean,
     isVoiceListening: Boolean,
 ) {
     var typeMenuExpanded by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
-    var formatMenuExpanded by remember { mutableStateOf(false) }
     val zone = remember { ZoneId.systemDefault() }
     val todayWord = stringResource(R.string.capsule_list_header_today)
     val timeCountDisplay = remember(recordMetaUpdatedAtMs, draftCharCount, zone, todayWord) {
@@ -306,50 +301,16 @@ private fun EditorRecordMetaBar(
                         tint = EditorMetaMuted,
                     )
                 }
-                Box {
-                    Box(modifier = Modifier.clickable { formatMenuExpanded = true }) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = EditorRtfBadgeBg,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.editor_format_badge_rtf),
-                                    color = EditorRtfBadgeOn,
-                                    fontSize = 12.sp,
-                                )
-                                Icon(
-                                    imageVector = Icons.Filled.ExpandMore,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = EditorRtfBadgeOn,
-                                )
-                            }
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = formatMenuExpanded,
-                        onDismissRequest = { formatMenuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.capsule_markdown_mode_edit)) },
-                            onClick = {
-                                formatMenuExpanded = false
-                                onMarkdownSurfaceModeChange(FlashNoteMarkdownSurfaceMode.EDIT)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.capsule_markdown_mode_preview)) },
-                            onClick = {
-                                formatMenuExpanded = false
-                                onMarkdownSurfaceModeChange(FlashNoteMarkdownSurfaceMode.PREVIEW)
-                            },
-                        )
-                    }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = EditorRtfBadgeBg,
+                ) {
+                    Text(
+                        text = stringResource(R.string.editor_format_badge_rtf),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        color = EditorRtfBadgeOn,
+                        fontSize = 12.sp,
+                    )
                 }
                 Box {
                     IconButton(onClick = { moreMenuExpanded = true }) {

@@ -5,15 +5,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import com.example.minddump.feature.flashnote.ui.FlashMediaEditorItem
-import com.example.minddump.feature.flashnote.ui.FlashNoteMarkdownSurfaceMode
 import com.example.minddump.feature.flashnote.ui.MarkdownWysiwygEditor
 
 @Composable
 fun EditorMarkdownSection(
     value: String,
     onValueChange: (String) -> Unit,
-    surfaceMode: FlashNoteMarkdownSurfaceMode,
-    onSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
     label: String,
     mediaItems: List<FlashMediaEditorItem>,
     modifier: Modifier = Modifier,
@@ -24,7 +21,6 @@ fun EditorMarkdownSection(
     minLines: Int = 4,
     accentColor: Color,
     showSurfaceLabel: Boolean = true,
-    showMarkdownSurfaceModeControls: Boolean = true,
     showToolbar: Boolean = true,
     onPickImages: (() -> Unit)? = null,
     onRemoveMedia: ((FlashMediaEditorItem) -> Unit)? = null,
@@ -34,8 +30,6 @@ fun EditorMarkdownSection(
     MarkdownWysiwygEditor(
         value = value,
         onValueChange = onValueChange,
-        surfaceMode = surfaceMode,
-        onSurfaceModeChange = onSurfaceModeChange,
         label = label,
         mediaItems = mediaItems,
         modifier = modifier,
@@ -46,7 +40,6 @@ fun EditorMarkdownSection(
         minLines = minLines,
         accentColor = accentColor,
         showSurfaceLabel = showSurfaceLabel,
-        showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
         showToolbar = showToolbar,
         onPickImages = onPickImages,
         onRemoveMedia = onRemoveMedia,

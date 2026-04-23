@@ -90,7 +90,7 @@ import kotlin.math.roundToInt
 /** Gap between the Markdown input surface and the attachment strip; mirrored as the card bottom inset. */
 private val FlashNoteEditorMediaStripSpacing = 4.dp
 
-/** Ruled “notebook paper” metrics for in-app note edit + preview ([MarkdownWysiwygEditor] line height must match [lineSpacing]). */
+/** Ruled “notebook paper” metrics for in-app note editing ([MarkdownWysiwygEditor] line height must match [lineSpacing]). */
 private data class NotePaperMetrics(
     /** Warm cream sheet (reference-style notepad, fig.1). */
     val paperBackground: Color = Color(0xFFFDFBF7),
@@ -170,9 +170,6 @@ private fun NotePaperContainer(
 private fun FlashNoteNoteMarkdownEditor(
     note: String,
     onNoteChange: (String) -> Unit,
-    markdownSurfaceMode: FlashNoteMarkdownSurfaceMode,
-    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
-    showMarkdownSurfaceModeControls: Boolean,
     showInlineMarkdownToolbar: Boolean,
     capsuleQuickInput: CapsuleQuickInputUi?,
     noteMediaItems: List<FlashMediaEditorItem>,
@@ -191,13 +188,10 @@ private fun FlashNoteNoteMarkdownEditor(
     MarkdownWysiwygEditor(
         value = note,
         onValueChange = onNoteChange,
-        surfaceMode = markdownSurfaceMode,
-        onSurfaceModeChange = onMarkdownSurfaceModeChange,
         label = stringResource(R.string.capsule_input_label),
         mediaItems = noteMediaItems,
         verticalExpand = false,
         showSurfaceLabel = false,
-        showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
         showToolbar = showInlineMarkdownToolbar,
         onPickImages = capsuleQuickInput?.run {
             onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
@@ -223,8 +217,6 @@ private fun FlashNoteNoteMarkdownEditor(
 fun CapsuleNoteEditorLayout(
     draft: String,
     onDraftChange: (String) -> Unit,
-    markdownSurfaceMode: FlashNoteMarkdownSurfaceMode = FlashNoteMarkdownSurfaceMode.EDIT,
-    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit = {},
     todoRows: List<FlashTodoEditorRow> = emptyList(),
     onTodoRowTextChange: (Long, String) -> Unit = { _, _ -> },
     onTodoRowToggle: (Long) -> Unit = {},
@@ -256,7 +248,6 @@ fun CapsuleNoteEditorLayout(
     /** Full-width chrome above the padded editor body (in-app only). */
     inAppLeadingChrome: (@Composable () -> Unit)? = null,
     hideCapsuleQuickInputRow: Boolean = false,
-    showMarkdownSurfaceModeControls: Boolean = true,
 ) {
     val configuration = LocalConfiguration.current
     val overlayMarkdownMaxHeight = remember(configuration.screenHeightDp) {
@@ -267,8 +258,7 @@ fun CapsuleNoteEditorLayout(
     }
     val canShowMarkdownToolbar =
         !suppressMarkdownToolbar &&
-            editorMode != ContentModeValues.TODO &&
-            markdownSurfaceMode == FlashNoteMarkdownSurfaceMode.EDIT
+            editorMode != ContentModeValues.TODO
     val toolbarPickImages = capsuleQuickInput?.run {
         onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
     }
@@ -311,8 +301,6 @@ fun CapsuleNoteEditorLayout(
                 FlashNoteContent(
                     note = draft,
                     onNoteChange = onDraftChange,
-                    markdownSurfaceMode = markdownSurfaceMode,
-                    onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
                     todoRows = todoRows,
                     onTodoRowTextChange = onTodoRowTextChange,
                     onTodoRowToggle = onTodoRowToggle,
@@ -330,7 +318,6 @@ fun CapsuleNoteEditorLayout(
                     capsuleQuickInput = capsuleQuickInput,
                     reminders = reminders,
                     hideCapsuleQuickInputRow = hideCapsuleQuickInputRow,
-                    showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -389,8 +376,6 @@ fun CapsuleNoteEditorLayout(
                 FlashNoteContent(
                     note = draft,
                     onNoteChange = onDraftChange,
-                    markdownSurfaceMode = markdownSurfaceMode,
-                    onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
                     todoRows = todoRows,
                     onTodoRowTextChange = onTodoRowTextChange,
                     onTodoRowToggle = onTodoRowToggle,
@@ -456,8 +441,6 @@ fun CapsuleNoteEditorLayout(
 private fun FlashNoteContent(
     note: String,
     onNoteChange: (String) -> Unit,
-    markdownSurfaceMode: FlashNoteMarkdownSurfaceMode,
-    onMarkdownSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
     todoRows: List<FlashTodoEditorRow>,
     onTodoRowTextChange: (Long, String) -> Unit,
     onTodoRowToggle: (Long) -> Unit,
@@ -475,7 +458,6 @@ private fun FlashNoteContent(
     capsuleQuickInput: CapsuleQuickInputUi?,
     reminders: List<ReminderListUi>,
     hideCapsuleQuickInputRow: Boolean = false,
-    showMarkdownSurfaceModeControls: Boolean = true,
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
@@ -694,9 +676,6 @@ private fun FlashNoteContent(
                                     FlashNoteNoteMarkdownEditor(
                                         note = note,
                                         onNoteChange = onNoteChange,
-                                        markdownSurfaceMode = markdownSurfaceMode,
-                                        onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
-                                        showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
                                         showInlineMarkdownToolbar = showInlineMarkdownToolbar,
                                         capsuleQuickInput = capsuleQuickInput,
                                         noteMediaItems = noteMediaItems,
@@ -736,9 +715,6 @@ private fun FlashNoteContent(
                     FlashNoteNoteMarkdownEditor(
                         note = note,
                         onNoteChange = onNoteChange,
-                        markdownSurfaceMode = markdownSurfaceMode,
-                        onMarkdownSurfaceModeChange = onMarkdownSurfaceModeChange,
-                        showMarkdownSurfaceModeControls = showMarkdownSurfaceModeControls,
                         showInlineMarkdownToolbar = showInlineMarkdownToolbar,
                         capsuleQuickInput = capsuleQuickInput,
                         noteMediaItems = noteMediaItems,

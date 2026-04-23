@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">MindDump</string>
     <string name="accessibility_service_label">MindDump 按键监听</string>
-    <string name="accessibility_service_description">用于监听音量键长按，触发快速记录入口。</string>
+    <string name="accessibility_service_description">用于监听音量键长按，打开与主界面「快速记录」相同的录入界面（长按音量键快速记录）。</string>
     <string name="tile_service_label">闪念快捷记录</string>
     <string name="fallback_notification_channel_name">闪念备用入口</string>
     <string name="fallback_notification_title">闪念快捷记录入口</string>
@@ -38,9 +38,6 @@
     <string name="capsule_overlay_attach_failed">无法显示侧边胶囊，已改用备用方式</string>
     <string name="capsule_fallback_hint">若侧边胶囊不可用，请使用通知或快捷设置中的「立即记录」</string>
     <string name="capsule_input_label">输入闪念内容</string>
-    <string name="capsule_markdown_mode_edit">编辑模式</string>
-    <string name="capsule_markdown_mode_preview">查看模式</string>
-    <string name="capsule_markdown_continue_edit">继续编辑</string>
     <string name="capsule_markdown_render_failed">渲染失败</string>
     <string name="markdown_toolbar_bold_cd">加粗</string>
     <string name="markdown_toolbar_italic_cd">斜体</string>
@@ -80,8 +77,15 @@
     <string name="capsule_list_swipe_delete_cd">删除</string>
     <string name="capsule_list_back_cd">返回</string>
     <string name="home_settings_cd">设置</string>
-    <string name="trigger_volume_hold_autorecord_title">长按音量键后自动录音</string>
-    <string name="trigger_volume_hold_autorecord_hint">0 表示仅打开编辑，不自动开始按住说话。大于 0 时在界面就绪后再等待相应毫秒才开始录音；若在此期间已松开音量键，则只进入纯编辑。</string>
+    <string name="trigger_settings_section_title">快捷触发设置</string>
+    <string name="trigger_settings_section_subtitle">启用后，长按所选音量键进行快速记录（长按音量键快速记录），与主界面、磁贴、通知等入口中的「快速记录」一致。</string>
+    <string name="trigger_volume_key_listen_label">监听音量键</string>
+    <string name="trigger_volume_key_choice_title">作为快速记录的触发键</string>
+    <string name="trigger_volume_key_down">音量下键</string>
+    <string name="trigger_volume_key_up">音量上键</string>
+    <string name="trigger_long_press_threshold">长按阈值: %1$dms</string>
+    <string name="trigger_volume_hold_autorecord_title">进入快速记录后自动开始语音</string>
+    <string name="trigger_volume_hold_autorecord_hint">在通过长按音量键（或同能力的其他入口）进入「快速记录」之后生效。0 表示不自动开始按住说话；大于 0 时界面就绪后再等待相应毫秒才开始录音；若在此期间已松开音量键，则只保留编辑。</string>
     <string name="trigger_volume_hold_autorecord_value_off">已关闭（仅编辑）</string>
     <string name="trigger_volume_hold_autorecord_value_ms">就绪后再等 %1$d 毫秒开始录音</string>
     <string name="home_add_note_cd">添加记录</string>

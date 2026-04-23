@@ -12,7 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -35,10 +34,9 @@ private const val EditorStatusBarColor = 0xFF5D4D43.toInt()
 @Composable
 fun FlashNoteInAppEditorScaffold(
     vm: FlashNoteViewModel,
-    routeKey: String,
+    @Suppress("UNUSED_PARAMETER") routeKey: String,
     source: String,
     isNewNoteRoute: Boolean,
-    initialMarkdownSurfaceNav: String?,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -59,11 +57,6 @@ fun FlashNoteInAppEditorScaffold(
             }
         }
     }
-    LaunchedEffect(routeKey, initialMarkdownSurfaceNav) {
-        vm.onMarkdownSurfaceModeChange(
-            FlashNoteMarkdownSurfaceMode.fromNavArgument(initialMarkdownSurfaceNav),
-        )
-    }
     val draft by vm.draft.collectAsState()
     val todoRows by vm.todoRows.collectAsState()
     val isSaving by vm.isSaving.collectAsState()
@@ -71,7 +64,6 @@ fun FlashNoteInAppEditorScaffold(
     val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
     val isVoiceListening by vm.isVoiceListening.collectAsState()
     val editorMode by vm.editorMode.collectAsState()
-    val markdownSurfaceMode by vm.markdownSurfaceMode.collectAsState()
     val requiresNoteToTodoMediaConfirm by vm.requiresNoteToTodoMediaConfirm.collectAsState()
     val noteMediaItems by vm.noteMediaItems.collectAsState()
     val reminders by vm.reminders.collectAsState()
@@ -139,8 +131,6 @@ fun FlashNoteInAppEditorScaffold(
     CapsuleNoteEditorLayout(
         draft = draft,
         onDraftChange = vm::onDraftChange,
-        markdownSurfaceMode = markdownSurfaceMode,
-        onMarkdownSurfaceModeChange = vm::onMarkdownSurfaceModeChange,
         todoRows = todoRows,
         onTodoRowTextChange = vm::onTodoRowTextChange,
         onTodoRowToggle = vm::onTodoRowToggle,
@@ -193,10 +183,8 @@ fun FlashNoteInAppEditorScaffold(
                 draftCharCount = draftCharCount,
                 isStarred = editorChromeStarred,
                 onStarToggle = vm::toggleEditorChromeStarred,
-                onMarkdownSurfaceModeChange = vm::onMarkdownSurfaceModeChange,
             )
         },
         hideCapsuleQuickInputRow = true,
-        showMarkdownSurfaceModeControls = false,
     )
 }

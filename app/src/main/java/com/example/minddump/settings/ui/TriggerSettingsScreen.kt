@@ -86,11 +86,11 @@ fun TriggerSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
         Text(
-            text = "快捷触发设置",
+            text = stringResource(R.string.trigger_settings_section_title),
             style = MaterialTheme.typography.titleLarge
         )
         Text(
-            text = "启用后可长按所选音量键进入快速记录",
+            text = stringResource(R.string.trigger_settings_section_subtitle),
             style = MaterialTheme.typography.bodyMedium
         )
 
@@ -135,13 +135,13 @@ fun TriggerSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("监听音量键")
+                    Text(stringResource(R.string.trigger_volume_key_listen_label))
                     Switch(
                         checked = settings.isVolumeTriggerEnabled,
                         onCheckedChange = onTriggerEnableChanged
                     )
                 }
-                Text("触发按键")
+                Text(stringResource(R.string.trigger_volume_key_choice_title))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -152,7 +152,7 @@ fun TriggerSettingsScreen(
                             onClick = { onTriggerKeyChanged(VolumeTriggerKey.VOLUME_DOWN) },
                             enabled = settings.isVolumeTriggerEnabled
                         )
-                        Text("音量下键")
+                        Text(stringResource(R.string.trigger_volume_key_down))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
@@ -160,10 +160,15 @@ fun TriggerSettingsScreen(
                             onClick = { onTriggerKeyChanged(VolumeTriggerKey.VOLUME_UP) },
                             enabled = settings.isVolumeTriggerEnabled
                         )
-                        Text("音量上键")
+                        Text(stringResource(R.string.trigger_volume_key_up))
                     }
                 }
-                Text("长按阈值: ${settings.longPressThresholdMs}ms")
+                Text(
+                    text = stringResource(
+                        R.string.trigger_long_press_threshold,
+                        settings.longPressThresholdMs.toInt()
+                    )
+                )
                 Slider(
                     value = settings.longPressThresholdMs.toFloat(),
                     onValueChange = { onThresholdChanged(it.toLong()) },

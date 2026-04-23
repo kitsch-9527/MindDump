@@ -102,7 +102,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 val error by vm.errorMessage.collectAsState()
                 val selectedCapsuleType by vm.selectedCapsuleType.collectAsState()
                 val editorMode by vm.editorMode.collectAsState()
-                val markdownSurfaceMode by vm.markdownSurfaceMode.collectAsState()
                 val requiresNoteToTodoMediaConfirm by vm.requiresNoteToTodoMediaConfirm.collectAsState()
                 val noteMediaItems by vm.noteMediaItems.collectAsState()
                 val isVoiceListening by vm.isVoiceListening.collectAsState()
@@ -186,8 +185,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 CapsuleNoteEditorLayout(
                     draft = draft,
                     onDraftChange = vm::onDraftChange,
-                    markdownSurfaceMode = markdownSurfaceMode,
-                    onMarkdownSurfaceModeChange = vm::onMarkdownSurfaceModeChange,
                     todoRows = todoRows,
                     onTodoRowTextChange = vm::onTodoRowTextChange,
                     onTodoRowToggle = vm::onTodoRowToggle,

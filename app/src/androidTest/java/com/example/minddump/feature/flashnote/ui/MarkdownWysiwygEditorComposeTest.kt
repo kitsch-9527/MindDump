@@ -2,7 +2,6 @@ package com.example.minddump.feature.flashnote.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -37,8 +36,6 @@ class MarkdownWysiwygEditorComposeTest {
             MarkdownWysiwygEditor(
                 value = "hello",
                 onValueChange = {},
-                surfaceMode = FlashNoteMarkdownSurfaceMode.EDIT,
-                onSurfaceModeChange = {},
                 label = "note",
             )
         }
@@ -61,8 +58,6 @@ class MarkdownWysiwygEditorComposeTest {
             MarkdownWysiwygEditor(
                 value = "hello",
                 onValueChange = {},
-                surfaceMode = FlashNoteMarkdownSurfaceMode.EDIT,
-                onSurfaceModeChange = {},
                 label = "note",
                 onPickImages = { clicks++ },
             )
@@ -74,40 +69,6 @@ class MarkdownWysiwygEditorComposeTest {
     }
 
     @Test
-    fun editMode_switchToPreview_showsPreviewSurface() {
-        composeRule.setContent {
-            var surface by remember { mutableStateOf(FlashNoteMarkdownSurfaceMode.EDIT) }
-            MarkdownWysiwygEditor(
-                value = "# Title\nbody",
-                onValueChange = {},
-                surfaceMode = surface,
-                onSurfaceModeChange = { surface = it },
-                label = "note",
-            )
-        }
-        composeRule.onNodeWithTag("capsule_markdown_switch_preview").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("capsule_markdown_preview_text").assertIsDisplayed()
-    }
-
-    @Test
-    fun previewMode_continueEdit_showsEditSurface() {
-        composeRule.setContent {
-            var surface by remember { mutableStateOf(FlashNoteMarkdownSurfaceMode.PREVIEW) }
-            MarkdownWysiwygEditor(
-                value = "keep me",
-                onValueChange = {},
-                surfaceMode = surface,
-                onSurfaceModeChange = { surface = it },
-                label = "note",
-            )
-        }
-        composeRule.onNodeWithTag("capsule_markdown_continue_edit").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("capsule_markdown_edit_text").assertIsDisplayed()
-    }
-
-    @Test
     fun quoteToolbarButton_click_isHandled() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val quoteCd = context.getString(R.string.markdown_toolbar_quote_cd)
@@ -116,8 +77,6 @@ class MarkdownWysiwygEditorComposeTest {
             MarkdownWysiwygEditor(
                 value = draft,
                 onValueChange = { draft = it },
-                surfaceMode = FlashNoteMarkdownSurfaceMode.EDIT,
-                onSurfaceModeChange = {},
                 label = "note",
             )
         }

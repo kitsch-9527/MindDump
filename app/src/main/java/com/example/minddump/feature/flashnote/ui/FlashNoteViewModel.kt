@@ -145,9 +145,6 @@ class FlashNoteViewModel(
     private val _editorMode = MutableStateFlow(ContentModeValues.NOTE)
     val editorMode: StateFlow<String> = _editorMode.asStateFlow()
 
-    private val _markdownSurfaceMode = MutableStateFlow(FlashNoteMarkdownSurfaceMode.EDIT)
-    val markdownSurfaceMode: StateFlow<FlashNoteMarkdownSurfaceMode> =
-        _markdownSurfaceMode.asStateFlow()
     private val _loadedContentMode = MutableStateFlow(ContentModeValues.NOTE)
     private val _pendingCapsuleTypeToConfirm = MutableStateFlow<String?>(null)
     /** Eager sharing: dialog gating must not depend on UI having subscribed first (WhileSubscribed would keep [false] until a collector appears). */
@@ -420,7 +417,6 @@ class FlashNoteViewModel(
         _loadedContentMode.value = capsule.contentMode
         _editorMode.value = capsule.contentMode
         if (capsule.contentMode == ContentModeValues.TODO) {
-            _markdownSurfaceMode.value = FlashNoteMarkdownSurfaceMode.EDIT
             _noteMediaItems.value = emptyList()
             val todos = todosPrefetched
                 ?: capsuleGatewayOrNull()?.listTodoItemsSync(capsule.id).orEmpty()
@@ -502,9 +498,6 @@ class FlashNoteViewModel(
         _selectedCapsuleType.value = type
         _editorMode.value =
             if (type == CapsuleTypeValues.ORANGE) ContentModeValues.TODO else ContentModeValues.NOTE
-        if (_editorMode.value == ContentModeValues.TODO) {
-            _markdownSurfaceMode.value = FlashNoteMarkdownSurfaceMode.EDIT
-        }
         val modeChanged = previousMode != _editorMode.value
         _errorMessage.value = null
         if (type == CapsuleTypeValues.ORANGE && previous != CapsuleTypeValues.ORANGE) {
@@ -898,10 +891,6 @@ class FlashNoteViewModel(
         scheduleNavEditAutoSaveIfNeeded()
     }
 
-    fun onMarkdownSurfaceModeChange(mode: FlashNoteMarkdownSurfaceMode) {
-        _markdownSurfaceMode.value = mode
-    }
-
     fun onDraftChange(text: String) {
         if (_editorMode.value == ContentModeValues.TODO) return
         _draft.value = text
@@ -1276,7 +1265,6 @@ class FlashNoteViewModel(
             _editorMode.value = ContentModeValues.NOTE
             _loadedContentMode.value = ContentModeValues.NOTE
             _pendingCapsuleTypeToConfirm.value = null
-            _markdownSurfaceMode.value = FlashNoteMarkdownSurfaceMode.EDIT
         }
         pendingVoiceWavPath = null
         scheduleDecodeRecordingWaveform(null)

@@ -4,14 +4,10 @@ package com.example.minddump.feature.flashnote.ui
 
 import android.text.Editable
 import android.text.TextWatcher
-import android.text.method.LinkMovementMethod
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.horizontalScroll
@@ -41,7 +37,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -64,7 +59,6 @@ import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import io.noties.markwon.editor.MarkwonEditor
 import io.noties.markwon.editor.MarkwonEditorTextWatcher
-import io.noties.markwon.image.AsyncDrawableScheduler
 import java.util.concurrent.Executors
 
 /** Warm charcoal-brown body text (lined in-app editor, aligned with reference notepad UI). */
@@ -75,8 +69,6 @@ private val NotepadHintColor = Color(0xFF90887E)
 fun MarkdownWysiwygEditor(
     value: String,
     onValueChange: (String) -> Unit,
-    surfaceMode: FlashNoteMarkdownSurfaceMode,
-    onSurfaceModeChange: (FlashNoteMarkdownSurfaceMode) -> Unit,
     label: String,
     mediaItems: List<FlashMediaEditorItem> = emptyList(),
     modifier: Modifier = Modifier,
@@ -91,8 +83,6 @@ fun MarkdownWysiwygEditor(
      * When false, [label] is shown as the [EditText] hint only (wider typing band, like a full-page note).
      */
     showSurfaceLabel: Boolean = true,
-    /** When false, hides the edit/preview mode row above the toolbar (used by in-app editor chrome). */
-    showMarkdownSurfaceModeControls: Boolean = true,
     showToolbar: Boolean = true,
     onPickImages: (() -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER")
@@ -131,7 +121,6 @@ fun MarkdownWysiwygEditor(
         RepositoryModule.provideMarkwonFactory(context.applicationContext)
     }
     val editorMarkwon = remember(markwonFactory) { markwonFactory.createEditorMarkwon() }
-    val previewMarkwon = remember(markwonFactory) { markwonFactory.createPreviewMarkwon() }
     val markwonEditor = remember(editorMarkwon) { MarkwonEditor.create(editorMarkwon) }
     val highlightExecutor = remember {
         Executors.newSingleThreadExecutor()
@@ -139,23 +128,6 @@ fun MarkdownWysiwygEditor(
     DisposableEffect(Unit) {
         onDispose { highlightExecutor.shutdown() }
     }
-    val tokenToUri = remember(mediaItems) {
-        buildMap {
-            mediaItems.forEach { item ->
-                val token = item.id?.toString() ?: item.tempRef?.takeIf { it.isNotBlank() }
-                if (token != null) {
-                    put(token, item.uri)
-                }
-            }
-        }
-    }
-    val previewMarkdown = remember(value, tokenToUri) {
-        MarkdownMediaAdapter.materializeDisplayMarkdown(
-            markdown = value,
-            tokenToUri = tokenToUri,
-        )
-    }
-
     val surfaceInnerPadding =
         if (notepad) {
             PaddingValues(
@@ -186,38 +158,7 @@ fun MarkdownWysiwygEditor(
             .then(if (verticalExpand) Modifier.fillMaxHeight() else Modifier),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (showMarkdownSurfaceModeControls) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (surfaceMode == FlashNoteMarkdownSurfaceMode.PREVIEW) {
-                    TextButton(
-                        onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.EDIT) },
-                        enabled = enabled,
-                        modifier = Modifier.testTag("capsule_markdown_continue_edit"),
-                    ) {
-                        Text(stringResource(R.string.capsule_markdown_continue_edit))
-                    }
-                } else {
-                    Text(
-                        text = stringResource(R.string.capsule_markdown_mode_edit),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                    TextButton(
-                        onClick = { if (enabled) onSurfaceModeChange(FlashNoteMarkdownSurfaceMode.PREVIEW) },
-                        enabled = enabled,
-                        modifier = Modifier.testTag("capsule_markdown_switch_preview"),
-                    ) {
-                        Text(stringResource(R.string.capsule_markdown_mode_preview))
-                    }
-                }
-            }
-        }
-        if (showToolbar && surfaceMode == FlashNoteMarkdownSurfaceMode.EDIT) {
+        if (showToolbar) {
             MarkdownEditToolbarRow(
                 enabled = enabled,
                 editTextProvider = { MarkdownEditTextHolder.current },
@@ -258,188 +199,104 @@ fun MarkdownWysiwygEditor(
                         },
                     )
                 }
-                when (surfaceMode) {
-                    FlashNoteMarkdownSurfaceMode.EDIT -> {
-                        AndroidView(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (verticalExpand) Modifier.weight(1f) else Modifier)
-                                .then(
-                                    if (applyComposeEditMinHeight) {
-                                        Modifier.heightIn(min = (editMinHeightLines * minLines).dp)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .testTag("capsule_markdown_edit_text"),
-                            factory = { ctx ->
-                                EditText(ctx).apply {
-                                    MarkdownEditTextHolder.current = this
-                                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                                    setTextColor(onSurfaceArgb)
-                                    setHintTextColor(onSurfaceVariantArgb)
-                                    hint = if (showSurfaceLabel) "" else label
-                                    if (notepadLineSpacingPx != null) {
-                                        setTextSize(
-                                            TypedValue.COMPLEX_UNIT_SP,
-                                            notepadBodyTextSp,
-                                        )
-                                        TextViewCompat.setLineHeight(this, notepadLineSpacingPx)
-                                        setLineSpacing(0f, 1f)
-                                    } else {
-                                        setLineSpacing(0f, 1.22f)
-                                    }
-                                    setPadding(0, 0, 0, 0)
-                                    gravity = Gravity.TOP or Gravity.START
-                                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                                    setMinLines(minLines)
-                                    maxLines = Int.MAX_VALUE
-                                    isVerticalScrollBarEnabled = notepadLineSpacingPx == null
-                                    importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
-                                    addTextChangedListener(
-                                        MarkwonEditorTextWatcher.withPreRender(
-                                            markwonEditor,
-                                            highlightExecutor,
-                                            this,
-                                        ),
-                                    )
-                                    addTextChangedListener(
-                                        object : TextWatcher {
-                                            override fun beforeTextChanged(
-                                                s: CharSequence?,
-                                                start: Int,
-                                                count: Int,
-                                                after: Int,
-                                            ) = Unit
-
-                                            override fun onTextChanged(
-                                                s: CharSequence?,
-                                                start: Int,
-                                                before: Int,
-                                                count: Int,
-                                            ) = Unit
-
-                                            override fun afterTextChanged(s: Editable?) {
-                                                val t = s?.toString() ?: return
-                                                if (t != value) {
-                                                    onValueChange(t)
-                                                }
-                                            }
-                                        },
-                                    )
-                                    setText(value)
-                                    markwonEditor.process(text)
-                                }
-                            },
-                            update = { et ->
-                                MarkdownEditTextHolder.current = et
-                                et.isEnabled = enabled
-                                et.setTextColor(onSurfaceArgb)
-                                et.setHintTextColor(onSurfaceVariantArgb)
-                                et.hint = if (showSurfaceLabel) "" else label
-                                if (notepadLineSpacingPx != null) {
-                                    et.setTextSize(
-                                        TypedValue.COMPLEX_UNIT_SP,
-                                        notepadBodyTextSp,
-                                    )
-                                    TextViewCompat.setLineHeight(et, notepadLineSpacingPx)
-                                    et.setLineSpacing(0f, 1f)
-                                    et.isVerticalScrollBarEnabled = false
-                                } else {
-                                    et.setLineSpacing(0f, 1.22f)
-                                    et.isVerticalScrollBarEnabled = true
-                                }
-                                val cur = et.text?.toString() ?: ""
-                                if (value != cur) {
-                                    val oldCursor = et.selectionStart.coerceAtLeast(0)
-                                    et.setText(value)
-                                    et.setSelection(oldCursor.coerceAtMost(et.text.length))
-                                    markwonEditor.process(et.text)
-                                }
+                AndroidView(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (verticalExpand) Modifier.weight(1f) else Modifier)
+                        .then(
+                            if (applyComposeEditMinHeight) {
+                                Modifier.heightIn(min = (editMinHeightLines * minLines).dp)
+                            } else {
+                                Modifier
                             },
                         )
-                    }
-                    FlashNoteMarkdownSurfaceMode.PREVIEW -> {
-                        AndroidView(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (verticalExpand) Modifier.weight(1f) else Modifier)
-                                .then(
-                                    if (applyComposeEditMinHeight) {
-                                        Modifier.heightIn(min = (editMinHeightLines * minLines).dp)
-                                    } else {
-                                        Modifier
-                                    },
+                        .testTag("capsule_markdown_edit_text"),
+                    factory = { ctx ->
+                        EditText(ctx).apply {
+                            MarkdownEditTextHolder.current = this
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            setTextColor(onSurfaceArgb)
+                            setHintTextColor(onSurfaceVariantArgb)
+                            hint = if (showSurfaceLabel) "" else label
+                            if (notepadLineSpacingPx != null) {
+                                setTextSize(
+                                    TypedValue.COMPLEX_UNIT_SP,
+                                    notepadBodyTextSp,
                                 )
-                                .testTag("capsule_markdown_preview_text"),
-                            factory = { ctx ->
-                                if (notepadLineSpacingPx != null) {
-                                    FrameLayout(ctx).apply {
-                                        val tv = TextView(ctx).apply {
-                                            movementMethod = LinkMovementMethod.getInstance()
-                                            setTextIsSelectable(true)
-                                            setTextColor(onSurfaceArgb)
-                                            setTextSize(
-                                                TypedValue.COMPLEX_UNIT_SP,
-                                                notepadBodyTextSp,
-                                            )
-                                            TextViewCompat.setLineHeight(this, notepadLineSpacingPx)
-                                            setPadding(0, 0, 0, 0)
-                                            AsyncDrawableScheduler.schedule(this)
+                                TextViewCompat.setLineHeight(this, notepadLineSpacingPx)
+                                setLineSpacing(0f, 1f)
+                            } else {
+                                setLineSpacing(0f, 1.22f)
+                            }
+                            setPadding(0, 0, 0, 0)
+                            gravity = Gravity.TOP or Gravity.START
+                            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                            setMinLines(minLines)
+                            maxLines = Int.MAX_VALUE
+                            isVerticalScrollBarEnabled = notepadLineSpacingPx == null
+                            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+                            addTextChangedListener(
+                                MarkwonEditorTextWatcher.withPreRender(
+                                    markwonEditor,
+                                    highlightExecutor,
+                                    this,
+                                ),
+                            )
+                            addTextChangedListener(
+                                object : TextWatcher {
+                                    override fun beforeTextChanged(
+                                        s: CharSequence?,
+                                        start: Int,
+                                        count: Int,
+                                        after: Int,
+                                    ) = Unit
+
+                                    override fun onTextChanged(
+                                        s: CharSequence?,
+                                        start: Int,
+                                        before: Int,
+                                        count: Int,
+                                    ) = Unit
+
+                                    override fun afterTextChanged(s: Editable?) {
+                                        val t = s?.toString() ?: return
+                                        if (t != value) {
+                                            onValueChange(t)
                                         }
-                                        addView(
-                                            tv,
-                                            FrameLayout.LayoutParams(
-                                                FrameLayout.LayoutParams.MATCH_PARENT,
-                                                FrameLayout.LayoutParams.WRAP_CONTENT,
-                                            ),
-                                        )
                                     }
-                                } else {
-                                    ScrollView(ctx).apply {
-                                        isFillViewport = true
-                                        val tv = TextView(ctx).apply {
-                                            movementMethod = LinkMovementMethod.getInstance()
-                                            setTextIsSelectable(true)
-                                            setTextColor(onSurfaceArgb)
-                                            textSize = 15f
-                                            AsyncDrawableScheduler.schedule(this)
-                                        }
-                                        addView(
-                                            tv,
-                                            android.view.ViewGroup.LayoutParams(
-                                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                                                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-                                            ),
-                                        )
-                                    }
-                                }
-                            },
-                            update = { root ->
-                                val tv =
-                                    if (notepadLineSpacingPx != null) {
-                                        (root as FrameLayout).getChildAt(0) as TextView
-                                    } else {
-                                        (root as ScrollView).getChildAt(0) as TextView
-                                    }
-                                tv.setTextColor(onSurfaceArgb)
-                                if (notepadLineSpacingPx != null) {
-                                    tv.setTextSize(
-                                        TypedValue.COMPLEX_UNIT_SP,
-                                        notepadBodyTextSp,
-                                    )
-                                    TextViewCompat.setLineHeight(tv, notepadLineSpacingPx)
-                                }
-                                AsyncDrawableScheduler.schedule(tv)
-                                runCatching {
-                                    previewMarkwon.setMarkdown(tv, previewMarkdown)
-                                }.onFailure {
-                                    tv.text = previewMarkdown
-                                }
-                            },
-                        )
-                    }
-                }
+                                },
+                            )
+                            setText(value)
+                            markwonEditor.process(text)
+                        }
+                    },
+                    update = { et ->
+                        MarkdownEditTextHolder.current = et
+                        et.isEnabled = enabled
+                        et.setTextColor(onSurfaceArgb)
+                        et.setHintTextColor(onSurfaceVariantArgb)
+                        et.hint = if (showSurfaceLabel) "" else label
+                        if (notepadLineSpacingPx != null) {
+                            et.setTextSize(
+                                TypedValue.COMPLEX_UNIT_SP,
+                                notepadBodyTextSp,
+                            )
+                            TextViewCompat.setLineHeight(et, notepadLineSpacingPx)
+                            et.setLineSpacing(0f, 1f)
+                            et.isVerticalScrollBarEnabled = false
+                        } else {
+                            et.setLineSpacing(0f, 1.22f)
+                            et.isVerticalScrollBarEnabled = true
+                        }
+                        val cur = et.text?.toString() ?: ""
+                        if (value != cur) {
+                            val oldCursor = et.selectionStart.coerceAtLeast(0)
+                            et.setText(value)
+                            et.setSelection(oldCursor.coerceAtMost(et.text.length))
+                            markwonEditor.process(et.text)
+                        }
+                    },
+                )
                 supportingText?.invoke()
             }
         }

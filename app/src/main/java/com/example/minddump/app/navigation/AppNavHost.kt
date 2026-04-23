@@ -398,19 +398,13 @@ fun AppNavHost(
             route = ROUTE_EDITOR,
             arguments = listOf(
                 navArgument("noteId") { type = NavType.LongType },
-                navArgument("markdownSurface") {
-                    type = NavType.StringType
-                    defaultValue = "edit"
-                },
             ),
         ) { entry ->
             val noteId = entry.arguments?.getLong("noteId") ?: return@composable
-            val markdownSurfaceArg = entry.arguments?.getString("markdownSurface")
             FlashNoteEditorRoute(
                 source = "",
                 traceId = "edit-$noteId",
                 editNoteId = noteId,
-                initialMarkdownSurfaceNav = markdownSurfaceArg,
                 onNavigateBack = { navController.popBackStack() },
             )
         }
@@ -475,7 +469,6 @@ private fun FlashNoteEditorRoute(
     source: String,
     traceId: String,
     editNoteId: Long?,
-    initialMarkdownSurfaceNav: String? = null,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -505,7 +498,6 @@ private fun FlashNoteEditorRoute(
         routeKey = key,
         source = source,
         isNewNoteRoute = isNewNoteRoute,
-        initialMarkdownSurfaceNav = initialMarkdownSurfaceNav,
         onNavigateBack = onNavigateBack,
     )
 }
