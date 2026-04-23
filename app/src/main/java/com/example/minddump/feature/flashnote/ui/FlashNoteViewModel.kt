@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.minddump.R
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.capsule.data.EmptyCapsuleContentException
 import com.example.minddump.feature.capsule.data.EmptyTodoItemsException
@@ -1176,7 +1177,7 @@ class FlashNoteViewModel(
         val label = overlaySourceLabel ?: return
         overlayVolumeIdleAutosaveJob?.cancel()
         overlayVolumeIdleAutosaveJob = null
-        if (label != TRIGGER_SOURCE_VOLUME_KEY) return
+        if (label != TRIGGER_SOURCE_VOLUME_KEY && label != TRIGGER_SOURCE_CAPSULE_TOOLBAR) return
         if (trimmedNonBlankContent(_draft.value) == null) return
         val delayMs = overlayVolumeIdleAutosaveMs
         if (delayMs <= 0L) return

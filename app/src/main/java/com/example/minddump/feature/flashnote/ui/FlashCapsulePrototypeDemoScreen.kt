@@ -66,6 +66,10 @@ private val MdTextOnColor = Color(0xFFFFFFFF)
 private val MdStrokeCapsule = Color.White.copy(alpha = 0.32f)
 private val MdTodoCheckmarkOnFill = Color(0xFF2A3142)
 private val OverlayPanelContentWidth = 296.dp
+private val OverlayToolbarHeight = 44.dp
+private val OverlayToolbarCorner = 12.dp
+private val OverlayToolbarIconSize = 18.dp
+private val OverlayToolbarIconButtonSize = 40.dp
 
 private fun overlayTypeSortRank(capsuleType: String): Int = when (capsuleType) {
     CapsuleTypeValues.RED -> 0 // 重要
@@ -97,7 +101,7 @@ fun FlashCapsulePrototypeDemoScreen(
     onNavigateBack: () -> Unit,
     /** 工具条齿轮：进入应用主界面并结束本悬浮窗 Activity。 */
     onToolbarOpenMainApp: () -> Unit = {},
-    /** 工具条「+」：打开悬浮快速输入（不自动录音）。 */
+    /** 工具条「+」：打开与长按音量键相同的悬浮快速输入（不自动按住录音）。 */
     onToolbarQuickInput: () -> Unit = {},
     /** 收起态待办方框：切换某条 todo 的完成状态（写入 DB）。 */
     onTodoItemDoneChange: (itemId: Long, isDone: Boolean) -> Unit = { _, _ -> },
@@ -157,7 +161,7 @@ private fun OverlayPanelPrototype(
         val contentW = maxWidth
         val panelTopPad = contentH * 0.1f
         val panelEndPad = contentW * 8f / 390f
-        val toolbarH = 32.dp
+        val toolbarH = OverlayToolbarHeight
         val panelMaxH = contentH * 0.78f
         val gapToolbarStack = 8.dp
         val listHeight = (panelMaxH - toolbarH - gapToolbarStack).coerceAtLeast(48.dp)
@@ -240,22 +244,22 @@ private fun OverlayToolbar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(OverlayToolbarHeight)
             .shadow(
                 elevation = 10.dp,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(OverlayToolbarCorner),
                 ambientColor = Color.Black.copy(alpha = 0.24f),
                 spotColor = Color.Black.copy(alpha = 0.24f)
             )
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(OverlayToolbarCorner))
             .background(MdToolbarBg)
             .padding(horizontal = 8.dp)
             .semantics { contentDescription = toolbarDesc },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        val iconMod = Modifier.size(14.dp)
-        val btnMod = Modifier.size(28.dp)
+        val iconMod = Modifier.size(OverlayToolbarIconSize)
+        val btnMod = Modifier.size(OverlayToolbarIconButtonSize)
         ToolbarIconButton(
             onClick = onSettings,
             enabled = enabled,
@@ -300,7 +304,7 @@ private fun ToolbarIconButton(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.clip(RoundedCornerShape(6.dp))
+        modifier = modifier.clip(RoundedCornerShape(8.dp))
     ) {
         content()
     }

@@ -206,11 +206,12 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
                 val tick = overlayIntentTick
                 val isVolumeTrigger =
-                    remember(tick) { sourceLabel == TRIGGER_SOURCE_VOLUME_KEY }
-                val isCapsuleToolbarQuickInput =
-                    remember(tick) { sourceLabel == TRIGGER_SOURCE_CAPSULE_TOOLBAR }
+                    remember(tick) {
+                        sourceLabel == TRIGGER_SOURCE_VOLUME_KEY ||
+                            sourceLabel == TRIGGER_SOURCE_CAPSULE_TOOLBAR
+                    }
                 var pureEditMode by remember(tick) {
-                    mutableStateOf(isCapsuleToolbarQuickInput)
+                    mutableStateOf(false)
                 }
 
                 CapsuleNoteEditorLayout(
