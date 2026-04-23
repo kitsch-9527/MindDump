@@ -29,6 +29,7 @@ fun MarkdownReadOnlyPreview(
     placeholder: String,
     modifier: Modifier = Modifier,
     notepadLineSpacing: Dp? = null,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -52,6 +53,17 @@ fun MarkdownReadOnlyPreview(
             }
         },
         update = { tv ->
+            tv.isLongClickable = onLongPress != null
+            tv.setOnLongClickListener(
+                if (onLongPress != null) {
+                    android.view.View.OnLongClickListener {
+                        onLongPress()
+                        true
+                    }
+                } else {
+                    null
+                },
+            )
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, bodySp)
             if (lineSpacingPx != null) {
                 TextViewCompat.setLineHeight(tv, lineSpacingPx)

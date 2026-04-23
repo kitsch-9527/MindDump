@@ -3,6 +3,7 @@ package com.example.minddump.trigger.data
 import com.example.minddump.core.model.CaptureIntent
 import com.example.minddump.core.model.TriggerSource
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_APP_SHORTCUT_PANEL
+import com.example.minddump.trigger.domain.CapsuleDetailOpenRequest
 import com.example.minddump.trigger.domain.TriggerRouter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,8 +13,9 @@ class TriggerRouterImpl : TriggerRouter {
     private val _latestIntent = MutableStateFlow<CaptureIntent?>(null)
     override val latestIntent: StateFlow<CaptureIntent?> = _latestIntent.asStateFlow()
 
-    private val _pendingCapsuleDetailId = MutableStateFlow<Long?>(null)
-    override val pendingCapsuleDetailId: StateFlow<Long?> = _pendingCapsuleDetailId.asStateFlow()
+    private val _pendingCapsuleDetailRequest = MutableStateFlow<CapsuleDetailOpenRequest?>(null)
+    override val pendingCapsuleDetailRequest: StateFlow<CapsuleDetailOpenRequest?> =
+        _pendingCapsuleDetailRequest.asStateFlow()
 
     override fun routeFromTrigger(source: String, traceId: String) {
         val resolvedSource = when (source) {
@@ -33,11 +35,14 @@ class TriggerRouterImpl : TriggerRouter {
         _latestIntent.value = null
     }
 
-    override fun requestOpenCapsuleDetail(capsuleId: Long) {
-        _pendingCapsuleDetailId.value = capsuleId
+    override fun requestOpenCapsuleDetail(capsuleId: Long, openInPreview: Boolean) {
+        _pendingCapsuleDetailRequest.value = CapsuleDetailOpenRequest(
+            capsuleId = capsuleId,
+            openInPreview = openInPreview,
+        )
     }
 
     override fun consumePendingCapsuleDetail() {
-        _pendingCapsuleDetailId.value = null
+        _pendingCapsuleDetailRequest.value = null
     }
 }

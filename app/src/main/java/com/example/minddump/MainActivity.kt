@@ -74,12 +74,16 @@ class MainActivity : ComponentActivity() {
     private fun handleOpenCapsuleDetail(intent: Intent?) {
         val id = intent?.getLongExtra(EXTRA_OPEN_CAPSULE_DETAIL_ID, -1L) ?: -1L
         if (id < 0L) return
-        AppModule.triggerRouter.requestOpenCapsuleDetail(id)
+        val openInPreview = intent?.getBooleanExtra(EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW, false) ?: false
+        AppModule.triggerRouter.requestOpenCapsuleDetail(id, openInPreview)
         intent?.removeExtra(EXTRA_OPEN_CAPSULE_DETAIL_ID)
+        intent?.removeExtra(EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW)
     }
 
     companion object {
         const val EXTRA_OPEN_CAPSULE_DETAIL_ID = "com.example.minddump.extra.OPEN_CAPSULE_DETAIL_ID"
+        const val EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW =
+            "com.example.minddump.extra.OPEN_CAPSULE_DETAIL_PREVIEW"
     }
 
     private fun updateLockscreenPresentation(intent: Intent?) {

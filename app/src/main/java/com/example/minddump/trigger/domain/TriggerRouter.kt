@@ -7,13 +7,18 @@ interface TriggerRouter {
     val latestIntent: StateFlow<CaptureIntent?>
 
     /** When non-null, UI should navigate to the in-app `editor/{noteId}` route and then clear. */
-    val pendingCapsuleDetailId: StateFlow<Long?>
+    val pendingCapsuleDetailRequest: StateFlow<CapsuleDetailOpenRequest?>
 
     fun routeFromTrigger(source: String, traceId: String)
 
     fun consumeCurrentIntent()
 
-    fun requestOpenCapsuleDetail(capsuleId: Long)
+    fun requestOpenCapsuleDetail(capsuleId: Long, openInPreview: Boolean = false)
 
     fun consumePendingCapsuleDetail()
 }
+
+data class CapsuleDetailOpenRequest(
+    val capsuleId: Long,
+    val openInPreview: Boolean,
+)

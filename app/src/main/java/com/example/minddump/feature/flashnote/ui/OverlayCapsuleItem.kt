@@ -30,6 +30,8 @@ data class OverlayCapsuleItem(
     /** Earliest upcoming active reminder for this capsule, if any. */
     val nextActiveReminderId: Long?,
     val nextActiveReminderAtMillis: Long?,
+    /** First media URI used by list one-column style preview; null for todo or media-less notes. */
+    val firstMediaUri: String? = null,
     /** Populated for [ContentModeValues.TODO] from `capsule_todo_items`; empty for notes. */
     val todoLines: List<OverlayTodoLine> = emptyList(),
 ) {
@@ -47,6 +49,7 @@ internal fun mergeOverlayCapsuleItems(
     capsules: List<FlashCapsule>,
     upcomingActiveReminders: List<ReminderEntity>,
     todoByCapsule: Map<Long, List<TodoItem>> = emptyMap(),
+    firstMediaByCapsule: Map<Long, String> = emptyMap(),
 ): List<OverlayCapsuleItem> {
     if (capsules.isEmpty()) return emptyList()
     val activeIds = capsules.map { it.id }.toHashSet()
@@ -88,6 +91,9 @@ internal fun mergeOverlayCapsuleItems(
             createdAt = createdAt,
             nextActiveReminderId = next?.id,
             nextActiveReminderAtMillis = next?.remindAtMillis,
+            firstMediaUri = firstMediaByCapsule[id].takeUnless {
+                contentMode == ContentModeValues.TODO
+            },
             todoLines = todoLines,
         )
     }

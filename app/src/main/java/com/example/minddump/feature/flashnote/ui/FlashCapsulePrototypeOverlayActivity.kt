@@ -79,6 +79,7 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
                                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                                     Intent.FLAG_ACTIVITY_SINGLE_TOP
                                 putExtra(MainActivity.EXTRA_OPEN_CAPSULE_DETAIL_ID, capsuleId)
+                                putExtra(MainActivity.EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW, true)
                             },
                         )
                         finishWithReason("open_capsule_in_app")

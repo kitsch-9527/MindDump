@@ -42,6 +42,7 @@ fun FlashNoteInAppEditorScaffold(
     routeKey: String,
     source: String,
     isNewNoteRoute: Boolean,
+    startInMarkdownPreview: Boolean = false,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -93,9 +94,11 @@ fun FlashNoteInAppEditorScaffold(
     }
 
     val recordMetaUpdatedAtMs by vm.recordMetaUpdatedAtMs.collectAsState()
-    var isNoteMarkdownPreview by remember { mutableStateOf(false) }
-    LaunchedEffect(routeKey) {
-        isNoteMarkdownPreview = false
+    var isNoteMarkdownPreview by remember(routeKey, startInMarkdownPreview) {
+        mutableStateOf(startInMarkdownPreview)
+    }
+    LaunchedEffect(routeKey, startInMarkdownPreview) {
+        isNoteMarkdownPreview = startInMarkdownPreview
     }
     LaunchedEffect(editorMode) {
         if (editorMode == ContentModeValues.TODO) {

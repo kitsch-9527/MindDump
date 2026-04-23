@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -487,7 +489,6 @@ private fun OverlayCapsuleFlashCard(
     val cardBg = capsuleTypeColor(item.capsuleType)
     val preview = overlayCapsulePreviewText(item)
     val fullBody = item.content.trim().ifEmpty { "（空内容）" }
-    val fullBodyLines = remember(fullBody) { fullBody.lines() }
     val cardInteraction = remember { MutableInteractionSource() }
 
     Column(
@@ -544,25 +545,19 @@ private fun OverlayCapsuleFlashCard(
                     onTodoItemDoneChange = onTodoItemDoneChange,
                 )
             } else {
-                LazyColumn(
+                val textScroll = rememberScrollState()
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp),
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(textScroll),
                 ) {
-                    items(
-                        count = fullBodyLines.size,
-                        key = { it },
-                        contentType = { _ -> "line" },
-                    ) { index ->
-                        Text(
-                            text = fullBodyLines[index],
-                            modifier = Modifier.fillMaxWidth(),
-                            color = MdTextOnColor,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 13.sp,
-                            lineHeight = 17.sp,
-                        )
-                    }
+                    MarkdownReadOnlyPreview(
+                        markdown = fullBody,
+                        placeholder = stringResource(R.string.capsule_input_label),
+                        modifier = Modifier.fillMaxWidth(),
+                        onLongPress = onOpenInApp,
+                    )
                 }
             }
         }

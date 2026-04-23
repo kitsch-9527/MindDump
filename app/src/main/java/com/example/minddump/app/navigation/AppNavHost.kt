@@ -84,7 +84,7 @@ fun AppNavHost(
     val coroutineScope = rememberCoroutineScope()
     val settings by settingsStore.settingsFlow.collectAsState(initial = TriggerSettings())
     val latestIntent by router.latestIntent.collectAsState()
-    val pendingCapsuleDetailId by router.pendingCapsuleDetailId.collectAsState()
+    val pendingCapsuleDetailRequest by router.pendingCapsuleDetailRequest.collectAsState()
     val bootRecoveryState by AppModule.bootRecoveryStateStore.stateFlow.collectAsState(
         initial = BootRecoveryState()
     )
@@ -104,12 +104,17 @@ fun AppNavHost(
         router.consumeCurrentIntent()
     }
 
-    LaunchedEffect(pendingCapsuleDetailId, lifecycleOwner) {
-        val id = pendingCapsuleDetailId ?: return@LaunchedEffect
+    LaunchedEffect(pendingCapsuleDetailRequest, lifecycleOwner) {
+        val request = pendingCapsuleDetailRequest ?: return@LaunchedEffect
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             return@LaunchedEffect
         }
-        navController.navigate(buildEditorRoute(id)) { launchSingleTop = true }
+        navController.navigate(
+            buildEditorRoute(
+                noteId = request.capsuleId,
+                preview = request.openInPreview,
+            ),
+        ) { launchSingleTop = true }
         router.consumePendingCapsuleDetail()
     }
 
@@ -398,13 +403,19 @@ fun AppNavHost(
             route = ROUTE_EDITOR,
             arguments = listOf(
                 navArgument("noteId") { type = NavType.LongType },
+                navArgument("preview") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
             ),
         ) { entry ->
             val noteId = entry.arguments?.getLong("noteId") ?: return@composable
+            val preview = entry.arguments?.getBoolean("preview") ?: false
             FlashNoteEditorRoute(
                 source = "",
                 traceId = "edit-$noteId",
                 editNoteId = noteId,
+                startInMarkdownPreview = preview,
                 onNavigateBack = { navController.popBackStack() },
             )
         }
@@ -469,6 +480,7 @@ private fun FlashNoteEditorRoute(
     source: String,
     traceId: String,
     editNoteId: Long?,
+    startInMarkdownPreview: Boolean = false,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -498,6 +510,7 @@ private fun FlashNoteEditorRoute(
         routeKey = key,
         source = source,
         isNewNoteRoute = isNewNoteRoute,
+        startInMarkdownPreview = startInMarkdownPreview,
         onNavigateBack = onNavigateBack,
     )
 }
