@@ -205,21 +205,12 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 }
 
                 val tick = overlayIntentTick
-                val holdVoiceCapture =
-                    remember(tick) { intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) }
                 val isVolumeTrigger =
                     remember(tick) { sourceLabel == TRIGGER_SOURCE_VOLUME_KEY }
                 val isCapsuleToolbarQuickInput =
                     remember(tick) { sourceLabel == TRIGGER_SOURCE_CAPSULE_TOOLBAR }
                 var pureEditMode by remember(tick) {
-                    mutableStateOf(
-                        (isVolumeTrigger && !holdVoiceCapture) || isCapsuleToolbarQuickInput,
-                    )
-                }
-                LaunchedEffect(vm, tick) {
-                    vm.volumeHoldPureEditRequests.collect {
-                        pureEditMode = true
-                    }
+                    mutableStateOf(isCapsuleToolbarQuickInput)
                 }
 
                 CapsuleNoteEditorLayout(
