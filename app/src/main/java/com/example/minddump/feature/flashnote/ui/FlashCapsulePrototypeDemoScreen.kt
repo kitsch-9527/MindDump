@@ -570,6 +570,8 @@ private fun OverlayCapsuleFlashCard(
                         placeholder = stringResource(R.string.capsule_input_label),
                         modifier = Modifier.fillMaxWidth(),
                         onLongPress = onOpenInApp,
+                        textColor = MdTextOnColor,
+                        placeholderColor = MdTextOnColor.copy(alpha = 0.65f),
                     )
                 }
             }

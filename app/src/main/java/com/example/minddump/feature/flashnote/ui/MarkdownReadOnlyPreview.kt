@@ -30,6 +30,8 @@ fun MarkdownReadOnlyPreview(
     modifier: Modifier = Modifier,
     notepadLineSpacing: Dp? = null,
     onLongPress: (() -> Unit)? = null,
+    textColor: Color = PreviewInkColor,
+    placeholderColor: Color = PreviewHintColor,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -41,8 +43,8 @@ fun MarkdownReadOnlyPreview(
     val bodySp = MaterialTheme.typography.bodyLarge.fontSize.let { u ->
         if (u.type == TextUnitType.Sp) u.value else 16f
     }
-    val inkArgb = PreviewInkColor.toArgb()
-    val hintArgb = PreviewHintColor.toArgb()
+    val inkArgb = textColor.toArgb()
+    val hintArgb = placeholderColor.toArgb()
     AndroidView(
         modifier = modifier
             .fillMaxWidth(),
