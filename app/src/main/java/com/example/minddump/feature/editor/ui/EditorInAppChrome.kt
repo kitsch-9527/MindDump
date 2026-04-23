@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -315,7 +316,7 @@ private fun EditorRecordMetaBar(
                     )
                 }
                 if (showMarkdownModeToggle) {
-                    EditorMarkdownModeDropdown(
+                    EditorMarkdownModeToggle(
                         isPreview = isMarkdownPreview,
                         onPreviewSelected = onMarkdownPreviewChange,
                     )
@@ -340,65 +341,39 @@ private fun EditorRecordMetaBar(
 }
 
 @Composable
-private fun EditorMarkdownModeDropdown(
+private fun EditorMarkdownModeToggle(
     isPreview: Boolean,
     onPreviewSelected: (Boolean) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     val editLabel = stringResource(R.string.editor_mode_edit)
     val previewLabel = stringResource(R.string.editor_mode_preview)
     val currentLabel = if (isPreview) previewLabel else editLabel
     val triggerCd = stringResource(R.string.editor_markdown_mode_cd)
-    Box {
-        Box(
-            modifier = Modifier
-                .semantics { contentDescription = triggerCd }
-                .clickable { expanded = true },
+    val contentDescription = "$triggerCd，$currentLabel"
+    Box(
+        modifier = Modifier
+            .semantics { this.contentDescription = contentDescription }
+            .clickable { onPreviewSelected(!isPreview) },
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color.White.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
         ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color.White.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = currentLabel,
-                        fontSize = 12.sp,
-                        color = EditorRtfBadgeOn,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        imageVector = Icons.Filled.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = EditorMetaMuted,
-                    )
-                }
+                Text(
+                    text = currentLabel,
+                    fontSize = 12.sp,
+                    color = EditorRtfBadgeOn,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.size(18.dp))
             }
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            DropdownMenuItem(
-                text = { Text(editLabel) },
-                onClick = {
-                    expanded = false
-                    onPreviewSelected(false)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(previewLabel) },
-                onClick = {
-                    expanded = false
-                    onPreviewSelected(true)
-                },
-            )
         }
     }
 }

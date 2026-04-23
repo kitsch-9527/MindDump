@@ -273,5 +273,5 @@
     <string name="editor_meta_star_cd">收藏</string>
     <string name="editor_mode_edit">编辑</string>
     <string name="editor_mode_preview">预览</string>
-    <string name="editor_markdown_mode_cd">选择正文编辑或预览</string>
+    <string name="editor_markdown_mode_cd">在编辑与预览之间切换</string>
 </resources>
