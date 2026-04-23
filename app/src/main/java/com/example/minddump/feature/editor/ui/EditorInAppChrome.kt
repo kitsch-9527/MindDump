@@ -1,6 +1,7 @@
 package com.example.minddump.feature.editor.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.DropdownMenu
@@ -33,14 +35,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.minddump.R
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForSelection
+import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeHintLabel
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeInputLeadingA11y
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
 import java.time.Instant
 import java.time.LocalDate
@@ -71,6 +81,10 @@ fun EditorInAppChromeBars(
     draftCharCount: Int,
     isStarred: Boolean,
     onStarToggle: () -> Unit,
+    /** Note mode only: show 编辑 / 预览 switch for the Markdown body. */
+    showMarkdownModeToggle: Boolean = false,
+    isMarkdownPreview: Boolean = false,
+    onMarkdownPreviewChange: (Boolean) -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         EditorInAppTopBar(
@@ -90,6 +104,10 @@ fun EditorInAppChromeBars(
             onVoiceToggle = onVoiceToggle,
             voiceAvailable = voiceAvailable,
             isVoiceListening = isVoiceListening,
+            isSaving = isSaving,
+            showMarkdownModeToggle = showMarkdownModeToggle,
+            isMarkdownPreview = isMarkdownPreview,
+            onMarkdownPreviewChange = onMarkdownPreviewChange,
         )
     }
 }
@@ -199,9 +217,13 @@ private fun EditorRecordMetaBar(
     onVoiceToggle: () -> Unit,
     voiceAvailable: Boolean,
     isVoiceListening: Boolean,
+    isSaving: Boolean,
+    showMarkdownModeToggle: Boolean,
+    isMarkdownPreview: Boolean,
+    onMarkdownPreviewChange: (Boolean) -> Unit,
 ) {
     var typeMenuExpanded by remember { mutableStateOf(false) }
-    var moreMenuExpanded by remember { mutableStateOf(false) }
+    val typeStatusContentDescription = capsuleTypeInputLeadingA11y(selectedCapsuleType)
     val zone = remember { ZoneId.systemDefault() }
     val todayWord = stringResource(R.string.capsule_list_header_today)
     val timeCountDisplay = remember(recordMetaUpdatedAtMs, draftCharCount, zone, todayWord) {
@@ -227,7 +249,9 @@ private fun EditorRecordMetaBar(
         ) {
             Box {
                 Box(
-                    modifier = Modifier.clickable { typeMenuExpanded = true },
+                    modifier = Modifier
+                        .semantics { contentDescription = typeStatusContentDescription }
+                        .clickable { typeMenuExpanded = true },
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -235,25 +259,11 @@ private fun EditorRecordMetaBar(
                         border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .widthIn(max = 160.dp)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(
-                                imageVector = capsuleTypeIcon(selectedCapsuleType),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = EditorMetaMuted,
-                            )
-                            Text(
-                                text = stringResource(R.string.editor_meta_scope_all_notes),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontSize = 14.sp,
-                                color = EditorMetaMuted.copy(alpha = 0.92f),
-                            )
+                            EditorCapsuleTypeStatusSwatch(type = selectedCapsuleType)
                             Icon(
                                 imageVector = Icons.Filled.ExpandMore,
                                 contentDescription = null,
@@ -275,6 +285,9 @@ private fun EditorRecordMetaBar(
                             onClick = {
                                 typeMenuExpanded = false
                                 onCapsuleTypeSelected(typeKey)
+                            },
+                            leadingIcon = {
+                                EditorCapsuleTypeStatusSwatch(type = typeKey, size = 20.dp)
                             },
                         )
                     }
@@ -301,49 +314,114 @@ private fun EditorRecordMetaBar(
                         tint = EditorMetaMuted,
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = EditorRtfBadgeBg,
-                ) {
-                    Text(
-                        text = stringResource(R.string.editor_format_badge_rtf),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = EditorRtfBadgeOn,
-                        fontSize = 12.sp,
+                if (showMarkdownModeToggle) {
+                    EditorMarkdownModeDropdown(
+                        isPreview = isMarkdownPreview,
+                        onPreviewSelected = onMarkdownPreviewChange,
                     )
                 }
-                Box {
-                    IconButton(onClick = { moreMenuExpanded = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.ExpandMore,
-                            contentDescription = stringResource(R.string.editor_meta_more_cd),
-                            tint = EditorMetaMuted,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = moreMenuExpanded,
-                        onDismissRequest = { moreMenuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (isVoiceListening) {
-                                        stringResource(R.string.editor_more_voice_stop)
-                                    } else {
-                                        stringResource(R.string.editor_more_voice_start)
-                                    },
-                                )
-                            },
-                            onClick = {
-                                moreMenuExpanded = false
-                                if (voiceAvailable) onVoiceToggle()
-                            },
-                            enabled = voiceAvailable,
-                        )
-                    }
+                IconButton(
+                    onClick = onVoiceToggle,
+                    enabled = voiceAvailable && !isSaving,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = stringResource(R.string.capsule_voice_cd),
+                        tint = when {
+                            !voiceAvailable || isSaving -> EditorMetaMuted.copy(alpha = 0.38f)
+                            isVoiceListening -> CapsuleUiColorTokens.State.Recording
+                            else -> EditorMetaMuted
+                        },
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EditorMarkdownModeDropdown(
+    isPreview: Boolean,
+    onPreviewSelected: (Boolean) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val editLabel = stringResource(R.string.editor_mode_edit)
+    val previewLabel = stringResource(R.string.editor_mode_preview)
+    val currentLabel = if (isPreview) previewLabel else editLabel
+    val triggerCd = stringResource(R.string.editor_markdown_mode_cd)
+    Box {
+        Box(
+            modifier = Modifier
+                .semantics { contentDescription = triggerCd }
+                .clickable { expanded = true },
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color.White.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = currentLabel,
+                        fontSize = 12.sp,
+                        color = EditorRtfBadgeOn,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = EditorMetaMuted,
+                    )
+                }
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(editLabel) },
+                onClick = {
+                    expanded = false
+                    onPreviewSelected(false)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(previewLabel) },
+                onClick = {
+                    expanded = false
+                    onPreviewSelected(true)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorCapsuleTypeStatusSwatch(
+    type: String,
+    size: Dp = 22.dp,
+) {
+    val iconInSwatch = size * 0.5f
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(capsuleTypeColor(type)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = capsuleTypeIcon(type),
+            contentDescription = null,
+            modifier = Modifier.size(iconInSwatch),
+            tint = capsuleSwatchIconTint(type),
+        )
     }
 }
 

@@ -1,0 +1,72 @@
+package com.example.minddump.feature.flashnote.ui
+
+import android.graphics.Color as AndroidColor
+import android.text.method.LinkMovementMethod
+import android.util.TypedValue
+import android.widget.TextView
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnitType
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.widget.TextViewCompat
+import com.example.minddump.di.RepositoryModule
+
+/** Matches [MarkdownWysiwygEditor] notepad body tones. */
+private val PreviewInkColor = Color(0xFF5D5046)
+private val PreviewHintColor = Color(0xFF90887E)
+
+@Composable
+fun MarkdownReadOnlyPreview(
+    markdown: String,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    notepadLineSpacing: Dp? = null,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val markwonFactory = remember {
+        RepositoryModule.provideMarkwonFactory(context.applicationContext)
+    }
+    val previewMarkwon = remember(markwonFactory) { markwonFactory.createPreviewMarkwon() }
+    val lineSpacingPx = notepadLineSpacing?.let { with(density) { it.roundToPx() } }
+    val bodySp = MaterialTheme.typography.bodyLarge.fontSize.let { u ->
+        if (u.type == TextUnitType.Sp) u.value else 16f
+    }
+    val inkArgb = PreviewInkColor.toArgb()
+    val hintArgb = PreviewHintColor.toArgb()
+    AndroidView(
+        modifier = modifier
+            .fillMaxWidth(),
+        factory = { ctx ->
+            TextView(ctx).apply {
+                setBackgroundColor(AndroidColor.TRANSPARENT)
+                movementMethod = LinkMovementMethod.getInstance()
+            }
+        },
+        update = { tv ->
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, bodySp)
+            if (lineSpacingPx != null) {
+                TextViewCompat.setLineHeight(tv, lineSpacingPx)
+                tv.setLineSpacing(0f, 1f)
+            } else {
+                tv.setLineSpacing(0f, 1.22f)
+            }
+            tv.setPadding(0, 0, 0, 0)
+            if (markdown.isBlank()) {
+                tv.text = placeholder
+                tv.setTextColor(hintArgb)
+            } else {
+                previewMarkwon.setMarkdown(tv, markdown)
+                tv.setTextColor(inkArgb)
+            }
+        },
+    )
+}

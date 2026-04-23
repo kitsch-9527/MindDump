@@ -12,9 +12,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -87,6 +90,12 @@ fun FlashNoteInAppEditorScaffold(
 
     val recordMetaUpdatedAtMs by vm.recordMetaUpdatedAtMs.collectAsState()
     val editorChromeStarred by vm.editorChromeStarred.collectAsState()
+    var isNoteMarkdownPreview by remember { mutableStateOf(false) }
+    LaunchedEffect(editorMode) {
+        if (editorMode == ContentModeValues.TODO) {
+            isNoteMarkdownPreview = false
+        }
+    }
     val draftCharCount = remember(draft, todoRows, editorMode) {
         if (editorMode == ContentModeValues.TODO) {
             todoRows.sumOf { it.text.length }
@@ -167,6 +176,7 @@ fun FlashNoteInAppEditorScaffold(
         requiresNoteToTodoMediaConfirm = requiresNoteToTodoMediaConfirm,
         onConfirmNoteToTodoWithMedia = vm::confirmSwitchNoteToTodoAndClearMedia,
         onDismissNoteToTodoMediaConfirm = vm::dismissSwitchNoteToTodoConfirm,
+        isNoteMarkdownPreview = isNoteMarkdownPreview,
         inAppLeadingChrome = {
             EditorInAppChromeBars(
                 onNavigateBack = onNavigateBack,
@@ -183,6 +193,9 @@ fun FlashNoteInAppEditorScaffold(
                 draftCharCount = draftCharCount,
                 isStarred = editorChromeStarred,
                 onStarToggle = vm::toggleEditorChromeStarred,
+                showMarkdownModeToggle = editorMode == ContentModeValues.NOTE,
+                isMarkdownPreview = isNoteMarkdownPreview,
+                onMarkdownPreviewChange = { isNoteMarkdownPreview = it },
             )
         },
         hideCapsuleQuickInputRow = true,

@@ -186,29 +186,42 @@ private fun FlashNoteNoteMarkdownEditor(
     isError: Boolean,
     supporting: (@Composable () -> Unit)?,
     notepadLineSpacing: Dp? = null,
+    markdownPreview: Boolean = false,
 ) {
-    MarkdownWysiwygEditor(
-        value = note,
-        onValueChange = onNoteChange,
-        label = stringResource(R.string.capsule_input_label),
-        mediaItems = noteMediaItems,
-        verticalExpand = false,
-        showSurfaceLabel = false,
-        showToolbar = showInlineMarkdownToolbar,
-        onPickImages = capsuleQuickInput?.run {
-            onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
-        },
-        onRemoveMedia = onRemoveMedia,
-        mediaStripOuterSpacing = mediaStripSpacing,
-        suppressComposeEditMinHeight = isOverlay && pureEditMode,
-        modifier = noteMarkdownModifier,
-        enabled = !isSaving,
-        minLines = inputMinLines,
-        accentColor = accent ?: CapsuleUiColorTokens.borderFocus(),
-        isError = isError,
-        supportingText = supporting,
-        notepadLineSpacing = notepadLineSpacing,
-    )
+    if (markdownPreview) {
+        Column(modifier = noteMarkdownModifier) {
+            MarkdownReadOnlyPreview(
+                markdown = note,
+                placeholder = stringResource(R.string.capsule_input_label),
+                modifier = Modifier.fillMaxWidth(),
+                notepadLineSpacing = notepadLineSpacing,
+            )
+            supporting?.invoke()
+        }
+    } else {
+        MarkdownWysiwygEditor(
+            value = note,
+            onValueChange = onNoteChange,
+            label = stringResource(R.string.capsule_input_label),
+            mediaItems = noteMediaItems,
+            verticalExpand = false,
+            showSurfaceLabel = false,
+            showToolbar = showInlineMarkdownToolbar,
+            onPickImages = capsuleQuickInput?.run {
+                onPickImages?.takeIf { selectedType != CapsuleTypeValues.ORANGE }
+            },
+            onRemoveMedia = onRemoveMedia,
+            mediaStripOuterSpacing = mediaStripSpacing,
+            suppressComposeEditMinHeight = isOverlay && pureEditMode,
+            modifier = noteMarkdownModifier,
+            enabled = !isSaving,
+            minLines = inputMinLines,
+            accentColor = accent ?: CapsuleUiColorTokens.borderFocus(),
+            isError = isError,
+            supportingText = supporting,
+            notepadLineSpacing = notepadLineSpacing,
+        )
+    }
 }
 
 /**
@@ -250,6 +263,8 @@ fun CapsuleNoteEditorLayout(
     /** Full-width chrome above the padded editor body (in-app only). */
     inAppLeadingChrome: (@Composable () -> Unit)? = null,
     hideCapsuleQuickInputRow: Boolean = false,
+    /** In-app note body: when true, show rendered Markdown preview instead of the editor surface. */
+    isNoteMarkdownPreview: Boolean = false,
 ) {
     val configuration = LocalConfiguration.current
     val overlayMarkdownMaxHeight = remember(configuration.screenHeightDp) {
@@ -320,6 +335,7 @@ fun CapsuleNoteEditorLayout(
                     capsuleQuickInput = capsuleQuickInput,
                     reminders = reminders,
                     hideCapsuleQuickInputRow = hideCapsuleQuickInputRow,
+                    isNoteMarkdownPreview = isNoteMarkdownPreview,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -394,6 +410,7 @@ fun CapsuleNoteEditorLayout(
                     onPureEditModeChange = onPureEditModeChange,
                     capsuleQuickInput = capsuleQuickInput,
                     reminders = reminders,
+                    isNoteMarkdownPreview = false,
                     modifier = if (pureEditMode) {
                         Modifier.fillMaxWidth()
                     } else {
@@ -460,6 +477,7 @@ private fun FlashNoteContent(
     capsuleQuickInput: CapsuleQuickInputUi?,
     reminders: List<ReminderListUi>,
     hideCapsuleQuickInputRow: Boolean = false,
+    isNoteMarkdownPreview: Boolean = false,
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
@@ -694,6 +712,7 @@ private fun FlashNoteContent(
                                         isError = errorMessage != null,
                                         supporting = supporting,
                                         notepadLineSpacing = paperMetrics.lineSpacing,
+                                        markdownPreview = isNoteMarkdownPreview,
                                     )
                                     if (noteMediaItems.isNotEmpty() ||
                                         capsuleQuickInput?.onPickImages != null
@@ -732,6 +751,7 @@ private fun FlashNoteContent(
                         accent = accent,
                         isError = errorMessage != null,
                         supporting = supporting,
+                        markdownPreview = isNoteMarkdownPreview,
                     )
                     if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
                         FlashNoteEditorMediaStrip(
