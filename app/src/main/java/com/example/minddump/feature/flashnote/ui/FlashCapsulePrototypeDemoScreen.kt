@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.minddump.R
+import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 
@@ -65,6 +66,12 @@ private val MdTextOnColor = Color(0xFFFFFFFF)
 private val MdStrokeCapsule = Color.White.copy(alpha = 0.32f)
 private val MdTodoCheckmarkOnFill = Color(0xFF2A3142)
 private val OverlayPanelContentWidth = 296.dp
+
+private fun overlayTypeSortRank(capsuleType: String): Int = when (capsuleType) {
+    CapsuleTypeValues.RED -> 0 // 重要
+    CapsuleTypeValues.ORANGE -> 1 // 待办
+    else -> 2 // 其他
+}
 
 private fun overlayCapsulePreviewText(item: OverlayCapsuleItem): String {
     val raw = item.content.trim()
@@ -125,16 +132,17 @@ private fun OverlayPanelPrototype(
     onTodoItemDoneChange: (Long, Boolean) -> Unit,
     onCapsuleOpenInApp: (capsuleId: Long) -> Unit,
 ) {
+    val sortedItems = remember(items) { items.sortedBy { overlayTypeSortRank(it.capsuleType) } }
     var expandedCapsuleId by remember { mutableLongStateOf(-1L) }
     var expandAllTodoCapsules by remember { mutableStateOf(false) }
     val expandedIdOrNull = expandedCapsuleId.takeIf { it >= 0L }
 
-    LaunchedEffect(items) {
+    LaunchedEffect(sortedItems) {
         val id = expandedIdOrNull
-        if (id != null && items.none { it.capsuleId == id }) {
+        if (id != null && sortedItems.none { it.capsuleId == id }) {
             expandedCapsuleId = -1L
         }
-        if (expandAllTodoCapsules && items.none { it.contentMode == ContentModeValues.TODO }) {
+        if (expandAllTodoCapsules && sortedItems.none { it.contentMode == ContentModeValues.TODO }) {
             expandAllTodoCapsules = false
         }
     }
@@ -185,7 +193,7 @@ private fun OverlayPanelPrototype(
                         .semantics { contentDescription = listDesc },
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(items, key = { it.capsuleId }) { item ->
+                    items(sortedItems, key = { it.capsuleId }) { item ->
                         val expanded =
                             (expandAllTodoCapsules && item.contentMode == ContentModeValues.TODO) ||
                                 (item.capsuleId == expandedIdOrNull)

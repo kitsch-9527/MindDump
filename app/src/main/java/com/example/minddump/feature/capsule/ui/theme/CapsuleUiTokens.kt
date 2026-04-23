@@ -126,11 +126,11 @@ object CapsuleUiColors {
     val Blue: Color = CapsuleUiColorTokens.Intent.Note
 }
 
-/** Capsule types shown in color pickers (no [CapsuleTypeValues.ALL]); left-to-right matches reference strip. */
+/** Capsule types shown in color pickers (no [CapsuleTypeValues.ALL]); urgency-first order. */
 val CapsuleTypesForSelection: List<String> = listOf(
-    CapsuleTypeValues.BLUE,
     CapsuleTypeValues.RED,
     CapsuleTypeValues.ORANGE,
+    CapsuleTypeValues.BLUE,
     CapsuleTypeValues.GREEN,
     CapsuleTypeValues.YELLOW,
 )
