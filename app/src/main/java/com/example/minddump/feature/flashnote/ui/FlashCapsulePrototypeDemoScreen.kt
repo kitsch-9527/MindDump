@@ -94,6 +94,15 @@ fun FlashCapsulePrototypeDemoScreen(
     BackHandler(onBack = onNavigateBack)
 
     Box(modifier = rootModifier) {
+        val outsideTapSource = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable(
+                    interactionSource = outsideTapSource,
+                    indication = null,
+                ) { onNavigateBack() },
+        )
         OverlayPanelPrototype(
             items = items,
             onCollapse = onNavigateBack,

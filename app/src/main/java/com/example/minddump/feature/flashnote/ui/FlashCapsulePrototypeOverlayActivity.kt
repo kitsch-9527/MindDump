@@ -35,8 +35,9 @@ import com.example.minddump.ui.theme.MindDumpTheme
 import java.util.UUID
 
 /**
- * Transparent, right-edge window so the demo panel floats over the previous screen without a
- * full-screen scrim; touches outside the narrow window fall through to the app below.
+ * Transparent window (full width) with the panel aligned to the end; taps on the transparent
+ * area call [finishWithReason] via Compose (same path as back). [FLAG_NOT_TOUCH_MODAL] remains for
+ * platform touch routing where applicable.
  */
 class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
 
@@ -307,7 +308,7 @@ class FlashCapsulePrototypeOverlayActivity : ComponentActivity() {
         @Suppress("DEPRECATION")
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         window.setLayout(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
         )
         window.attributes = window.attributes.apply {
