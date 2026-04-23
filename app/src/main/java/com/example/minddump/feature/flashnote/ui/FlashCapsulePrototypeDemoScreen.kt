@@ -73,6 +73,11 @@ private fun overlayTypeSortRank(capsuleType: String): Int = when (capsuleType) {
     else -> 2 // 其他
 }
 
+/** 工具条展开/收起：仅作用于红色「重要」与待办模式胶囊。 */
+private fun overlayToolbarBulkExpandTarget(item: OverlayCapsuleItem): Boolean =
+    item.capsuleType == CapsuleTypeValues.RED ||
+        item.contentMode == ContentModeValues.TODO
+
 private fun overlayCapsulePreviewText(item: OverlayCapsuleItem): String {
     val raw = item.content.trim()
     if (raw.isEmpty()) return "（空内容）"
@@ -142,7 +147,7 @@ private fun OverlayPanelPrototype(
         if (id != null && sortedItems.none { it.capsuleId == id }) {
             expandedCapsuleId = -1L
         }
-        if (expandAllTodoCapsules && sortedItems.none { it.contentMode == ContentModeValues.TODO }) {
+        if (expandAllTodoCapsules && sortedItems.none { overlayToolbarBulkExpandTarget(it) }) {
             expandAllTodoCapsules = false
         }
     }
@@ -195,7 +200,7 @@ private fun OverlayPanelPrototype(
                 ) {
                     items(sortedItems, key = { it.capsuleId }) { item ->
                         val expanded =
-                            (expandAllTodoCapsules && item.contentMode == ContentModeValues.TODO) ||
+                            (expandAllTodoCapsules && overlayToolbarBulkExpandTarget(item)) ||
                                 (item.capsuleId == expandedIdOrNull)
                         OverlayCapsuleFlashCard(
                             item = item,
@@ -203,7 +208,7 @@ private fun OverlayPanelPrototype(
                             onTodoItemDoneChange = onTodoItemDoneChange,
                             onOpenInApp = { onCapsuleOpenInApp(item.capsuleId) },
                             onToggleExpanded = {
-                                if (expandAllTodoCapsules && item.contentMode == ContentModeValues.TODO) {
+                                if (expandAllTodoCapsules && overlayToolbarBulkExpandTarget(item)) {
                                     expandAllTodoCapsules = false
                                     expandedCapsuleId = -1L
                                 } else {

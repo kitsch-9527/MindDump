@@ -124,8 +124,8 @@
     <string name="flash_capsule_prototype_state_collapsed">收起态</string>
     <string name="flash_capsule_prototype_accessibility_toolbar">胶囊工具条</string>
     <string name="flash_capsule_prototype_accessibility_open_main_app">打开主界面并关闭工具条</string>
-    <string name="flash_capsule_prototype_accessibility_expand_all_todos">展开全部待办状态</string>
-    <string name="flash_capsule_prototype_accessibility_collapse_all_todos">收起全部待办状态</string>
+    <string name="flash_capsule_prototype_accessibility_expand_all_todos">展开全部重要与待办</string>
+    <string name="flash_capsule_prototype_accessibility_collapse_all_todos">收起全部重要与待办</string>
     <string name="flash_capsule_prototype_todo_checkbox_cd">待办「%1$s」，点按切换完成</string>
     <string name="flash_capsule_prototype_accessibility_capsule_list">闪念列表</string>
     <string name="flash_capsule_prototype_card_collapse">收起</string>
