@@ -21,8 +21,6 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -80,8 +78,6 @@ fun EditorInAppChromeBars(
     onCapsuleTypeSelected: (String) -> Unit,
     recordMetaUpdatedAtMs: Long,
     draftCharCount: Int,
-    isStarred: Boolean,
-    onStarToggle: () -> Unit,
     /** Note mode only: show 编辑 / 预览 switch for the Markdown body. */
     showMarkdownModeToggle: Boolean = false,
     isMarkdownPreview: Boolean = false,
@@ -100,8 +96,6 @@ fun EditorInAppChromeBars(
             onCapsuleTypeSelected = onCapsuleTypeSelected,
             recordMetaUpdatedAtMs = recordMetaUpdatedAtMs,
             draftCharCount = draftCharCount,
-            isStarred = isStarred,
-            onStarToggle = onStarToggle,
             onVoiceToggle = onVoiceToggle,
             voiceAvailable = voiceAvailable,
             isVoiceListening = isVoiceListening,
@@ -166,18 +160,6 @@ private fun EditorInAppTopBar(
                         tint = iconTint.copy(alpha = 0.38f),
                     )
                 }
-                Surface(
-                    modifier = Modifier.padding(start = 4.dp),
-                    color = EditorTopBarOnBrown.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.editor_top_ai_label),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        color = iconTint.copy(alpha = 0.72f),
-                        fontSize = 13.sp,
-                    )
-                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onPickImages != null) {
@@ -213,8 +195,6 @@ private fun EditorRecordMetaBar(
     onCapsuleTypeSelected: (String) -> Unit,
     recordMetaUpdatedAtMs: Long,
     draftCharCount: Int,
-    isStarred: Boolean,
-    onStarToggle: () -> Unit,
     onVoiceToggle: () -> Unit,
     voiceAvailable: Boolean,
     isVoiceListening: Boolean,
@@ -308,13 +288,6 @@ private fun EditorRecordMetaBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(onClick = onStarToggle) {
-                    Icon(
-                        imageVector = if (isStarred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = stringResource(R.string.editor_meta_star_cd),
-                        tint = EditorMetaMuted,
-                    )
-                }
                 if (showMarkdownModeToggle) {
                     EditorMarkdownModeToggle(
                         isPreview = isMarkdownPreview,

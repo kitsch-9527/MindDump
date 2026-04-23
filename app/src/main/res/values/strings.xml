@@ -267,10 +267,8 @@
     <string name="editor_top_back_cd">返回</string>
     <string name="editor_top_undo_cd">撤销（即将支持）</string>
     <string name="editor_top_redo_cd">重做（即将支持）</string>
-    <string name="editor_top_ai_label">AI</string>
     <string name="editor_top_insert_image_cd">插入图片</string>
     <string name="editor_top_done_cd">完成</string>
-    <string name="editor_meta_star_cd">收藏</string>
     <string name="editor_mode_edit">编辑</string>
     <string name="editor_mode_preview">预览</string>
     <string name="editor_markdown_mode_cd">在编辑与预览之间切换</string>

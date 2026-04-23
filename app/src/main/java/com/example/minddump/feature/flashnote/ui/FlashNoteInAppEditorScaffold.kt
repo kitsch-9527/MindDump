@@ -93,7 +93,6 @@ fun FlashNoteInAppEditorScaffold(
     }
 
     val recordMetaUpdatedAtMs by vm.recordMetaUpdatedAtMs.collectAsState()
-    val editorChromeStarred by vm.editorChromeStarred.collectAsState()
     var isNoteMarkdownPreview by remember { mutableStateOf(false) }
     LaunchedEffect(routeKey) {
         isNoteMarkdownPreview = false
@@ -204,8 +203,6 @@ fun FlashNoteInAppEditorScaffold(
                 onCapsuleTypeSelected = vm::onSelectedCapsuleTypeChange,
                 recordMetaUpdatedAtMs = recordMetaUpdatedAtMs,
                 draftCharCount = draftCharCount,
-                isStarred = editorChromeStarred,
-                onStarToggle = vm::toggleEditorChromeStarred,
                 showMarkdownModeToggle = editorMode == ContentModeValues.NOTE,
                 isMarkdownPreview = isNoteMarkdownPreview,
                 onMarkdownPreviewChange = { isNoteMarkdownPreview = it },
