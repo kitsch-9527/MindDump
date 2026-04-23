@@ -11,5 +11,9 @@ data class CapsuleQuickInputUi(
     val onVoiceToggle: () -> Unit,
     val onOpenVoiceSettings: (() -> Unit)? = null,
     val onPickImages: (() -> Unit)? = null,
+    /** Opens camera capture directly from the quick-input row; null hides the camera icon. */
+    val onOpenCamera: (() -> Unit)? = null,
+    /** Opens gallery picker directly from the quick-input row; null hides the gallery icon. */
+    val onOpenGallery: (() -> Unit)? = null,
     val mediaCount: Int = 0,
 )

@@ -28,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Card
@@ -491,6 +493,8 @@ private fun FlashNoteContent(
                     isSaving = isSaving,
                     voiceControlsVisible = !pureEditMode || !isOverlay,
                     onPureEditExit = pureEditExit,
+                    onOpenCamera = q.onOpenCamera,
+                    onOpenGallery = q.onOpenGallery,
                 )
             }
         }
@@ -850,6 +854,10 @@ private fun CapsuleQuickInputRow(
     voiceControlsVisible: Boolean = true,
     /** Overlay pure-edit: same slot as the mic; restores full chrome when tapped. */
     onPureEditExit: (() -> Unit)? = null,
+    /** Left side icon in trailing area; null hides. */
+    onOpenCamera: (() -> Unit)? = null,
+    /** Middle icon in trailing area; null hides. */
+    onOpenGallery: (() -> Unit)? = null,
 ) {
     val trailingForVoiceOrExit = voiceControlsVisible || onPureEditExit != null
     Column(
@@ -875,17 +883,54 @@ private fun CapsuleQuickInputRow(
                 circleSize = 32.dp,
             )
             if (voiceControlsVisible) {
-                val recordState = when {
-                    isSaving -> CapsuleRecordButtonState.Disabled
-                    isVoiceListening -> CapsuleRecordButtonState.Recording
-                    voiceAvailable -> CapsuleRecordButtonState.Idle
-                    else -> CapsuleRecordButtonState.Paused
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    onOpenCamera?.let { openCamera ->
+                        val cameraCd = stringResource(R.string.capsule_media_camera_direct_cd)
+                        IconButton(
+                            onClick = openCamera,
+                            enabled = !isSaving,
+                            modifier = Modifier
+                                .widthIn(min = CapsuleUiTokens.Size.TouchMin)
+                                .size(CapsuleUiTokens.Size.TouchMin),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PhotoCamera,
+                                contentDescription = cameraCd,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    onOpenGallery?.let { openGallery ->
+                        val galleryCd = stringResource(R.string.capsule_media_gallery_direct_cd)
+                        IconButton(
+                            onClick = openGallery,
+                            enabled = !isSaving,
+                            modifier = Modifier
+                                .widthIn(min = CapsuleUiTokens.Size.TouchMin)
+                                .size(CapsuleUiTokens.Size.TouchMin),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AddPhotoAlternate,
+                                contentDescription = galleryCd,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    val recordState = when {
+                        isSaving -> CapsuleRecordButtonState.Disabled
+                        isVoiceListening -> CapsuleRecordButtonState.Recording
+                        voiceAvailable -> CapsuleRecordButtonState.Idle
+                        else -> CapsuleRecordButtonState.Paused
+                    }
+                    CapsuleRecordButton(
+                        state = recordState,
+                        onClick = onVoiceToggle,
+                        contentDescription = stringResource(R.string.capsule_voice_cd),
+                    )
                 }
-                CapsuleRecordButton(
-                    state = recordState,
-                    onClick = onVoiceToggle,
-                    contentDescription = stringResource(R.string.capsule_voice_cd),
-                )
             } else if (onPureEditExit != null) {
                 val exitCd = stringResource(R.string.capsule_pure_edit_exit)
                 IconButton(

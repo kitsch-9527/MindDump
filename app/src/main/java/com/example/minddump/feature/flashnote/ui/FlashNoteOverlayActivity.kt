@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.SpeechRecognizer
 import android.view.WindowManager
@@ -18,6 +19,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
@@ -30,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.example.minddump.R
 import com.example.minddump.app.navigation.EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT
 import com.example.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
@@ -44,6 +47,7 @@ import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.ui.theme.MindDumpTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.io.File
 
 /**
  * Translucent activity that presents quick capture ([CapsuleNoteEditorLayout]) over the current task.
@@ -53,6 +57,8 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
     private lateinit var sourceLabel: String
     private var overlayIntentTick by mutableIntStateOf(0)
+    private var cameraOutputUri: Uri? = null
+    private var cameraOutputFile: File? = null
 
     private val vm: FlashNoteViewModel by viewModels {
         FlashNoteViewModelFactory(
@@ -122,6 +128,41 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 ) { uris ->
                     vm.onAddPickedMedia(uris)
                 }
+                val takePicture = rememberLauncherForActivityResult(
+                    ActivityResultContracts.TakePicture(),
+                ) { success ->
+                    val uri = cameraOutputUri
+                    val file = cameraOutputFile
+                    if (success && uri != null) {
+                        vm.onAddPickedMedia(listOf(uri))
+                        cameraOutputUri = null
+                        cameraOutputFile = null
+                    } else {
+                        file?.delete()
+                        cameraOutputUri = null
+                        cameraOutputFile = null
+                        Toast.makeText(
+                            this@FlashNoteOverlayActivity,
+                            getString(R.string.capsule_camera_not_saved),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                val requestCameraForPicture = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission(),
+                ) { granted ->
+                    if (granted) {
+                        val u = cameraOutputUri
+                        if (u != null) takePicture.launch(u)
+                    } else {
+                        this@FlashNoteOverlayActivity.discardPendingCameraOutput()
+                        Toast.makeText(
+                            this@FlashNoteOverlayActivity,
+                            getString(R.string.capsule_camera_permission_denied),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
                 val requestHoldMic = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
                 ) { granted ->
@@ -175,7 +216,6 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                         (isVolumeTrigger && !holdVoiceCapture) || isCapsuleToolbarQuickInput,
                     )
                 }
-
                 LaunchedEffect(vm, tick) {
                     vm.volumeHoldPureEditRequests.collect {
                         pureEditMode = true
@@ -228,6 +268,19 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                                 ),
                             )
                         },
+                        onOpenCamera = {
+                            this@FlashNoteOverlayActivity.tryStartCamera(
+                                takePicture,
+                                requestCameraForPicture,
+                            )
+                        },
+                        onOpenGallery = {
+                            pickVisualMedia.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        },
                         mediaCount = noteMediaItems.size,
                     ),
                     voiceWaveform = voiceWaveform,
@@ -270,6 +323,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
     override fun onDestroy() {
         vm.setSpeechRecognizerHost(null)
+        discardPendingCameraOutput()
         super.onDestroy()
     }
 
@@ -317,6 +371,69 @@ class FlashNoteOverlayActivity : ComponentActivity() {
      * the time disappears on bright backgrounds. [android.view.WindowInsetsController]
      * light-appearance = dark icons on the status bar.
      */
+    private fun buildCameraOutputOrNull(): Pair<Uri, File>? {
+        val dir = File(cacheDir, "flashnote_camera")
+        if (!dir.exists() && !dir.mkdirs()) return null
+        return try {
+            val file = File(dir, "IMG_${System.currentTimeMillis()}.jpg")
+            if (!file.createNewFile() && !file.exists()) return null
+            val uri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                file,
+            )
+            uri to file
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun discardPendingCameraOutput() {
+        cameraOutputFile?.delete()
+        cameraOutputUri = null
+        cameraOutputFile = null
+    }
+
+    private fun tryStartCamera(
+        takePicture: ActivityResultLauncher<Uri>,
+        requestCameraPermission: ActivityResultLauncher<String>,
+    ) {
+        discardPendingCameraOutput()
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
+            Toast.makeText(
+                this,
+                getString(R.string.capsule_camera_unavailable),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        if (Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(packageManager) == null) {
+            Toast.makeText(
+                this,
+                getString(R.string.capsule_camera_no_app),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val out = buildCameraOutputOrNull() ?: run {
+            Toast.makeText(
+                this,
+                getString(R.string.capsule_camera_io_failed),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        cameraOutputUri = out.first
+        cameraOutputFile = out.second
+        when {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.CAMERA,
+            ) == PackageManager.PERMISSION_GRANTED -> takePicture.launch(out.first)
+            else -> requestCameraPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     private fun applySystemBarStyleForUiMode() {
         val nightMode =
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
