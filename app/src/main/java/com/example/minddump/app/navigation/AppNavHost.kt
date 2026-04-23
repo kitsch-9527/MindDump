@@ -76,7 +76,8 @@ fun AppNavHost(
     statusChecker: AccessibilityStatusChecker,
     onOpenAccessibilitySettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
-    onShowFallbackEntry: () -> Unit
+    onShowFallbackEntry: () -> Unit,
+    initialStartDestinationOverride: String? = null,
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -90,6 +91,7 @@ fun AppNavHost(
     )
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
+    val navStartDestination = initialStartDestinationOverride ?: ROUTE_CAPSULE_LIST
     var showRecoveryPrompt by remember { mutableStateOf(false) }
 
     LaunchedEffect(latestIntent?.traceId, lifecycleOwner) {
@@ -107,6 +109,16 @@ fun AppNavHost(
     LaunchedEffect(pendingCapsuleDetailRequest, lifecycleOwner) {
         val request = pendingCapsuleDetailRequest ?: return@LaunchedEffect
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            return@LaunchedEffect
+        }
+        val currentEditorNoteId = navBackStackEntry?.arguments?.getLong("noteId")
+        val currentEditorPreview = navBackStackEntry?.arguments?.getBoolean("preview")
+        val isTargetEditorAlreadyVisible =
+            currentRoute == ROUTE_EDITOR &&
+                currentEditorNoteId == request.capsuleId &&
+                currentEditorPreview == request.openInPreview
+        if (isTargetEditorAlreadyVisible) {
+            router.consumePendingCapsuleDetail()
             return@LaunchedEffect
         }
         navController.navigate(
@@ -182,7 +194,7 @@ fun AppNavHost(
 
     NavHost(
         navController = navController,
-        startDestination = ROUTE_CAPSULE_LIST
+        startDestination = navStartDestination
     ) {
         composable(ROUTE_SETTINGS) {
             val overlayTestSourceLabel = stringResource(R.string.overlay_test_source_label)

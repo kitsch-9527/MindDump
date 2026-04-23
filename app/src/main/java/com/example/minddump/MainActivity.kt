@@ -15,6 +15,7 @@ import com.example.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
+import com.example.minddump.app.navigation.buildEditorRoute
 import com.example.minddump.di.AppModule
 import com.example.minddump.settings.OverlayPermissionHelper
 import com.example.minddump.trigger.service.TriggerNotificationEntry
@@ -26,9 +27,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppModule.init(applicationContext)
+        val initialOpenCapsuleDetail = consumeOpenCapsuleDetailArgs(intent)
         updateLockscreenPresentation(intent)
         handleTriggerIntent(intent)
-        handleOpenCapsuleDetail(intent)
         enableEdgeToEdge()
         setContent {
             MindDumpTheme {
@@ -44,7 +45,13 @@ class MainActivity : ComponentActivity() {
                     },
                     onShowFallbackEntry = {
                         TriggerNotificationEntry.show(this)
-                    }
+                    },
+                    initialStartDestinationOverride = initialOpenCapsuleDetail?.let { args ->
+                        buildEditorRoute(
+                            noteId = args.id,
+                            preview = args.openInPreview,
+                        )
+                    },
                 )
             }
         }
@@ -72,12 +79,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleOpenCapsuleDetail(intent: Intent?) {
+        val args = consumeOpenCapsuleDetailArgs(intent) ?: return
+        AppModule.triggerRouter.requestOpenCapsuleDetail(args.id, args.openInPreview)
+    }
+
+    private fun consumeOpenCapsuleDetailArgs(intent: Intent?): OpenCapsuleDetailArgs? {
         val id = intent?.getLongExtra(EXTRA_OPEN_CAPSULE_DETAIL_ID, -1L) ?: -1L
-        if (id < 0L) return
+        if (id < 0L) return null
         val openInPreview = intent?.getBooleanExtra(EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW, false) ?: false
-        AppModule.triggerRouter.requestOpenCapsuleDetail(id, openInPreview)
         intent?.removeExtra(EXTRA_OPEN_CAPSULE_DETAIL_ID)
         intent?.removeExtra(EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW)
+        return OpenCapsuleDetailArgs(
+            id = id,
+            openInPreview = openInPreview,
+        )
     }
 
     companion object {
@@ -85,6 +100,11 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW =
             "com.example.minddump.extra.OPEN_CAPSULE_DETAIL_PREVIEW"
     }
+
+    private data class OpenCapsuleDetailArgs(
+        val id: Long,
+        val openInPreview: Boolean,
+    )
 
     private fun updateLockscreenPresentation(intent: Intent?) {
         val triggerSource = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
