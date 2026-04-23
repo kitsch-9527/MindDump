@@ -1,5 +1,7 @@
 package com.example.minddump.feature.flashnote.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -283,6 +285,13 @@ fun CapsuleNoteEditorLayout(
     onPureEditModeChange: ((Boolean) -> Unit)? = null,
     /** When true (overlay only), hides the bottom Markdown formatting toolbar (e.g. volume-key quick capture). */
     suppressMarkdownToolbar: Boolean = false,
+    /** Overlay only: keep card/content compact instead of stretching to full-height (used by volume-key trigger). */
+    compactOverlayLayout: Boolean = false,
+    /**
+     * Overlay only: invoked when the user taps the translucent area outside the card (placed behind the card).
+     * Typical use: [android.app.Activity.finish] so [FlashNoteOverlayActivity.onStop] runs overlay flush.
+     */
+    onOverlayOutsideTap: (() -> Unit)? = null,
     /** Mirrors quick capture content mode; orange maps to todo in the ViewModel. */
     editorMode: String = ContentModeValues.NOTE,
     capsuleQuickInput: CapsuleQuickInputUi? = null,
@@ -412,13 +421,25 @@ fun CapsuleNoteEditorLayout(
                 .fillMaxWidth(),
             contentAlignment = Alignment.TopEnd,
         ) {
+            val outsideTap = onOverlayOutsideTap
+            if (outsideTap != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = outsideTap,
+                        ),
+                )
+            }
             CapsuleCard(
                 modifier = Modifier
                     .padding(top = 48.dp)
                     .padding(horizontal = 8.dp)
                     .fillMaxWidth()
                     .then(
-                        if (pureEditMode) {
+                        if (pureEditMode || compactOverlayLayout) {
                             Modifier.wrapContentHeight()
                         } else {
                             Modifier.fillMaxHeight()
@@ -447,12 +468,13 @@ fun CapsuleNoteEditorLayout(
                     capsuleQuickInput = capsuleQuickInput,
                     reminders = reminders,
                     isNoteMarkdownPreview = false,
-                    modifier = if (pureEditMode) {
+                    modifier = if (pureEditMode || compactOverlayLayout) {
                         Modifier.fillMaxWidth()
                     } else {
                         Modifier.fillMaxSize()
                     },
                     textFieldExpandsInColumn = false,
+                    overlayCompactLayout = compactOverlayLayout,
                     textFieldModifier = Modifier
                         .fillMaxWidth()
                         .then(
@@ -516,6 +538,7 @@ private fun FlashNoteContent(
     isNoteMarkdownPreview: Boolean = false,
     modifier: Modifier,
     textFieldExpandsInColumn: Boolean,
+    overlayCompactLayout: Boolean = false,
     textFieldModifier: Modifier = Modifier.fillMaxWidth(),
     showInlineMarkdownToolbar: Boolean = true,
 ) {
@@ -603,7 +626,9 @@ private fun FlashNoteContent(
         val noteMarkdownScrollModifier =
             if (!showTodoListEditorChrome && (textFieldExpandsInColumn || isOverlay)) {
                 val overlayQuickEditCompact =
-                    isOverlay && pureEditMode && !textFieldExpandsInColumn
+                    isOverlay &&
+                        (pureEditMode || overlayCompactLayout) &&
+                        !textFieldExpandsInColumn
                 if (overlayQuickEditCompact) {
                     Modifier
                         .fillMaxWidth()

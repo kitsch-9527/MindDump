@@ -231,6 +231,12 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     pureEditMode = pureEditMode,
                     onPureEditModeChange = { pureEditMode = it },
                     suppressMarkdownToolbar = isVolumeTrigger,
+                    compactOverlayLayout = isVolumeTrigger,
+                    onOverlayOutsideTap = if (isVolumeTrigger) {
+                        { activity.finish() }
+                    } else {
+                        null
+                    },
                     capsuleQuickInput = CapsuleQuickInputUi(
                         selectedType = selectedCapsuleType,
                         onTypeChange = vm::onSelectedCapsuleTypeChange,
