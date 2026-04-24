@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -124,6 +125,38 @@ fun MarkdownWysiwygEditor(
     val markwonEditor = remember(editorMarkwon) { MarkwonEditor.create(editorMarkwon) }
     val highlightExecutor = remember {
         Executors.newSingleThreadExecutor()
+    }
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+    val tokenHeadingArgb =
+        if (notepad) Color(0xFF47627F).toArgb() else CapsuleUiColorTokens.borderFocus().toArgb()
+    val tokenMarkerArgb =
+        if (notepad) Color(0xFF8B6B4E).toArgb() else MaterialTheme.colorScheme.primary.copy(alpha = 0.9f).toArgb()
+    val tokenEmphasisArgb =
+        if (notepad) Color(0xFF8D4A57).toArgb() else MaterialTheme.colorScheme.tertiary.toArgb()
+    val tokenQuoteArgb =
+        if (notepad) Color(0xFF5A7A68).toArgb() else MaterialTheme.colorScheme.secondary.toArgb()
+    val tokenLinkArgb =
+        if (notepad) Color(0xFF3D6C9A).toArgb() else MaterialTheme.colorScheme.primary.toArgb()
+    val tokenCodeArgb =
+        if (notepad) Color(0xFF7A5B2A).toArgb() else MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f).toArgb()
+    val ideTokenHighlighter = remember(
+        notepad,
+        tokenHeadingArgb,
+        tokenMarkerArgb,
+        tokenEmphasisArgb,
+        tokenQuoteArgb,
+        tokenLinkArgb,
+        tokenCodeArgb,
+    ) {
+        MarkdownIdeTokenHighlighter(
+            headingColor = tokenHeadingArgb,
+            markerColor = tokenMarkerArgb,
+            emphasisColor = tokenEmphasisArgb,
+            quoteColor = tokenQuoteArgb,
+            linkColor = tokenLinkArgb,
+            codeColor = tokenCodeArgb,
+        )
     }
     DisposableEffect(Unit) {
         onDispose { highlightExecutor.shutdown() }
@@ -259,15 +292,42 @@ fun MarkdownWysiwygEditor(
                                     ) = Unit
 
                                     override fun afterTextChanged(s: Editable?) {
+                                        val editable = s ?: return
+                                        ideTokenHighlighter.scheduleHighlight(
+                                            editText = this@apply,
+                                            editable = editable,
+                                            executor = highlightExecutor,
+                                        )
+                                    }
+                                },
+                            )
+                            addTextChangedListener(
+                                object : TextWatcher {
+                                    override fun beforeTextChanged(
+                                        s: CharSequence?,
+                                        start: Int,
+                                        count: Int,
+                                        after: Int,
+                                    ) = Unit
+
+                                    override fun onTextChanged(
+                                        s: CharSequence?,
+                                        start: Int,
+                                        before: Int,
+                                        count: Int,
+                                    ) = Unit
+
+                                    override fun afterTextChanged(s: Editable?) {
                                         val t = s?.toString() ?: return
-                                        if (t != value) {
-                                            onValueChange(t)
+                                        if (t != latestValue.value) {
+                                            latestOnValueChange.value(t)
                                         }
                                     }
                                 },
                             )
                             setText(value)
                             markwonEditor.process(text)
+                            ideTokenHighlighter.scheduleHighlight(this, text, highlightExecutor)
                         }
                     },
                     update = { et ->
@@ -294,6 +354,11 @@ fun MarkdownWysiwygEditor(
                             et.setText(value)
                             et.setSelection(oldCursor.coerceAtMost(et.text.length))
                             markwonEditor.process(et.text)
+                            ideTokenHighlighter.scheduleHighlight(
+                                editText = et,
+                                editable = et.text,
+                                executor = highlightExecutor,
+                            )
                         }
                     },
                 )

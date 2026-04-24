@@ -156,6 +156,7 @@ dependencies {
     implementation(libs.markwon.image.coil)
     implementation(libs.markwon.strikethrough)
     implementation(libs.markwon.tasklist)
+    implementation(libs.jetbrains.markdown)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
