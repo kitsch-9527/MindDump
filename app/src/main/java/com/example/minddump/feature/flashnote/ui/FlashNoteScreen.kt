@@ -733,7 +733,11 @@ private fun FlashNoteContent(
             }
         } else {
             val mediaStripSpacing =
-                if (noteMediaItems.isNotEmpty()) FlashNoteEditorMediaStripSpacing else null
+                if (noteMediaItems.isNotEmpty() && !isNoteMarkdownPreview) {
+                    FlashNoteEditorMediaStripSpacing
+                } else {
+                    null
+                }
             val useInAppNotePaper = !isOverlay
             val paperMetrics = InAppNotePaperMetrics
             val noteMarkdownArrangement = Arrangement.spacedBy(
@@ -788,8 +792,9 @@ private fun FlashNoteContent(
                                         notepadLineSpacing = paperMetrics.lineSpacing,
                                         markdownPreview = isNoteMarkdownPreview,
                                     )
-                                    if (noteMediaItems.isNotEmpty() ||
-                                        capsuleQuickInput?.onPickImages != null
+                                    if (!isNoteMarkdownPreview &&
+                                        (noteMediaItems.isNotEmpty() ||
+                                            capsuleQuickInput?.onPickImages != null)
                                     ) {
                                         FlashNoteEditorMediaStrip(
                                             items = noteMediaItems,
@@ -827,7 +832,9 @@ private fun FlashNoteContent(
                         supporting = supporting,
                         markdownPreview = isNoteMarkdownPreview,
                     )
-                    if (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null) {
+                    if (!isNoteMarkdownPreview &&
+                        (noteMediaItems.isNotEmpty() || capsuleQuickInput?.onPickImages != null)
+                    ) {
                         FlashNoteEditorMediaStrip(
                             items = noteMediaItems,
                             enabled = !isSaving,

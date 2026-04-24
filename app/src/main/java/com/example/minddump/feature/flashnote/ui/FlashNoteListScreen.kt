@@ -248,12 +248,20 @@ fun FlashNoteListScreen(
             }
             if (showCapsuleManagement) {
                 item {
+                    val searchHint = stringResource(R.string.capsule_list_search_hint)
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = onSearchQueryChange,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = searchHint },
                         singleLine = true,
-                        label = { Text(stringResource(R.string.capsule_list_search_hint)) },
+                        placeholder = {
+                            Text(
+                                text = searchHint,
+                                color = CapsuleUiColorTokens.textPlaceholderMuted(),
+                            )
+                        },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
                             unfocusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
@@ -263,8 +271,8 @@ fun FlashNoteListScreen(
                             focusedBorderColor = CapsuleUiColorTokens.borderFocus(),
                             unfocusedBorderColor = CapsuleUiColorTokens.borderSubtle(),
                             cursorColor = CapsuleUiColorTokens.borderFocus(),
-                            focusedLabelColor = CapsuleUiColorTokens.textSecondary(),
-                            unfocusedLabelColor = CapsuleUiColorTokens.textSecondary(),
+                            focusedPlaceholderColor = CapsuleUiColorTokens.textPlaceholderMuted(),
+                            unfocusedPlaceholderColor = CapsuleUiColorTokens.textPlaceholderMuted(),
                         ),
                     )
                 }
