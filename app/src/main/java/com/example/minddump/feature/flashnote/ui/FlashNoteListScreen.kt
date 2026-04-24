@@ -52,8 +52,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -92,6 +94,12 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+// Match in-app editor chrome (EditorInAppChrome) + note sheet (FlashNoteScreen paper).
+private val HomeListCanvasColor = Color(0xFFFDFBF7)
+private val HomeTopBarBrown = Color(0xFF5D4D43)
+private val HomeTopBarOnBrown = Color(0xFFF2F0EC)
+private val HomeOnPaperEmphasis = Color(0xFF4A3B33)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FlashNoteListScreen(
@@ -119,9 +127,15 @@ fun FlashNoteListScreen(
     val listRows = remember(items) { buildGroupedListRows(items) }
 
     Scaffold(
+        containerColor = HomeListCanvasColor,
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.capsule_list_title)) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = HomeTopBarBrown,
+                    titleContentColor = HomeTopBarOnBrown,
+                    actionIconContentColor = HomeTopBarOnBrown,
+                ),
                 actions = {
                     if (showCapsuleManagement) {
                         IconButton(onClick = onOpenTrash) {
@@ -141,7 +155,11 @@ fun FlashNoteListScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddNote) {
+            FloatingActionButton(
+                onClick = onAddNote,
+                containerColor = HomeTopBarBrown,
+                contentColor = HomeTopBarOnBrown,
+            ) {
                 Icon(
                     imageVector = Icons.Filled.Add,
                     contentDescription = stringResource(R.string.home_add_note_cd),
@@ -191,6 +209,7 @@ fun FlashNoteListScreen(
                     Text(
                         text = stringResource(R.string.capsule_list_empty),
                         style = MaterialTheme.typography.bodyLarge,
+                        color = HomeOnPaperEmphasis.copy(alpha = 0.65f),
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
@@ -250,7 +269,7 @@ private fun DayHeaderRow(day: LocalDate) {
     Text(
         text = label,
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+        color = HomeOnPaperEmphasis,
         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
 }
@@ -321,7 +340,7 @@ private fun CapsuleTypeFilterRow(
                                     if (isSelected) {
                                         Modifier.border(
                                             2.dp,
-                                            MaterialTheme.colorScheme.primary,
+                                            HomeTopBarBrown,
                                             CircleShape,
                                         )
                                     } else {
@@ -556,6 +575,7 @@ private fun FlashNoteListRow(
                 text = firstLine,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.titleSmall,
+                color = HomeOnPaperEmphasis,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -563,7 +583,7 @@ private fun FlashNoteListRow(
                 text = dateFormat.format(Date(item.updatedAt)),
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = HomeOnPaperEmphasis.copy(alpha = 0.55f),
             )
             if (item.contentMode == ContentModeValues.TODO) {
                 val total = item.todoTotalCount ?: 0
@@ -579,9 +599,9 @@ private fun FlashNoteListRow(
                     modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (allDone) {
-                        MaterialTheme.colorScheme.primary
+                        HomeTopBarBrown
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        HomeOnPaperEmphasis.copy(alpha = 0.55f)
                     },
                 )
             }
