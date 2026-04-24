@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.sp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForSelection
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleTopBarContainerArgb
 import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeHintLabel
@@ -62,16 +64,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val EditorTopBarBrown = Color(0xFF5D4D43)
-/** Matches [EditorTopBarBrown] for [android.view.Window.statusBarColor] on the in-app editor route. */
-internal val EditorTopBarBrownArgb = 0xFF5D4D43.toInt()
-
-private val EditorTopBarOnBrown = Color(0xFFF2F0EC)
-private val EditorMetaBarBg = Color(0xFFF8F5F0)
-/** Note sheet (FlashNote in-app editor); dropdown reads warmer than theme surface. */
-private val EditorDropdownMenuBg = Color(0xFFFDFBF7)
-private val EditorMetaMuted = Color(0xFF9E9E9E)
-private val EditorRtfBadgeOn = Color(0xFF4A3B33)
+/** Status bar ARGB for in-app editor; same source as [HomeStyleTopBarContainerArgb] / [CapsuleUiColorTokens.topBarBackground]. */
+internal val EditorTopBarBrownArgb: Int
+    get() = HomeStyleTopBarContainerArgb
 
 private val EditorMetaChipShape = RoundedCornerShape(10.dp)
 
@@ -83,8 +78,8 @@ private fun EditorMetaChipSurface(
     Surface(
         modifier = modifier,
         shape = EditorMetaChipShape,
-        color = Color.White.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
+        color = CapsuleUiColorTokens.surfaceMetaChip(),
+        border = BorderStroke(1.dp, CapsuleUiColorTokens.borderSubtle()),
     ) {
         content()
     }
@@ -142,10 +137,10 @@ private fun EditorInAppTopBar(
     isSaving: Boolean,
     canUseImagePick: Boolean,
 ) {
-    val iconTint = EditorTopBarOnBrown
+    val iconTint = CapsuleUiColorTokens.topBarForeground()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = EditorTopBarBrown,
+        color = CapsuleUiColorTokens.topBarBackground(),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
@@ -155,7 +150,7 @@ private fun EditorInAppTopBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(EditorTopBarOnBrown.copy(alpha = 0.18f)),
+                    .background(CapsuleUiColorTokens.topBarHairline()),
             )
             Row(
                 modifier = Modifier
@@ -182,7 +177,7 @@ private fun EditorInAppTopBar(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Undo,
                         contentDescription = stringResource(R.string.editor_top_undo_cd),
-                        tint = iconTint.copy(alpha = 0.38f),
+                        tint = iconTint.copy(alpha = HomeStyleAlpha.disabledOnStrongContent),
                     )
                 }
                 IconButton(
@@ -192,7 +187,7 @@ private fun EditorInAppTopBar(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Redo,
                         contentDescription = stringResource(R.string.editor_top_redo_cd),
-                        tint = iconTint.copy(alpha = 0.38f),
+                        tint = iconTint.copy(alpha = HomeStyleAlpha.disabledOnStrongContent),
                     )
                 }
             }
@@ -205,7 +200,11 @@ private fun EditorInAppTopBar(
                         Icon(
                             imageVector = Icons.Filled.AddPhotoAlternate,
                             contentDescription = stringResource(R.string.editor_top_insert_image_cd),
-                            tint = if (canUseImagePick && !isSaving) iconTint else iconTint.copy(alpha = 0.38f),
+                            tint = if (canUseImagePick && !isSaving) {
+                                iconTint
+                            } else {
+                                iconTint.copy(alpha = HomeStyleAlpha.disabledOnStrongContent)
+                            },
                         )
                     }
                 }
@@ -253,7 +252,7 @@ private fun EditorRecordMetaBar(
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = EditorMetaBarBg,
+        color = CapsuleUiColorTokens.surfaceInput(),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
@@ -280,7 +279,7 @@ private fun EditorRecordMetaBar(
                                 imageVector = Icons.Filled.ExpandMore,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
-                                tint = EditorMetaMuted,
+                                tint = CapsuleUiColorTokens.textSecondary(),
                             )
                         }
                     }
@@ -289,7 +288,7 @@ private fun EditorRecordMetaBar(
                     expanded = typeMenuExpanded,
                     onDismissRequest = { typeMenuExpanded = false },
                     shape = EditorMetaChipShape,
-                    containerColor = EditorDropdownMenuBg,
+                    containerColor = CapsuleUiColorTokens.backgroundCanvas(),
                     tonalElevation = 0.dp,
                     shadowElevation = 2.dp,
                 ) {
@@ -306,8 +305,8 @@ private fun EditorRecordMetaBar(
                                 EditorCapsuleTypeStatusSwatch(type = typeKey, size = 20.dp)
                             },
                             colors = MenuDefaults.itemColors(
-                                textColor = EditorRtfBadgeOn,
-                                leadingIconColor = EditorRtfBadgeOn,
+                                textColor = CapsuleUiColorTokens.textPrimary(),
+                                leadingIconColor = CapsuleUiColorTokens.textPrimary(),
                             ),
                         )
                     }
@@ -322,7 +321,7 @@ private fun EditorRecordMetaBar(
                 Text(
                     text = timeCountDisplay,
                     fontSize = 12.sp,
-                    color = EditorMetaMuted,
+                    color = CapsuleUiColorTokens.textSecondary(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -339,9 +338,10 @@ private fun EditorRecordMetaBar(
                 }
                 val micEnabled = voiceAvailable && !isSaving
                 val micTint = when {
-                    !micEnabled -> EditorMetaMuted.copy(alpha = 0.38f)
+                    !micEnabled -> CapsuleUiColorTokens.textSecondary()
+                        .copy(alpha = HomeStyleAlpha.disabledOnStrongContent)
                     isVoiceListening -> CapsuleUiColorTokens.State.Recording
-                    else -> EditorMetaMuted
+                    else -> CapsuleUiColorTokens.textSecondary()
                 }
                 val micCd = stringResource(R.string.capsule_voice_cd)
                 EditorMetaChipSurface(
@@ -387,7 +387,7 @@ private fun EditorMarkdownModeToggle(
             Text(
                 text = currentLabel,
                 fontSize = 12.sp,
-                color = EditorRtfBadgeOn,
+                color = CapsuleUiColorTokens.textPrimary(),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

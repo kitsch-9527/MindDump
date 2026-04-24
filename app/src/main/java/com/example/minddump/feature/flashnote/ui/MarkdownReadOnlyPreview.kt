@@ -18,10 +18,8 @@ import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.widget.TextViewCompat
 import com.example.minddump.di.RepositoryModule
-
-/** Matches [MarkdownWysiwygEditor] notepad body tones. */
-private val PreviewInkColor = Color(0xFF5D5046)
-private val PreviewHintColor = Color(0xFF90887E)
+import com.example.minddump.feature.capsule.ui.theme.CapsuleEditorSurfaceKind
+import com.example.minddump.feature.capsule.ui.theme.capsuleEditorSurfaceVisual
 
 @Composable
 fun MarkdownReadOnlyPreview(
@@ -30,8 +28,8 @@ fun MarkdownReadOnlyPreview(
     modifier: Modifier = Modifier,
     notepadLineSpacing: Dp? = null,
     onLongPress: (() -> Unit)? = null,
-    textColor: Color = PreviewInkColor,
-    placeholderColor: Color = PreviewHintColor,
+    textColor: Color = capsuleEditorSurfaceVisual(CapsuleEditorSurfaceKind.MarkdownPreview).primaryInk,
+    placeholderColor: Color = capsuleEditorSurfaceVisual(CapsuleEditorSurfaceKind.MarkdownPreview).secondaryInk,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current

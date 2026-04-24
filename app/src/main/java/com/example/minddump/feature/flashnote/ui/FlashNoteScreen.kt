@@ -84,6 +84,7 @@ import com.example.minddump.feature.capsule.ui.components.CapsuleCard
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
+import com.example.minddump.feature.capsule.ui.theme.HomeStylePalette
 import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
@@ -99,11 +100,11 @@ private val FlashNoteEditorMediaStripSpacing = 4.dp
 
 /** Ruled “notebook paper” metrics for in-app note editing ([MarkdownWysiwygEditor] line height must match [lineSpacing]). */
 private data class NotePaperMetrics(
-    /** Warm cream sheet (reference-style notepad, fig.1). */
-    val paperBackground: Color = Color(0xFFFDFBF7),
-    val horizontalLineColor: Color = Color(0xFFE4DDD2),
-    val gutterLineColor: Color = Color(0xFFC9C0B4),
-    val leftStripColor: Color = Color(0xFFFDFBF7),
+    /** Warm cream sheet — [HomeStylePalette] / 主页纸面语义. */
+    val paperBackground: Color = HomeStylePalette.paper,
+    val horizontalLineColor: Color = HomeStylePalette.divider,
+    val gutterLineColor: Color = HomeStylePalette.structuralAccent.copy(alpha = 0.18f),
+    val leftStripColor: Color = HomeStylePalette.paper,
     val leftStripWidth: Dp = 24.dp,
     val lineSpacing: Dp = 40.dp,
     val lineThickness: Dp = 1.dp,
@@ -676,7 +677,13 @@ private fun FlashNoteContent(
         }
         val supporting: (@Composable () -> Unit)? =
             errorMessage?.let { msg ->
-                @Composable { Text(msg) }
+                @Composable {
+                    Text(
+                        text = msg,
+                        style = CapsuleUiTextStyleTokens.capsuleMeta(),
+                        color = CapsuleUiColorTokens.State.Error,
+                    )
+                }
             }
         if (showTodoListEditorChrome) {
             if (!isOverlay) {

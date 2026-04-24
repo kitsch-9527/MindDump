@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +29,8 @@ import com.example.minddump.feature.capsule.ui.components.CapsuleInputBar
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.HomeStylePalette
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 
 @Composable
@@ -113,9 +116,9 @@ fun CapsuleOverlayContent(
                     text = statusText,
                     style = CapsuleUiTextStyleTokens.capsuleMeta(),
                     color = if (state.isSaving) {
-                        CapsuleUiColorTokens.State.Processing
+                        HomeStylePalette.structuralAccent
                     } else {
-                        CapsuleUiColorTokens.State.Error
+                        HomeStylePalette.warmErrorOnPaper
                     },
                 )
             }
@@ -124,7 +127,13 @@ fun CapsuleOverlayContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onRetry) {
+                    TextButton(
+                        onClick = onRetry,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = CapsuleUiColorTokens.textPrimary(),
+                            disabledContentColor = CapsuleUiColorTokens.textDisabled(),
+                        ),
+                    ) {
                         Text(stringResource(R.string.capsule_retry))
                     }
                 }
@@ -134,13 +143,28 @@ fun CapsuleOverlayContent(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onCancel, enabled = !state.isSaving) {
+                TextButton(
+                    onClick = onCancel,
+                    enabled = !state.isSaving,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = CapsuleUiColorTokens.textPrimary(),
+                        disabledContentColor = CapsuleUiColorTokens.textDisabled(),
+                    ),
+                ) {
                     Text(stringResource(R.string.capsule_close))
                 }
                 Button(
                     onClick = onSave,
                     enabled = !state.isSaving,
-                    modifier = Modifier.widthIn(min = 96.dp)
+                    modifier = Modifier.widthIn(min = 96.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CapsuleUiColorTokens.topBarBackground(),
+                        contentColor = CapsuleUiColorTokens.topBarForeground(),
+                        disabledContainerColor = CapsuleUiColorTokens.topBarBackground()
+                            .copy(alpha = HomeStyleAlpha.emphasisSecondary),
+                        disabledContentColor = CapsuleUiColorTokens.topBarForeground()
+                            .copy(alpha = HomeStyleAlpha.disabledOnStrongContent),
+                    ),
                 ) {
                     Text(stringResource(R.string.capsule_save))
                 }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,12 +29,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.minddump.R
+import com.example.minddump.feature.capsule.ui.theme.CapsuleEditorSurfaceKind
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
-
-/** Body text on in-app ruled paper (matches [MarkdownWysiwygEditor] notepad ink). */
-private val LinedPaperTodoInk = Color(0xFF5D5046)
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.capsuleEditorSurfaceVisual
 
 @Composable
 fun FlashTodoChecklistSection(
@@ -47,7 +46,7 @@ fun FlashTodoChecklistSection(
     accentColor: Color,
     modifier: Modifier = Modifier,
     errorMessage: String?,
-    /** When true, rows sit on ruled paper: borderless fields and warm ink text (in-app editor). */
+    /** When true, rows sit on ruled paper: transparent field fill, rectangle clip (in-app editor). */
     linedPaperStyle: Boolean = false,
 ) {
     Column(
@@ -67,7 +66,7 @@ fun FlashTodoChecklistSection(
                     enabled = enabled && row.text.isNotBlank(),
                     colors = CheckboxDefaults.colors(
                         checkedColor = accentColor,
-                        uncheckedColor = accentColor.copy(alpha = 0.55f),
+                        uncheckedColor = accentColor.copy(alpha = HomeStyleAlpha.borderOnAccent),
                     ),
                 )
                 TodoRowTextField(
@@ -86,7 +85,7 @@ fun FlashTodoChecklistSection(
         if (errorMessage != null) {
             Text(
                 text = errorMessage,
-                style = MaterialTheme.typography.bodySmall,
+                style = CapsuleUiTextStyleTokens.capsuleMeta(),
                 color = CapsuleUiColorTokens.State.Error,
             )
         }
@@ -112,43 +111,33 @@ private fun TodoRowTextField(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val shape = CapsuleUiTokens.Shape.Panel
+    val shape = if (linedPaperStyle) RectangleShape else CapsuleUiTokens.Shape.Panel
+    val todoInk = capsuleEditorSurfaceVisual(CapsuleEditorSurfaceKind.TodoEditing).primaryInk
     val borderColor = when {
         isError -> CapsuleUiColorTokens.State.Error
-        focused -> accentColor
-        else -> accentColor.copy(alpha = 0.42f)
+        focused -> accentColor.copy(alpha = HomeStyleAlpha.emphasisSecondary)
+        else -> accentColor.copy(alpha = HomeStyleAlpha.borderOnAccent)
     }
     val baseStyle = CapsuleUiTextStyleTokens.input()
-    val ink = if (linedPaperStyle) {
-        if (enabled) LinedPaperTodoInk else LinedPaperTodoInk.copy(alpha = 0.38f)
+    val ink = if (enabled) {
+        todoInk
     } else {
-        MaterialTheme.colorScheme.onSurface.let { if (enabled) it else it.copy(alpha = 0.38f) }
+        todoInk.copy(alpha = HomeStyleAlpha.disabledOnStrongContent)
     }
     val textStyle = baseStyle.copy(color = ink)
-    val paperFieldBorder = when {
-        !linedPaperStyle -> borderColor
-        isError -> CapsuleUiColorTokens.State.Error
-        focused -> accentColor.copy(alpha = 0.55f)
-        else -> Color.Transparent
-    }
-    val boxModifier = if (linedPaperStyle) {
-        modifier
-            .clip(RectangleShape)
-            .border(1.dp, paperFieldBorder, RectangleShape)
-            .background(Color.Transparent, RectangleShape)
-    } else {
-        modifier
-            .clip(shape)
-            .border(1.dp, borderColor, shape)
-            .background(
-                if (enabled) {
-                    CapsuleUiColorTokens.surfaceInput()
-                } else {
-                    CapsuleUiColorTokens.surfaceInput().copy(alpha = 0.6f)
-                },
-                shape,
-            )
-    }
+    val boxModifier = modifier
+        .clip(shape)
+        .border(1.dp, borderColor, shape)
+        .background(
+            if (linedPaperStyle) {
+                Color.Transparent
+            } else if (enabled) {
+                CapsuleUiColorTokens.surfaceInput()
+            } else {
+                CapsuleUiColorTokens.surfaceInput().copy(alpha = 0.6f)
+            },
+            shape,
+        )
     Box(modifier = boxModifier) {
         BasicTextField(
             value = text,

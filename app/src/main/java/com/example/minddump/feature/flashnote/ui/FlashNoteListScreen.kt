@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -37,21 +38,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -85,10 +93,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.example.minddump.R
 import com.example.minddump.core.ui.findActivityOrNull
-import com.example.minddump.feature.editor.ui.EditorTopBarBrownArgb
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForFilter
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleTokens
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleTopBarContainerArgb
 import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeFilterChipA11y
@@ -104,12 +115,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-
-// Match in-app editor chrome (EditorInAppChrome) + note sheet (FlashNoteScreen paper).
-private val HomeListCanvasColor = Color(0xFFFDFBF7)
-private val HomeTopBarBrown = Color(0xFF5D4D43)
-private val HomeTopBarOnBrown = Color(0xFFF2F0EC)
-private val HomeOnPaperEmphasis = Color(0xFF4A3B33)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,7 +143,7 @@ fun FlashNoteListScreen(
         val activity = context.findActivityOrNull()
         val window = activity?.window
         if (window != null) {
-            window.statusBarColor = EditorTopBarBrownArgb
+            window.statusBarColor = HomeStyleTopBarContainerArgb
             WindowCompat.getInsetsController(window, window.decorView)?.isAppearanceLightStatusBars = false
         }
         onDispose {
@@ -156,43 +161,49 @@ fun FlashNoteListScreen(
     val listRows = remember(items) { buildGroupedListRows(items) }
 
     Scaffold(
-        containerColor = HomeListCanvasColor,
+        containerColor = CapsuleUiColorTokens.backgroundCanvas(),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(HomeTopBarBrown),
+                    .background(CapsuleUiColorTokens.topBarBackground()),
             ) {
                 Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(HomeTopBarOnBrown.copy(alpha = 0.18f)),
+                        .background(CapsuleUiColorTokens.topBarHairline()),
                 )
                 TopAppBar(
                     title = { Text(stringResource(R.string.capsule_list_title)) },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent,
-                        titleContentColor = HomeTopBarOnBrown,
-                        actionIconContentColor = HomeTopBarOnBrown,
-                        navigationIconContentColor = HomeTopBarOnBrown,
+                        titleContentColor = CapsuleUiColorTokens.topBarForeground(),
+                        actionIconContentColor = CapsuleUiColorTokens.topBarForeground(),
+                        navigationIconContentColor = CapsuleUiColorTokens.topBarForeground(),
                     ),
                     windowInsets = WindowInsets(),
                     actions = {
                         if (showCapsuleManagement) {
-                            IconButton(onClick = onOpenTrash) {
+                            HomeTopBarIconButton(
+                                onClick = onOpenTrash,
+                                contentDescription = stringResource(R.string.capsule_trash_open_cd),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Filled.DeleteSweep,
-                                    contentDescription = stringResource(R.string.capsule_trash_open_cd),
+                                    contentDescription = null,
                                 )
                             }
                         }
-                        IconButton(onClick = onOpenSettings) {
+                        HomeTopBarIconButton(
+                            onClick = onOpenSettings,
+                            contentDescription = stringResource(R.string.home_settings_cd),
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Settings,
-                                contentDescription = stringResource(R.string.home_settings_cd),
+                                contentDescription = null,
                             )
                         }
                     },
@@ -202,8 +213,12 @@ fun FlashNoteListScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onAddNote,
-                containerColor = HomeTopBarBrown,
-                contentColor = HomeTopBarOnBrown,
+                containerColor = CapsuleUiColorTokens.topBarBackground(),
+                contentColor = CapsuleUiColorTokens.topBarForeground(),
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 3.dp,
+                    pressedElevation = 4.dp,
+                ),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Add,
@@ -240,6 +255,18 @@ fun FlashNoteListScreen(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = { Text(stringResource(R.string.capsule_list_search_hint)) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
+                            unfocusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
+                            disabledContainerColor = CapsuleUiColorTokens.surfaceInput(),
+                            focusedTextColor = CapsuleUiColorTokens.textPrimary(),
+                            unfocusedTextColor = CapsuleUiColorTokens.textPrimary(),
+                            focusedBorderColor = CapsuleUiColorTokens.borderFocus(),
+                            unfocusedBorderColor = CapsuleUiColorTokens.borderSubtle(),
+                            cursorColor = CapsuleUiColorTokens.borderFocus(),
+                            focusedLabelColor = CapsuleUiColorTokens.textSecondary(),
+                            unfocusedLabelColor = CapsuleUiColorTokens.textSecondary(),
+                        ),
                     )
                 }
                 item {
@@ -254,7 +281,7 @@ fun FlashNoteListScreen(
                     Text(
                         text = stringResource(R.string.capsule_list_empty),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = HomeOnPaperEmphasis.copy(alpha = 0.65f),
+                        color = CapsuleUiColorTokens.textPlaceholderMuted(),
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
@@ -314,7 +341,7 @@ private fun DayHeaderRow(day: LocalDate) {
     Text(
         text = label,
         style = MaterialTheme.typography.titleSmall,
-        color = HomeOnPaperEmphasis,
+        color = CapsuleUiColorTokens.textPrimary(),
         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
     )
 }
@@ -345,6 +372,14 @@ private fun CapsuleTypeFilterRow(
                     selected = selected == typeKey,
                     onClick = { onSelect(typeKey) },
                     modifier = Modifier.semantics { contentDescription = allCd },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = CapsuleUiColorTokens.surfaceInput(),
+                        labelColor = CapsuleUiColorTokens.textPrimary(),
+                        iconColor = CapsuleUiColorTokens.textSecondary(),
+                        selectedContainerColor = CapsuleUiColorTokens.topBarBackground(),
+                        selectedLabelColor = CapsuleUiColorTokens.topBarForeground(),
+                        selectedLeadingIconColor = CapsuleUiColorTokens.topBarForeground(),
+                    ),
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.SelectAll,
@@ -385,7 +420,7 @@ private fun CapsuleTypeFilterRow(
                                     if (isSelected) {
                                         Modifier.border(
                                             2.dp,
-                                            HomeTopBarBrown,
+                                            HomeStyleTokens.structuralAccent,
                                             CircleShape,
                                         )
                                     } else {
@@ -422,7 +457,7 @@ private fun HomePermissionBanner(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        colors = CardDefaults.cardColors(containerColor = CapsuleUiColorTokens.surfacePermissionCallout()),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -442,17 +477,17 @@ private fun HomePermissionBanner(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!isAccessibilityEnabled) {
-                    androidx.compose.material3.Button(onClick = onOpenAccessibilitySettings) {
+                    HomePermissionActionButton(onClick = onOpenAccessibilitySettings) {
                         Text(stringResource(R.string.home_open_accessibility))
                     }
                 }
                 if (overlayDenied) {
-                    androidx.compose.material3.Button(onClick = onOpenOverlaySettings) {
+                    HomePermissionActionButton(onClick = onOpenOverlaySettings) {
                         Text(stringResource(R.string.overlay_permission_open_settings))
                     }
                 }
                 if (autostartNeedsAttention) {
-                    androidx.compose.material3.Button(onClick = onOpenAutostartSettings) {
+                    HomePermissionActionButton(onClick = onOpenAutostartSettings) {
                         Text(
                             stringResource(
                                 if (canOpenAutostartSettings) {
@@ -467,6 +502,47 @@ private fun HomePermissionBanner(
             }
         }
     }
+}
+
+@Composable
+private fun HomeTopBarIconButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = CapsuleUiColorTokens.topBarForeground(),
+            disabledContentColor = CapsuleUiColorTokens.topBarForeground()
+                .copy(alpha = HomeStyleAlpha.disabledOnStrongContent),
+        ),
+        modifier = Modifier.semantics { this.contentDescription = contentDescription },
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun HomePermissionActionButton(
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = CapsuleUiColorTokens.surfacePanel().copy(alpha = 0.84f),
+            contentColor = CapsuleUiColorTokens.textPrimary(),
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = CapsuleUiColorTokens.borderFocus().copy(alpha = HomeStyleAlpha.borderOnAccent),
+        ),
+        content = content,
+    )
 }
 
 @Composable
@@ -515,7 +591,7 @@ private fun SwipeableFlashNoteRow(
                             imageVector = Icons.Filled.Delete,
                             contentDescription = deleteCd,
                             modifier = Modifier.size(22.dp),
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = CapsuleUiColorTokens.State.Error,
                         )
                     }
                 }
@@ -587,7 +663,7 @@ private fun FlashNoteListRow(
                 modifier = Modifier.size(52.dp),
                 shape = MaterialTheme.shapes.small,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    containerColor = CapsuleUiColorTokens.surfaceInput(),
                 ),
             ) {
                 AndroidView(
@@ -620,7 +696,7 @@ private fun FlashNoteListRow(
                 text = firstLine,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.titleSmall,
-                color = HomeOnPaperEmphasis,
+                color = CapsuleUiColorTokens.textPrimary(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -628,7 +704,8 @@ private fun FlashNoteListRow(
                 text = dateFormat.format(Date(item.updatedAt)),
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.labelSmall,
-                color = HomeOnPaperEmphasis.copy(alpha = 0.55f),
+                color = CapsuleUiColorTokens.textPrimary()
+                    .copy(alpha = HomeStyleAlpha.emphasisSecondary),
             )
             if (item.contentMode == ContentModeValues.TODO) {
                 val total = item.todoTotalCount ?: 0
@@ -644,9 +721,10 @@ private fun FlashNoteListRow(
                     modifier = Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.labelMedium,
                     color = if (allDone) {
-                        HomeTopBarBrown
+                        HomeStyleTokens.structuralAccent
                     } else {
-                        HomeOnPaperEmphasis.copy(alpha = 0.55f)
+                        CapsuleUiColorTokens.textPrimary()
+                            .copy(alpha = HomeStyleAlpha.emphasisSecondary)
                     },
                 )
             }

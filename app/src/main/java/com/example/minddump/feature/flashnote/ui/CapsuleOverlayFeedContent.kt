@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -75,7 +76,7 @@ fun CapsuleOverlayFeedContent(
                 Text(
                     text = stringResource(R.string.capsule_overlay_feed_empty),
                     style = CapsuleUiTextStyleTokens.capsuleMeta(),
-                    color = CapsuleUiColorTokens.State.Processing,
+                    color = CapsuleUiColorTokens.textSecondary(),
                 )
             } else {
                 LazyColumn(
@@ -94,7 +95,12 @@ fun CapsuleOverlayFeedContent(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) {
+                TextButton(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = CapsuleUiColorTokens.textPrimary(),
+                    ),
+                ) {
                     Text(stringResource(R.string.capsule_close))
                 }
             }
@@ -125,6 +131,7 @@ private fun OverlayFeedRow(
             Text(
                 text = item.content,
                 style = MaterialTheme.typography.bodySmall,
+                color = CapsuleUiColorTokens.textPrimary(),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -136,7 +143,7 @@ private fun OverlayFeedRow(
                         dateFormat.format(Date(at)),
                     ),
                     style = CapsuleUiTextStyleTokens.capsuleMeta(),
-                    color = CapsuleUiColorTokens.State.Processing,
+                    color = CapsuleUiColorTokens.textSecondary(),
                 )
             }
         }

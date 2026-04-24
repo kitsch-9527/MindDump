@@ -59,15 +59,20 @@ import androidx.compose.ui.unit.sp
 import com.example.minddump.R
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
+import com.example.minddump.feature.capsule.ui.theme.CapsuleDisplaySurfaceMode
+import com.example.minddump.feature.capsule.ui.theme.CapsuleOverlayStylePalette
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.HomeStylePalette
+import com.example.minddump.feature.capsule.ui.theme.capsuleModeVisualTokens
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 
-private val MdToolbarBg = Color(0xEB2E3E57)
-private val MdTextOnColor = Color(0xFFFFFFFF)
-private val MdStrokeCapsule = Color.White.copy(alpha = 0.32f)
-private val MdTodoCheckmarkOnFill = Color(0xFF2A3142)
+private val OverlayHomeCardShadow =
+    capsuleModeVisualTokens(CapsuleDisplaySurfaceMode.HomePaper).cardShadow
+
 private val OverlayPanelContentWidth = 296.dp
 private val OverlayToolbarHeight = 44.dp
-private val OverlayToolbarCorner = 12.dp
+private val OverlayToolbarCorner = 16.dp
 private val OverlayToolbarIconSize = 18.dp
 private val OverlayToolbarIconButtonSize = 40.dp
 
@@ -246,13 +251,13 @@ private fun OverlayToolbar(
             .fillMaxWidth()
             .height(OverlayToolbarHeight)
             .shadow(
-                elevation = 10.dp,
+                elevation = 6.dp,
                 shape = RoundedCornerShape(OverlayToolbarCorner),
-                ambientColor = Color.Black.copy(alpha = 0.24f),
-                spotColor = Color.Black.copy(alpha = 0.24f)
+                ambientColor = OverlayHomeCardShadow,
+                spotColor = OverlayHomeCardShadow,
             )
             .clip(RoundedCornerShape(OverlayToolbarCorner))
-            .background(MdToolbarBg)
+            .background(HomeStylePalette.topBarContainer)
             .padding(horizontal = 8.dp)
             .semantics { contentDescription = toolbarDesc },
         verticalAlignment = Alignment.CenterVertically,
@@ -269,11 +274,20 @@ private fun OverlayToolbar(
                 Icons.Filled.Settings,
                 contentDescription = settingsCd,
                 modifier = iconMod,
-                tint = Color.White.copy(alpha = 0.88f),
+                tint = HomeStylePalette.topBarContent.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
             )
         }
         ToolbarIconButton(onClick = onAdd, enabled = enabled, modifier = btnMod) {
-            Icon(Icons.Filled.Add, null, modifier = iconMod, tint = Color.White.copy(alpha = 0.88f))
+            Icon(
+                Icons.Filled.Add,
+                null,
+                modifier = iconMod,
+                tint = HomeStylePalette.topBarContent.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
+            )
         }
         val expandCd = if (expandAllTodosActive) {
             stringResource(R.string.flash_capsule_prototype_accessibility_collapse_all_todos)
@@ -285,11 +299,20 @@ private fun OverlayToolbar(
                 imageVector = if (expandAllTodosActive) Icons.Filled.UnfoldLess else Icons.Filled.UnfoldMore,
                 contentDescription = expandCd,
                 modifier = iconMod,
-                tint = Color.White.copy(alpha = 0.88f),
+                tint = HomeStylePalette.topBarContent.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
             )
         }
         ToolbarIconButton(onClick = onCollapse, enabled = enabled, modifier = btnMod) {
-            Icon(Icons.Filled.ChevronLeft, null, modifier = iconMod, tint = Color.White.copy(alpha = 0.88f))
+            Icon(
+                Icons.Filled.ChevronLeft,
+                null,
+                modifier = iconMod,
+                tint = HomeStylePalette.topBarContent.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
+            )
         }
     }
 }
@@ -321,9 +344,17 @@ private fun CompactTodoCheckbox(
         modifier = modifier
             .size(22.dp)
             .clip(RoundedCornerShape(4.dp))
-            .border(1.5.dp, MdTextOnColor.copy(alpha = 0.82f), RoundedCornerShape(4.dp))
+            .border(
+                1.5.dp,
+                CapsuleOverlayStylePalette.onTintedCapsuleCheckboxBorder,
+                RoundedCornerShape(4.dp),
+            )
             .background(
-                if (checked) MdTextOnColor.copy(alpha = 0.92f) else Color.Transparent,
+                if (checked) {
+                    CapsuleOverlayStylePalette.onTintedCapsuleCheckboxFill
+                } else {
+                    Color.Transparent
+                },
             )
             .semantics { contentDescription = toggleContentDescription }
             .clickable { onCheckedChange(!checked) },
@@ -334,7 +365,7 @@ private fun CompactTodoCheckbox(
                 Icons.Filled.Check,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
-                tint = MdTodoCheckmarkOnFill,
+                tint = HomeStylePalette.emphasisOnPaper,
             )
         }
     }
@@ -369,7 +400,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
                 Text(
                     text = line.text.ifBlank { "（空）" },
                     modifier = Modifier.weight(1f),
-                    color = MdTextOnColor,
+                    color = HomeStylePalette.topBarContent,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -382,7 +413,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
             Text(
                 text = stringResource(R.string.flash_capsule_prototype_todo_all_done),
                 modifier = Modifier.fillMaxWidth(),
-                color = MdTextOnColor.copy(alpha = 0.92f),
+                color = CapsuleOverlayStylePalette.onTintedCapsuleSecondaryLabelWarm,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -409,7 +440,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
         ) {
             Text(
                 text = progressLabel,
-                color = MdTextOnColor.copy(alpha = 0.92f),
+                color = CapsuleOverlayStylePalette.onTintedCapsuleSecondaryLabelWarm,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
@@ -418,7 +449,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
             Text(
                 text = firstIncomplete.text.ifBlank { "（空）" },
                 modifier = Modifier.weight(1f),
-                color = MdTextOnColor,
+                color = HomeStylePalette.topBarContent,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -440,7 +471,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
             Text(
                 text = firstIncomplete.text.ifBlank { "（空）" },
                 modifier = Modifier.weight(1f),
-                color = MdTextOnColor,
+                color = HomeStylePalette.topBarContent,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -483,7 +514,7 @@ private fun OverlayExpandedTodoChecklistBlock(
                 Text(
                     text = line.text.ifBlank { "（空）" },
                     modifier = Modifier.weight(1f),
-                    color = MdTextOnColor,
+                    color = HomeStylePalette.topBarContent,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -502,7 +533,7 @@ private fun OverlayCapsuleFlashCard(
     onOpenInApp: () -> Unit,
     onToggleExpanded: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = CapsuleUiTokens.Shape.Panel
     val cardBg = capsuleTypeColor(item.capsuleType)
     val preview = overlayCapsulePreviewText(item)
     val fullBody = item.content.trim().ifEmpty { "（空内容）" }
@@ -519,14 +550,14 @@ private fun OverlayCapsuleFlashCard(
                 alignment = Alignment.TopStart,
             )
             .shadow(
-                elevation = 8.dp,
+                elevation = 4.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.22f),
-                spotColor = Color.Black.copy(alpha = 0.22f),
+                ambientColor = OverlayHomeCardShadow,
+                spotColor = OverlayHomeCardShadow,
             )
             .clip(shape)
             .background(cardBg)
-            .border(1.dp, MdStrokeCapsule, shape)
+            .border(1.dp, CapsuleOverlayStylePalette.capsuleHairlineOnTint, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .combinedClickable(
                 interactionSource = cardInteraction,
@@ -547,7 +578,7 @@ private fun OverlayCapsuleFlashCard(
                 Text(
                     text = preview,
                     modifier = Modifier.fillMaxWidth(),
-                    color = MdTextOnColor,
+                    color = HomeStylePalette.topBarContent,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
@@ -574,8 +605,10 @@ private fun OverlayCapsuleFlashCard(
                         placeholder = stringResource(R.string.capsule_input_label),
                         modifier = Modifier.fillMaxWidth(),
                         onLongPress = onOpenInApp,
-                        textColor = MdTextOnColor,
-                        placeholderColor = MdTextOnColor.copy(alpha = 0.65f),
+                        textColor = HomeStylePalette.topBarContent,
+                        placeholderColor = HomeStylePalette.topBarContent.copy(
+                            alpha = HomeStyleAlpha.placeholderOnStrongForeground,
+                        ),
                     )
                 }
             }

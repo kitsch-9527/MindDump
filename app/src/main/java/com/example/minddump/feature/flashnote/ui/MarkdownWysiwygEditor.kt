@@ -56,15 +56,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.widget.TextViewCompat
 import com.example.minddump.R
 import com.example.minddump.di.RepositoryModule
+import com.example.minddump.feature.capsule.ui.theme.CapsuleEditorSurfaceKind
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.NotepadMarkdownSyntaxColors
+import com.example.minddump.feature.capsule.ui.theme.capsuleEditorSurfaceVisual
 import io.noties.markwon.editor.MarkwonEditor
 import io.noties.markwon.editor.MarkwonEditorTextWatcher
 import java.util.concurrent.Executors
-
-/** Warm charcoal-brown body text (lined in-app editor, aligned with reference notepad UI). */
-private val NotepadInkColor = Color(0xFF5D5046)
-private val NotepadHintColor = Color(0xFF90887E)
 
 @Composable
 fun MarkdownWysiwygEditor(
@@ -107,16 +107,25 @@ fun MarkdownWysiwygEditor(
     val context = LocalContext.current
     val density = LocalDensity.current
     val notepad = notepadLineSpacing != null
+    val markdownSurfaceInk = remember {
+        capsuleEditorSurfaceVisual(CapsuleEditorSurfaceKind.MarkdownEditing)
+    }
     val notepadLineSpacingPx =
         notepadLineSpacing?.let { with(density) { it.roundToPx() } }
     val notepadBodyTextSp = MaterialTheme.typography.bodyLarge.fontSize.let { u ->
         if (u.type == TextUnitType.Sp) u.value else 16f
     }
-    val onSurfaceArgb = (if (notepad) NotepadInkColor else MaterialTheme.colorScheme.onSurface).toArgb()
+    val onSurfaceArgb = (
+        if (notepad) {
+            markdownSurfaceInk.primaryInk
+        } else {
+            CapsuleUiColorTokens.textPrimary()
+        }
+        ).toArgb()
     val onSurfaceVariantArgb = if (notepad) {
-        NotepadHintColor.toArgb()
+        markdownSurfaceInk.secondaryInk.toArgb()
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f).toArgb()
+        CapsuleUiColorTokens.textSecondary().copy(alpha = 0.5f).toArgb()
     }
     val markwonFactory = remember {
         RepositoryModule.provideMarkwonFactory(context.applicationContext)
@@ -128,20 +137,13 @@ fun MarkdownWysiwygEditor(
     }
     val latestValue = rememberUpdatedState(value)
     val latestOnValueChange = rememberUpdatedState(onValueChange)
-    val tokenHeadingArgb =
-        if (notepad) Color(0xFF47627F).toArgb() else CapsuleUiColorTokens.borderFocus().toArgb()
-    val tokenMarkerArgb =
-        if (notepad) Color(0xFF8B6B4E).toArgb() else MaterialTheme.colorScheme.primary.copy(alpha = 0.9f).toArgb()
-    val tokenEmphasisArgb =
-        if (notepad) Color(0xFF8D4A57).toArgb() else MaterialTheme.colorScheme.tertiary.toArgb()
-    val tokenQuoteArgb =
-        if (notepad) Color(0xFF5A7A68).toArgb() else MaterialTheme.colorScheme.secondary.toArgb()
-    val tokenLinkArgb =
-        if (notepad) Color(0xFF3D6C9A).toArgb() else MaterialTheme.colorScheme.primary.toArgb()
-    val tokenCodeArgb =
-        if (notepad) Color(0xFF7A5B2A).toArgb() else MaterialTheme.colorScheme.secondary.copy(alpha = 0.9f).toArgb()
+    val tokenHeadingArgb = NotepadMarkdownSyntaxColors.heading.toArgb()
+    val tokenMarkerArgb = NotepadMarkdownSyntaxColors.marker.toArgb()
+    val tokenEmphasisArgb = NotepadMarkdownSyntaxColors.emphasis.toArgb()
+    val tokenQuoteArgb = NotepadMarkdownSyntaxColors.quote.toArgb()
+    val tokenLinkArgb = NotepadMarkdownSyntaxColors.link.toArgb()
+    val tokenCodeArgb = NotepadMarkdownSyntaxColors.code.toArgb()
     val ideTokenHighlighter = remember(
-        notepad,
         tokenHeadingArgb,
         tokenMarkerArgb,
         tokenEmphasisArgb,
@@ -192,11 +194,18 @@ fun MarkdownWysiwygEditor(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (showToolbar) {
-            MarkdownEditToolbarRow(
-                enabled = enabled,
-                editTextProvider = { MarkdownEditTextHolder.current },
-                onPickImages = onPickImages,
-            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = CapsuleUiColorTokens.surfaceInput(),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+            ) {
+                MarkdownEditToolbarRow(
+                    enabled = enabled,
+                    editTextProvider = { MarkdownEditTextHolder.current },
+                    onPickImages = onPickImages,
+                )
+            }
         }
         Surface(
             modifier = Modifier
@@ -209,7 +218,11 @@ fun MarkdownWysiwygEditor(
             } else {
                 BorderStroke(
                     width = 1.dp,
-                    color = if (isError) MaterialTheme.colorScheme.error else accentColor.copy(alpha = 0.42f),
+                    color = if (isError) {
+                        CapsuleUiColorTokens.State.Error
+                    } else {
+                        accentColor.copy(alpha = HomeStyleAlpha.borderOnAccent)
+                    },
                 )
             },
             color = if (notepad) Color.Transparent else CapsuleUiColorTokens.surfaceInput(),
@@ -226,9 +239,9 @@ fun MarkdownWysiwygEditor(
                         text = label,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isError) {
-                            MaterialTheme.colorScheme.error
+                            CapsuleUiColorTokens.State.Error
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            CapsuleUiColorTokens.textSecondary()
                         },
                     )
                 }
@@ -379,7 +392,12 @@ fun MarkdownEditToolbar(
     modifier: Modifier = Modifier,
     onPickImages: (() -> Unit)? = null,
 ) {
-    Surface(modifier = modifier.fillMaxWidth()) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = CapsuleUiColorTokens.surfaceInput(),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
         MarkdownEditToolbarRow(
             enabled = enabled,
             editTextProvider = { MarkdownEditTextHolder.current },
@@ -477,7 +495,7 @@ private fun MarkdownToolbarIconButton(
         Icon(
             imageVector = imageVector,
             contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = CapsuleUiColorTokens.textSecondary(),
         )
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.HomeStylePalette
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForSelection
 import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
@@ -72,7 +75,7 @@ fun CapsuleColorPickerRow(
     horizontalSpacing: Dp = DefaultPickerSpacing,
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.alpha(if (enabled) 1f else HomeStyleAlpha.disabledOnStrongContent),
         horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -104,7 +107,7 @@ fun CapsuleColorPickerRow(
                             .background(capsuleTypeColor(type))
                             .then(
                                 if (selected) {
-                                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                    Modifier.border(2.dp, HomeStylePalette.structuralAccent, CircleShape)
                                 } else {
                                     Modifier
                                 },
@@ -164,7 +167,7 @@ fun CapsuleCard(
     modifier: Modifier = Modifier,
     contentPadding: Dp = 16.dp,
     /** Use 0 when the card sits above another surface (e.g. IME toolbar) to avoid a shadow band. */
-    elevation: Dp = 6.dp,
+    elevation: Dp = 2.dp,
     content: @Composable () -> Unit,
 ) {
     Card(
@@ -203,12 +206,25 @@ fun CapsuleInputBar(
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
             unfocusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
-            disabledContainerColor = CapsuleUiColorTokens.surfaceInput().copy(alpha = 0.6f),
+            disabledContainerColor = CapsuleUiColorTokens.surfaceInput()
+                .copy(alpha = HomeStyleAlpha.emphasisSecondary),
             focusedBorderColor = accentColor,
-            unfocusedBorderColor = accentColor.copy(alpha = 0.42f),
+            unfocusedBorderColor = accentColor.copy(alpha = HomeStyleAlpha.borderOnAccent),
+            disabledBorderColor = HomeStylePalette.metaMuted.copy(
+                alpha = HomeStyleAlpha.chipBorderMuted,
+            ),
             cursorColor = accentColor,
             focusedLeadingIconColor = accentColor,
             unfocusedLeadingIconColor = accentColor.copy(alpha = 0.78f),
+            disabledTextColor = HomeStylePalette.emphasisOnPaper.copy(
+                alpha = HomeStyleAlpha.disabledOnStrongContent,
+            ),
+            disabledLabelColor = HomeStylePalette.emphasisOnPaper.copy(
+                alpha = HomeStyleAlpha.disabledOnStrongContent,
+            ),
+            disabledLeadingIconColor = HomeStylePalette.emphasisOnPaper.copy(
+                alpha = HomeStyleAlpha.disabledOnStrongContent,
+            ),
         ),
         label = { Text(label) },
         isError = isError,
@@ -236,7 +252,7 @@ fun CapsuleRecordButton(
     when (state) {
         CapsuleRecordButtonState.Idle -> {
             icon = Icons.Filled.Mic
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            tint = CapsuleUiColorTokens.textSecondary()
         }
         CapsuleRecordButtonState.Recording -> {
             icon = Icons.Filled.Stop
