@@ -3,8 +3,6 @@ package com.example.minddump.feature.flashnote.ui
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Build
-import android.net.Uri
-import android.widget.ImageView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
@@ -43,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +80,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -89,7 +89,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import com.example.minddump.R
 import com.example.minddump.core.ui.findActivityOrNull
@@ -231,8 +230,8 @@ fun FlashNoteListScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
         ) {
             if (showPermissionBanner) {
                 item {
@@ -638,95 +637,113 @@ private fun FlashNoteListRow(
     item: FlashNoteItem,
     onClick: () -> Unit,
 ) {
-    val dateFormat = remember {
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    val timeFormat = remember {
+        SimpleDateFormat("HH:mm", Locale.getDefault())
+    }
+    val monthDayFormat = remember {
+        SimpleDateFormat("M月d日", Locale.getDefault())
     }
     val firstLine = remember(item.content) {
         val line = item.content.lineSequence().firstOrNull()?.trim().orEmpty()
         if (line.isNotEmpty()) line else item.content.trim()
     }
     val typeKey = item.capsuleType ?: CapsuleTypeValues.ALL
-    val typeDotColor = capsuleTypeColor(typeKey)
-    val typeA11y = capsuleTypePickerChipA11y(typeKey)
+    val hasAttachment = !item.firstMediaUri.isNullOrBlank()
+    val total = item.todoTotalCount ?: 0
+    val done = item.todoCompletedCount ?: 0
+    val allDone = total > 0 && done == total
+    val statusColor = when {
+        item.contentMode == ContentModeValues.TODO && allDone -> Color(0xFF6F8A62)
+        item.contentMode == ContentModeValues.TODO -> capsuleTypeColor(CapsuleTypeValues.ORANGE)
+        else -> capsuleTypeColor(typeKey)
+    }
+    val clipBodyColor = statusColor.copy(alpha = 0.26f)
+    val clipBorderColor = statusColor.copy(alpha = 0.62f)
+    val clipLineColor = statusColor.copy(alpha = 0.82f)
+    val cardShape = RoundedCornerShape(10.dp)
+    val paperBorder = HomeStyleTokens.secondaryOnPaper.copy(alpha = 0.34f)
+    val timeInk = Color(0xFF9AA893)
+    val updatedDate = Instant.ofEpochMilli(item.updatedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    val today = LocalDate.now()
+    val dayLabel = when (updatedDate) {
+        today -> stringResource(R.string.capsule_list_header_today)
+        today.minusDays(1) -> stringResource(R.string.capsule_list_header_yesterday)
+        else -> monthDayFormat.format(Date(item.updatedAt))
+    }
+    val headerMeta =
+        "${dayLabel} ${timeFormat.format(Date(item.updatedAt))}  ${monthDayFormat.format(Date(item.updatedAt))}"
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .clickable(onClick = onClick),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .clip(cardShape)
+            .background(HomeStyleTokens.paper)
+            .border(width = 1.dp, color = paperBorder, shape = cardShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        val firstMediaUri = item.firstMediaUri
-        if (!firstMediaUri.isNullOrBlank()) {
-            Card(
-                modifier = Modifier.size(52.dp),
-                shape = MaterialTheme.shapes.small,
-                colors = CardDefaults.cardColors(
-                    containerColor = CapsuleUiColorTokens.surfaceInput(),
-                ),
-            ) {
-                AndroidView(
-                    factory = { context ->
-                        ImageView(context).apply {
-                            scaleType = ImageView.ScaleType.CENTER_CROP
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    update = { image ->
-                        image.contentDescription = null
-                        image.setImageURI(Uri.parse(firstMediaUri))
-                    },
-                )
-            }
-        }
         Box(
             modifier = Modifier
-                .padding(top = 4.dp)
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(typeDotColor)
-                .semantics { contentDescription = typeA11y },
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .align(Alignment.CenterStart)
+                .offset(x = (-16).dp)
+                .size(width = 9.dp, height = 26.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(clipBodyColor)
+                .border(1.dp, clipBorderColor, RoundedCornerShape(3.dp)),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = firstLine,
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.titleSmall,
-                color = CapsuleUiColorTokens.textPrimary(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Box(
+                modifier = Modifier
+                    .width(8.dp)
+                    .height(1.dp)
+                    .background(clipLineColor),
             )
-            Text(
-                text = dateFormat.format(Date(item.updatedAt)),
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.labelSmall,
-                color = CapsuleUiColorTokens.textPrimary()
-                    .copy(alpha = HomeStyleAlpha.emphasisSecondary),
-            )
-            if (item.contentMode == ContentModeValues.TODO) {
-                val total = item.todoTotalCount ?: 0
-                val done = item.todoCompletedCount ?: 0
-                val allDone = total > 0 && done == total
-                val label = if (allDone) {
-                    stringResource(R.string.todo_all_done)
-                } else {
-                    stringResource(R.string.todo_progress_format, done, total)
-                }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
                 Text(
-                    text = label,
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (allDone) {
-                        HomeStyleTokens.structuralAccent
-                    } else {
-                        CapsuleUiColorTokens.textPrimary()
-                            .copy(alpha = HomeStyleAlpha.emphasisSecondary)
-                    },
+                    text = headerMeta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = timeInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(HomeStyleTokens.divider.copy(alpha = 0.86f)),
+                )
+                Text(
+                    text = firstLine,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = HomeStyleTokens.primaryOnPaper,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Column(
+                modifier = Modifier.height(48.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                if (hasAttachment) {
+                    val attachmentA11y = stringResource(R.string.share_ingress_image_only_placeholder)
+                    Icon(
+                        imageVector = Icons.Filled.Image,
+                        contentDescription = attachmentA11y,
+                        modifier = Modifier.size(16.dp),
+                        tint = HomeStyleTokens.secondaryOnPaper.copy(alpha = 0.58f),
+                    )
+                }
             }
         }
     }
