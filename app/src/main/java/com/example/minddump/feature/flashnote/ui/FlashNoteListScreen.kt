@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -291,52 +292,54 @@ private fun CapsuleTypeFilterRow(
                 )
             } else {
                 val chipCd = capsuleTypeFilterChipA11y(typeKey)
-                val swatch = 22.dp
-                val iconInSwatch = swatch * 0.5f
-                FilterChip(
-                    selected = selected == typeKey,
-                    onClick = { onSelect(typeKey) },
-                    modifier = Modifier.semantics { contentDescription = chipCd },
-                    label = {
-                        key(typeKey) {
-                            val tooltipState = rememberTooltipState()
-                            TooltipBox(
-                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                                    TooltipAnchorPosition.Above,
-                                ),
-                                tooltip = {
-                                    PlainTooltip {
-                                        Text(
-                                            text = capsuleTypeSwatchTooltipText(typeKey),
-                                            style = MaterialTheme.typography.labelLarge,
-                                        )
-                                    }
-                                },
-                                state = tooltipState,
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(swatch),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .matchParentSize()
-                                            .clip(CircleShape)
-                                            .background(capsuleTypeColor(typeKey)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = capsuleTypeIcon(typeKey),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(iconInSwatch),
-                                            tint = capsuleSwatchIconTint(typeKey),
-                                        )
-                                    }
-                                }
+                val circleSize = 36.dp
+                val iconSize = circleSize * 0.5f
+                val isSelected = selected == typeKey
+                key(typeKey) {
+                    val tooltipState = rememberTooltipState()
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                            TooltipAnchorPosition.Above,
+                        ),
+                        tooltip = {
+                            PlainTooltip {
+                                Text(
+                                    text = capsuleTypeSwatchTooltipText(typeKey),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
+                        },
+                        state = tooltipState,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(circleSize)
+                                .clip(CircleShape)
+                                .semantics { contentDescription = chipCd }
+                                .background(capsuleTypeColor(typeKey))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            2.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            CircleShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable { onSelect(typeKey) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = capsuleTypeIcon(typeKey),
+                                contentDescription = null,
+                                modifier = Modifier.size(iconSize),
+                                tint = capsuleSwatchIconTint(typeKey),
+                            )
                         }
-                    },
-                )
+                    }
+                }
             }
         }
     }
