@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +22,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -59,9 +60,27 @@ import java.time.format.DateTimeFormatter
 private val EditorTopBarBrown = Color(0xFF5D4D43)
 private val EditorTopBarOnBrown = Color(0xFFF2F0EC)
 private val EditorMetaBarBg = Color(0xFFF8F5F0)
+/** Note sheet (FlashNote in-app editor); dropdown reads warmer than theme surface. */
+private val EditorDropdownMenuBg = Color(0xFFFDFBF7)
 private val EditorMetaMuted = Color(0xFF9E9E9E)
-private val EditorRtfBadgeBg = Color(0xFFE8D5B5)
 private val EditorRtfBadgeOn = Color(0xFF4A3B33)
+
+private val EditorMetaChipShape = RoundedCornerShape(10.dp)
+
+@Composable
+private fun EditorMetaChipSurface(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = EditorMetaChipShape,
+        color = Color.White.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
+    ) {
+        content()
+    }
+}
 
 @Composable
 fun EditorInAppChromeBars(
@@ -226,7 +245,6 @@ private fun EditorRecordMetaBar(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Box {
                 Box(
@@ -234,11 +252,7 @@ private fun EditorRecordMetaBar(
                         .semantics { contentDescription = typeStatusContentDescription }
                         .clickable { typeMenuExpanded = true },
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.White.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
-                    ) {
+                    EditorMetaChipSurface {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -257,6 +271,10 @@ private fun EditorRecordMetaBar(
                 DropdownMenu(
                     expanded = typeMenuExpanded,
                     onDismissRequest = { typeMenuExpanded = false },
+                    shape = EditorMetaChipShape,
+                    containerColor = EditorDropdownMenuBg,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 2.dp,
                 ) {
                     CapsuleTypesForSelection.forEach { typeKey ->
                         DropdownMenuItem(
@@ -270,23 +288,31 @@ private fun EditorRecordMetaBar(
                             leadingIcon = {
                                 EditorCapsuleTypeStatusSwatch(type = typeKey, size = 20.dp)
                             },
+                            colors = MenuDefaults.itemColors(
+                                textColor = EditorRtfBadgeOn,
+                                leadingIconColor = EditorRtfBadgeOn,
+                            ),
                         )
                     }
                 }
             }
-            Text(
-                text = timeCountDisplay,
-                fontSize = 12.sp,
-                color = EditorMetaMuted,
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = timeCountDisplay,
+                    fontSize = 12.sp,
+                    color = EditorMetaMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (showMarkdownModeToggle) {
                     EditorMarkdownModeToggle(
@@ -294,19 +320,31 @@ private fun EditorRecordMetaBar(
                         onPreviewSelected = onMarkdownPreviewChange,
                     )
                 }
-                IconButton(
-                    onClick = onVoiceToggle,
-                    enabled = voiceAvailable && !isSaving,
+                val micEnabled = voiceAvailable && !isSaving
+                val micTint = when {
+                    !micEnabled -> EditorMetaMuted.copy(alpha = 0.38f)
+                    isVoiceListening -> CapsuleUiColorTokens.State.Recording
+                    else -> EditorMetaMuted
+                }
+                val micCd = stringResource(R.string.capsule_voice_cd)
+                EditorMetaChipSurface(
+                    modifier = Modifier
+                        .clip(EditorMetaChipShape)
+                        .clickable(enabled = micEnabled, onClick = onVoiceToggle)
+                        .semantics { contentDescription = micCd }
+                        .alpha(if (micEnabled) 1f else 0.72f),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Mic,
-                        contentDescription = stringResource(R.string.capsule_voice_cd),
-                        tint = when {
-                            !voiceAvailable || isSaving -> EditorMetaMuted.copy(alpha = 0.38f)
-                            isVoiceListening -> CapsuleUiColorTokens.State.Recording
-                            else -> EditorMetaMuted
-                        },
-                    )
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = micTint,
+                        )
+                    }
                 }
             }
         }
@@ -328,25 +366,15 @@ private fun EditorMarkdownModeToggle(
             .semantics { this.contentDescription = contentDescription }
             .clickable { onPreviewSelected(!isPreview) },
     ) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = Color.White.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, EditorMetaMuted.copy(alpha = 0.45f)),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = currentLabel,
-                    fontSize = 12.sp,
-                    color = EditorRtfBadgeOn,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.size(18.dp))
-            }
+        EditorMetaChipSurface {
+            Text(
+                text = currentLabel,
+                fontSize = 12.sp,
+                color = EditorRtfBadgeOn,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
