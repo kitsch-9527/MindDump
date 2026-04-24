@@ -29,9 +29,8 @@ import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.editor.ui.EditorInAppChromeBars
+import com.example.minddump.feature.editor.ui.EditorTopBarBrownArgb
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
-
-private const val EditorStatusBarColor = 0xFF5D4D43.toInt()
 
 /**
  * In-app capture / editor: permissions, autosave wiring, and [CapsuleNoteEditorLayout].
@@ -52,7 +51,7 @@ fun FlashNoteInAppEditorScaffold(
         val activity = context.findActivityOrNull()
         val window = activity?.window
         if (window != null) {
-            window.statusBarColor = EditorStatusBarColor
+            window.statusBarColor = EditorTopBarBrownArgb
             WindowCompat.getInsetsController(window, window.decorView)?.isAppearanceLightStatusBars = false
         }
         onDispose {

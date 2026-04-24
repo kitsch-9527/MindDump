@@ -7,9 +7,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +63,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val EditorTopBarBrown = Color(0xFF5D4D43)
+/** Matches [EditorTopBarBrown] for [android.view.Window.statusBarColor] on the in-app editor route. */
+internal val EditorTopBarBrownArgb = 0xFF5D4D43.toInt()
+
 private val EditorTopBarOnBrown = Color(0xFFF2F0EC)
 private val EditorMetaBarBg = Color(0xFFF8F5F0)
 /** Note sheet (FlashNote in-app editor); dropdown reads warmer than theme surface. */
@@ -141,13 +149,21 @@ private fun EditorInAppTopBar(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(EditorTopBarOnBrown.copy(alpha = 0.18f)),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = onNavigateBack,
@@ -203,6 +219,7 @@ private fun EditorInAppTopBar(
                         tint = iconTint,
                     )
                 }
+            }
             }
         }
     }

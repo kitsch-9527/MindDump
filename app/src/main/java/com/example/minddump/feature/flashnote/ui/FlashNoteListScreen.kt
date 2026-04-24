@@ -1,5 +1,7 @@
 package com.example.minddump.feature.flashnote.ui
 
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.net.Uri
 import android.widget.ImageView
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +30,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -56,11 +62,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -74,7 +82,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import com.example.minddump.R
+import com.example.minddump.core.ui.findActivityOrNull
+import com.example.minddump.feature.editor.ui.EditorTopBarBrownArgb
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForFilter
@@ -122,6 +133,24 @@ fun FlashNoteListScreen(
     showCapsuleManagement: Boolean = false,
     onOpenTrash: () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    DisposableEffect(context) {
+        val activity = context.findActivityOrNull()
+        val window = activity?.window
+        if (window != null) {
+            window.statusBarColor = EditorTopBarBrownArgb
+            WindowCompat.getInsetsController(window, window.decorView)?.isAppearanceLightStatusBars = false
+        }
+        onDispose {
+            if (window != null) {
+                val nightMode =
+                    (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                window.statusBarColor = AndroidColor.TRANSPARENT
+                WindowCompat.getInsetsController(window, window.decorView)?.isAppearanceLightStatusBars = !nightMode
+            }
+        }
+    }
     val overlayDenied = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !hasOverlayPermission
     val showPermissionBanner = !isAccessibilityEnabled || overlayDenied || autostartNeedsAttention
     val listRows = remember(items) { buildGroupedListRows(items) }
@@ -129,30 +158,46 @@ fun FlashNoteListScreen(
     Scaffold(
         containerColor = HomeListCanvasColor,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.capsule_list_title)) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = HomeTopBarBrown,
-                    titleContentColor = HomeTopBarOnBrown,
-                    actionIconContentColor = HomeTopBarOnBrown,
-                ),
-                actions = {
-                    if (showCapsuleManagement) {
-                        IconButton(onClick = onOpenTrash) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(HomeTopBarBrown),
+            ) {
+                Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(HomeTopBarOnBrown.copy(alpha = 0.18f)),
+                )
+                TopAppBar(
+                    title = { Text(stringResource(R.string.capsule_list_title)) },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                        titleContentColor = HomeTopBarOnBrown,
+                        actionIconContentColor = HomeTopBarOnBrown,
+                        navigationIconContentColor = HomeTopBarOnBrown,
+                    ),
+                    windowInsets = WindowInsets(),
+                    actions = {
+                        if (showCapsuleManagement) {
+                            IconButton(onClick = onOpenTrash) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteSweep,
+                                    contentDescription = stringResource(R.string.capsule_trash_open_cd),
+                                )
+                            }
+                        }
+                        IconButton(onClick = onOpenSettings) {
                             Icon(
-                                imageVector = Icons.Filled.DeleteSweep,
-                                contentDescription = stringResource(R.string.capsule_trash_open_cd),
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = stringResource(R.string.home_settings_cd),
                             )
                         }
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = stringResource(R.string.home_settings_cd),
-                        )
-                    }
-                },
-            )
+                    },
+                )
+            }
         },
         floatingActionButton = {
             FloatingActionButton(
