@@ -359,7 +359,7 @@ fun AppNavHost(
                 },
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                 onOpenNote = { id ->
-                    navController.navigate(buildEditorRoute(id))
+                    navController.navigate(buildEditorRoute(id, preview = true))
                 },
                 onDeleteNote = { id -> listVm.deleteNote(id) },
                 onAddNote = {
