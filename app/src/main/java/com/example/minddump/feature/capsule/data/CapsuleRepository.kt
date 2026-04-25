@@ -306,6 +306,16 @@ class CapsuleRepository(
             rows.associate { it.capsuleId to it.uri }
         }
 
+    /**
+     * Active NOTE media grouped by capsule id, keyed by persisted markdown token (`mediaId` string).
+     */
+    fun observeActiveMediaTokenUriMaps(): Flow<Map<Long, Map<String, String>>> =
+        mediaItemDao.observeMediaForActiveCapsules().map { rows ->
+            rows.groupBy { it.capsuleId }.mapValues { (_, mediaRows) ->
+                mediaRows.associate { it.mediaId.toString() to it.uri }
+            }
+        }
+
     suspend fun listMediaItemsSync(capsuleId: Long): List<CapsuleMediaItem> = withContext(Dispatchers.IO) {
         mediaItemDao.listByCapsuleIdSync(capsuleId).map { it.toDomain() }
     }

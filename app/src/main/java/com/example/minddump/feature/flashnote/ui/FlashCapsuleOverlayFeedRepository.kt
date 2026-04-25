@@ -28,6 +28,7 @@ class FlashCapsuleOverlayFeedRepository(
             remindersForCurrentWindow,
             capsuleRepository.observeActiveTodoItemsByCapsule(),
             capsuleRepository.observeActiveFirstMediaUris(),
+            capsuleRepository.observeActiveMediaTokenUriMaps(),
             ::mergeOverlayCapsuleItems,
         )
     }

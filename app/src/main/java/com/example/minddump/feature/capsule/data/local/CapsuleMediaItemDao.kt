@@ -37,4 +37,15 @@ interface CapsuleMediaItemDao {
         """,
     )
     fun observeFirstMediaForActiveCapsules(): Flow<List<CapsuleFirstMediaRow>>
+
+    @Query(
+        """
+        SELECT m.capsuleId AS capsuleId, m.id AS mediaId, m.uri AS uri
+        FROM capsule_media_items m
+        INNER JOIN flash_capsules c ON c.id = m.capsuleId
+        WHERE c.deletedAt IS NULL
+        ORDER BY m.capsuleId ASC, m.sortOrder ASC, m.id ASC
+        """,
+    )
+    fun observeMediaForActiveCapsules(): Flow<List<CapsuleActiveMediaRow>>
 }

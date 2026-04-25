@@ -50,6 +50,7 @@ internal fun mergeOverlayCapsuleItems(
     upcomingActiveReminders: List<ReminderEntity>,
     todoByCapsule: Map<Long, List<TodoItem>> = emptyMap(),
     firstMediaByCapsule: Map<Long, String> = emptyMap(),
+    mediaTokenUriByCapsule: Map<Long, Map<String, String>> = emptyMap(),
 ): List<OverlayCapsuleItem> {
     if (capsules.isEmpty()) return emptyList()
     val activeIds = capsules.map { it.id }.toHashSet()
@@ -83,7 +84,10 @@ internal fun mergeOverlayCapsuleItems(
             }
         return OverlayCapsuleItem(
             capsuleId = id,
-            content = content,
+            content = MarkdownMediaAdapter.materializeDisplayMarkdown(
+                markdown = content,
+                tokenToUri = mediaTokenUriByCapsule[id].orEmpty(),
+            ),
             contentMode = contentMode,
             capsuleType = capsuleType,
             inputMethod = inputMethod,
