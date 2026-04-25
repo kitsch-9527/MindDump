@@ -46,6 +46,9 @@ fun TriggerSettingsScreen(
     onTriggerKeyChanged: (VolumeTriggerKey) -> Unit,
     onThresholdChanged: (Long) -> Unit,
     onVolumeHoldAutorecordArmChanged: (Long) -> Unit,
+    onAutoCleanupImagesChanged: (Boolean) -> Unit,
+    onManualCleanupImagesClick: () -> Unit,
+    isManualCleanupInProgress: Boolean,
     onOpenAccessibilitySettings: () -> Unit,
     onShowFallbackEntry: () -> Unit,
     bootRecoveryState: BootRecoveryState,
@@ -208,6 +211,39 @@ fun TriggerSettingsScreen(
                     text = if (isAccessibilityEnabled) "辅助功能状态: 已开启" else "辅助功能状态: 未开启",
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_media_cleanup_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.settings_media_cleanup_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.settings_media_cleanup_auto_delete_label))
+                    Switch(
+                        checked = settings.autoCleanupImages,
+                        onCheckedChange = onAutoCleanupImagesChanged
+                    )
+                }
+                Button(
+                    onClick = onManualCleanupImagesClick,
+                    enabled = !isManualCleanupInProgress,
+                ) {
+                    Text(stringResource(R.string.settings_media_cleanup_manual_button))
+                }
             }
         }
 

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuDefaults
@@ -90,6 +91,7 @@ fun EditorInAppChromeBars(
     modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
     onPickImages: (() -> Unit)?,
+    onExportNote: (() -> Unit)?,
     onDoneClick: () -> Unit,
     isSaving: Boolean,
     canUseImagePick: Boolean,
@@ -109,6 +111,7 @@ fun EditorInAppChromeBars(
         EditorInAppTopBar(
             onNavigateBack = onNavigateBack,
             onPickImages = onPickImages,
+            onExportNote = onExportNote,
             onDoneClick = onDoneClick,
             isSaving = isSaving,
             canUseImagePick = canUseImagePick,
@@ -133,6 +136,7 @@ fun EditorInAppChromeBars(
 private fun EditorInAppTopBar(
     onNavigateBack: () -> Unit,
     onPickImages: (() -> Unit)?,
+    onExportNote: (() -> Unit)?,
     onDoneClick: () -> Unit,
     isSaving: Boolean,
     canUseImagePick: Boolean,
@@ -205,6 +209,18 @@ private fun EditorInAppTopBar(
                             } else {
                                 iconTint.copy(alpha = HomeStyleAlpha.disabledOnStrongContent)
                             },
+                        )
+                    }
+                }
+                if (onExportNote != null) {
+                    IconButton(
+                        onClick = { if (!isSaving) onExportNote() },
+                        enabled = !isSaving,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = stringResource(R.string.editor_top_export_cd),
+                            tint = iconTint,
                         )
                     }
                 }

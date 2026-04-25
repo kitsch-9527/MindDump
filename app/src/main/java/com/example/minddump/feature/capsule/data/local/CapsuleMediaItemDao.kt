@@ -14,6 +14,12 @@ interface CapsuleMediaItemDao {
     @Query("SELECT * FROM capsule_media_items WHERE capsuleId = :capsuleId ORDER BY sortOrder ASC, id ASC")
     fun listByCapsuleIdSync(capsuleId: Long): List<CapsuleMediaItemEntity>
 
+    @Query("SELECT * FROM capsule_media_items WHERE id = :id")
+    fun getById(id: Long): CapsuleMediaItemEntity?
+
+    @Query("SELECT COUNT(*) FROM capsule_media_items WHERE uri = :uri")
+    fun countByUri(uri: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertAll(items: List<CapsuleMediaItemEntity>): List<Long>
 

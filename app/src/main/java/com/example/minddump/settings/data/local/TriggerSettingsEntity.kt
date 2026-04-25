@@ -12,6 +12,8 @@ data class TriggerSettingsEntity(
     val volumeTriggerKey: String = "volume_down",
     /** 0 = do not auto-start hold-to-record after volume long-press overlay opens. */
     val volumeHoldAutorecordArmMs: Long = 0L,
+    /** true = remove local image files when no capsule references remain. */
+    val autoCleanupImages: Boolean = true,
 )
 
 const val SINGLETON_SETTINGS_ID = 1

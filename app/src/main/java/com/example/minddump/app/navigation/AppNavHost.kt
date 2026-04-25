@@ -210,6 +210,7 @@ fun AppNavHost(
             var autostartCheckResult by remember {
                 mutableStateOf(AutostartPermissionHelper.check(context))
             }
+            var isManualCleanupInProgress by remember { mutableStateOf(false) }
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     if (event == Lifecycle.Event.ON_RESUME) {
@@ -246,6 +247,29 @@ fun AppNavHost(
                         settingsStore.setVolumeHoldAutorecordArmMs(armMs)
                     }
                 },
+                onAutoCleanupImagesChanged = { enabled ->
+                    coroutineScope.launch {
+                        settingsStore.setAutoCleanupImages(enabled)
+                    }
+                },
+                onManualCleanupImagesClick = {
+                    if (isManualCleanupInProgress) return@TriggerSettingsScreen
+                    coroutineScope.launch {
+                        isManualCleanupInProgress = true
+                        try {
+                            val deleted = AppModule.capsuleRepository.cleanupOrphanLocalAttachmentFiles()
+                            val msg = if (deleted > 0) {
+                                context.getString(R.string.settings_media_cleanup_done_count, deleted)
+                            } else {
+                                context.getString(R.string.settings_media_cleanup_done_empty)
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        } finally {
+                            isManualCleanupInProgress = false
+                        }
+                    }
+                },
+                isManualCleanupInProgress = isManualCleanupInProgress,
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onShowFallbackEntry = onShowFallbackEntry,
                 bootRecoveryState = bootRecoveryState,

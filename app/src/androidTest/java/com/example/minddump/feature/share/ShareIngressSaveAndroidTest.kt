@@ -42,7 +42,7 @@ class ShareIngressSaveAndroidTest {
     }
 
     private fun gateway(): CapsuleNoteGateway {
-        val repo = CapsuleRepository(db, db.flashCapsuleDao(), db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, db.flashCapsuleDao(), db.todoItemDao(), db.capsuleMediaItemDao(), app.filesDir)
         return DefaultCapsuleNoteGateway(repo)
     }
 

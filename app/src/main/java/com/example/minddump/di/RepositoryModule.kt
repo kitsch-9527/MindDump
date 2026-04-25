@@ -13,6 +13,7 @@ import com.example.minddump.feature.flashnote.data.FlashNoteRepository
 import com.example.minddump.feature.flashnote.data.local.FlashNoteDao
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
 import com.example.minddump.feature.flashnote.ui.MarkwonFactory
+import com.example.minddump.settings.data.local.SINGLETON_SETTINGS_ID
 import com.example.minddump.trigger.data.TriggerRouterImpl
 import com.example.minddump.trigger.domain.TriggerRouter
 
@@ -49,13 +50,20 @@ object RepositoryModule {
     fun provideFlashNoteRepository(context: Context): FlashNoteRepository =
         FlashNoteRepository(provideFlashNoteDao(context))
 
-    fun provideCapsuleRepository(context: Context): CapsuleRepository =
-        CapsuleRepository(
-            provideMindDumpDatabase(context),
-            provideFlashCapsuleDao(context),
-            provideTodoItemDao(context),
-            provideCapsuleMediaItemDao(context),
+    fun provideCapsuleRepository(context: Context): CapsuleRepository {
+        val app = context.applicationContext
+        val db = provideMindDumpDatabase(app)
+        return CapsuleRepository(
+            db,
+            db.flashCapsuleDao(),
+            db.todoItemDao(),
+            db.capsuleMediaItemDao(),
+            app.filesDir,
+            shouldAutoCleanupImages = {
+                db.triggerSettingsDao().getById(SINGLETON_SETTINGS_ID)?.autoCleanupImages ?: true
+            },
         )
+    }
 
     fun provideReminderScheduler(context: Context): ReminderScheduler =
         ReminderScheduler(context.applicationContext)

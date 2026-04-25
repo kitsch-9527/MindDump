@@ -2,7 +2,6 @@ package com.example.minddump.feature.flashnote.ui
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -42,12 +41,12 @@ import com.example.minddump.feature.quickinput.SherpaOfflineVoiceCapture
 import com.example.minddump.feature.quickinput.VoiceRecognitionManager
 import com.example.minddump.feature.quickinput.VoiceRecordingPcmToWav
 import com.example.minddump.feature.quickinput.VoiceRecordingWaveformDecoder
+import com.example.minddump.feature.share.data.AttachmentLocalStore
 import com.example.minddump.settings.speech.SherpaOnnxModelInstaller
 import com.example.minddump.settings.MAX_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.trigger.data.VolumeHoldVoiceNotifier
 import com.example.minddump.settings.DEFAULT_VOLUME_IDLE_AUTOSAVE_MS
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -344,6 +343,7 @@ class FlashNoteViewModel(
     val saveSucceeded: SharedFlow<Unit> = _saveSucceeded.asSharedFlow()
 
     private val overlaySaveMutex = Mutex()
+    private val mediaImportMutex = Mutex()
     private var overlayAutoSaveJob: Job? = null
     private var overlayVolumeIdleAutosaveJob: Job? = null
     private var navEditAutoSaveJob: Job? = null
@@ -432,10 +432,12 @@ class FlashNoteViewModel(
             _todoRows.value = emptyList()
             val mediaItems = mediaPrefetched
                 ?: capsuleGatewayOrNull()?.listMediaItemsSync(capsule.id).orEmpty()
+            val referencedTokens = MarkdownMediaAdapter.orderedDistinctTokens(capsule.content).toSet()
             _noteMediaItems.value = mediaItems.mapIndexed { index, media ->
+                val attachmentPath = MarkdownMediaAdapter.relativeAttachmentPathFromStoredUri(media.uri)
                 FlashMediaEditorItem(
                     id = media.id,
-                    tempRef = null,
+                    tempRef = attachmentPath?.takeIf { it in referencedTokens },
                     uri = media.uri,
                     mimeType = media.mimeType,
                     sortOrder = index,
@@ -886,6 +888,7 @@ class FlashNoteViewModel(
     fun onDraftChange(text: String) {
         if (_editorMode.value == ContentModeValues.TODO) return
         _draft.value = text
+        syncMediaItemsToDraftReferences(text)
         _errorMessage.value = null
         if (overlaySourceLabel != null) {
             scheduleOverlayDebouncedSave()
@@ -901,44 +904,59 @@ class FlashNoteViewModel(
             return
         }
         if (uris.isEmpty()) return
-        val resolver = getApplication<Application>().contentResolver
-        val existing = _noteMediaItems.value
-        val additions = uris.mapIndexed { index, uri ->
-            runCatching {
-                resolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+        val app = getApplication<Application>()
+        val store = AttachmentLocalStore(app)
+        viewModelScope.launch {
+            mediaImportMutex.withLock {
+                val existing = _noteMediaItems.value
+                val additions = withContext(Dispatchers.IO) {
+                    buildList {
+                        for (uri in uris) {
+                            store.importFromUri(uri).fold(
+                                onSuccess = { data ->
+                                    val nextOrder = existing.size + size
+                                    add(
+                                        FlashMediaEditorItem(
+                                            id = null,
+                                            tempRef = data.relativePath,
+                                            uri = data.fileUri,
+                                            mimeType = data.mimeType,
+                                            sortOrder = nextOrder,
+                                            isPersisted = false,
+                                            altText = "图片${nextOrder + 1}",
+                                            sizeBytes = data.sizeBytes,
+                                        ),
+                                    )
+                                },
+                                onFailure = { e ->
+                                    Log.w(TAG, "import media failed for $uri", e)
+                                },
+                            )
+                        }
+                    }
+                }
+                if (additions.isEmpty()) {
+                    return@withLock
+                }
+                _noteMediaItems.value = (existing + additions).mapIndexed { idx, item ->
+                    item.copy(sortOrder = idx)
+                }
+                additions.forEach { item ->
+                    val token = item.tempRef ?: return@forEach
+                    insertMarkdownMediaReference(token, item.altText)
+                }
+                _errorMessage.value = null
+                if (overlaySourceLabel != null) {
+                    scheduleOverlayDebouncedSave()
+                    scheduleVolumeKeyIdleAutosaveIfNeeded()
+                }
+                scheduleNavEditAutoSaveIfNeeded()
             }
-            val nextOrder = existing.size + index
-            val altText = "图片${nextOrder + 1}"
-            FlashMediaEditorItem(
-                id = null,
-                tempRef = "temp-${UUID.randomUUID()}",
-                uri = uri.toString(),
-                mimeType = resolver.getType(uri) ?: "image/*",
-                sortOrder = nextOrder,
-                isPersisted = false,
-                altText = altText,
-            )
         }
-        _noteMediaItems.value = (existing + additions).mapIndexed { idx, item ->
-            item.copy(sortOrder = idx)
-        }
-        additions.forEach { item ->
-            val token = item.tempRef ?: return@forEach
-            insertMarkdownMediaReference(token, item.altText)
-        }
-        _errorMessage.value = null
-        if (overlaySourceLabel != null) {
-            scheduleOverlayDebouncedSave()
-            scheduleVolumeKeyIdleAutosaveIfNeeded()
-        }
-        scheduleNavEditAutoSaveIfNeeded()
     }
 
     fun onRemoveMedia(item: FlashMediaEditorItem) {
-        val token = item.id?.toString() ?: item.tempRef ?: return
+        val token = item.tempRef?.takeIf { it.isNotBlank() } ?: item.id?.toString() ?: return
         _noteMediaItems.value = _noteMediaItems.value
             .filterNot { it.id == item.id && it.tempRef == item.tempRef && it.uri == item.uri }
             .mapIndexed { index, media -> media.copy(sortOrder = index) }
@@ -1000,7 +1018,23 @@ class FlashNoteViewModel(
     }
 
     private fun mediaToken(item: FlashMediaEditorItem): String? =
-        item.id?.toString() ?: item.tempRef?.takeIf { it.isNotBlank() }
+        item.tempRef?.takeIf { it.isNotBlank() } ?: item.id?.toString()
+
+    private fun syncMediaItemsToDraftReferences(markdown: String) {
+        val orderedTokens = MarkdownMediaAdapter.orderedDistinctTokens(markdown)
+        val tokens = orderedTokens.toSet()
+        val current = _noteMediaItems.value
+        if (current.isEmpty()) return
+        val filtered = current.filter { item ->
+            val token = mediaToken(item) ?: return@filter false
+            token in tokens
+        }
+        if (filtered.size != current.size) {
+            _noteMediaItems.value = filtered.mapIndexed { index, item ->
+                item.copy(sortOrder = index)
+            }
+        }
+    }
 
     private fun syncDraftFromTodoRows() {
         _draft.value = _todoRows.value.joinToString("\n") { it.text }
@@ -1161,7 +1195,7 @@ class FlashNoteViewModel(
             "mode=$mode;type=$type;rows=$rowsFingerprint"
         } else {
             val mediaFingerprint = _noteMediaItems.value.joinToString(separator = "|") { item ->
-                val token = item.id?.toString() ?: item.tempRef.orEmpty()
+                val token = item.tempRef?.takeIf { it.isNotBlank() } ?: item.id?.toString().orEmpty()
                 "${item.uri}#$token#${item.sortOrder}"
             }
             "mode=$mode;type=$type;draft=${_draft.value.trim()};media=$mediaFingerprint"

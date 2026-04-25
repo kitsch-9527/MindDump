@@ -14,7 +14,6 @@ ksp = "2.2.10-2.0.2"
 desugarJdkLibs = "2.1.5"
 markwon = "4.6.2"
 coil = "2.7.0"
-jetbrainsMarkdown = "0.7.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -48,7 +47,6 @@ markwon-strikethrough = { group = "io.noties.markwon", name = "ext-strikethrough
 markwon-tasklist = { group = "io.noties.markwon", name = "ext-tasklist", version.ref = "markwon" }
 coil = { group = "io.coil-kt", name = "coil", version.ref = "coil" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
-jetbrains-markdown = { group = "org.jetbrains", name = "markdown", version.ref = "jetbrainsMarkdown" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

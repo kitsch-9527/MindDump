@@ -49,6 +49,8 @@ data class TriggerSettings(
      * used. 0 disables automatic recording (default).
      */
     val volumeHoldAutorecordArmMs: Long = DEFAULT_VOLUME_HOLD_AUTORECORD_ARM_MS,
+    /** If true, unreferenced local image files under app attachments are deleted automatically. */
+    val autoCleanupImages: Boolean = true,
 )
 
 class TriggerSettingsStore(
@@ -88,6 +90,12 @@ class TriggerSettingsStore(
         }
     }
 
+    suspend fun setAutoCleanupImages(enabled: Boolean) {
+        updateSettings { current ->
+            current.copy(autoCleanupImages = enabled)
+        }
+    }
+
     private suspend fun updateSettings(transform: (TriggerSettings) -> TriggerSettings) {
         withContext(Dispatchers.IO) {
             val current = dao.getById(SINGLETON_SETTINGS_ID)?.toDomain() ?: TriggerSettings()
@@ -105,6 +113,7 @@ private fun TriggerSettingsEntity.toDomain(): TriggerSettings = TriggerSettings(
     ),
     volumeTriggerKey = VolumeTriggerKey.fromDbValue(volumeTriggerKey),
     volumeHoldAutorecordArmMs = volumeHoldAutorecordArmMs.coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS),
+    autoCleanupImages = autoCleanupImages,
 )
 
 private fun TriggerSettings.toEntity(): TriggerSettingsEntity = TriggerSettingsEntity(
@@ -115,4 +124,5 @@ private fun TriggerSettings.toEntity(): TriggerSettingsEntity = TriggerSettingsE
     ),
     volumeTriggerKey = volumeTriggerKey.dbValue,
     volumeHoldAutorecordArmMs = volumeHoldAutorecordArmMs.coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS),
+    autoCleanupImages = autoCleanupImages,
 )

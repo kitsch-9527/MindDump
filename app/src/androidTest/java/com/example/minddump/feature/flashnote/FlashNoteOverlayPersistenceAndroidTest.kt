@@ -52,7 +52,7 @@ class FlashNoteOverlayPersistenceAndroidTest {
     }
 
     private fun capsuleRepo(): CapsuleRepository =
-        CapsuleRepository(db, db.flashCapsuleDao(), db.todoItemDao(), db.capsuleMediaItemDao())
+        CapsuleRepository(db, db.flashCapsuleDao(), db.todoItemDao(), db.capsuleMediaItemDao(), app.filesDir)
 
     private data class CapsuleNoteDeps(
         val gateway: CapsuleNoteGateway,

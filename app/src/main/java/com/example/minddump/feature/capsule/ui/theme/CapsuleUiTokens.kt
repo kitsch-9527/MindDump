@@ -111,16 +111,6 @@ object CapsuleOverlayStylePalette {
         HomeStylePalette.topBarContent.copy(alpha = 0.92f)
 }
 
-/** Notepad-line editor: syntax highlight keys used by Android [android.widget.EditText] styling. */
-object NotepadMarkdownSyntaxColors {
-    val heading: Color = Color(0xFF47627F)
-    val marker: Color = Color(0xFF8B6B4E)
-    val emphasis: Color = Color(0xFF8D4A57)
-    val quote: Color = Color(0xFF5A7A68)
-    val link: Color = Color(0xFF3D6C9A)
-    val code: Color = Color(0xFF7A5B2A)
-}
-
 /**
  * Centralized design tokens for capsule UI.
  *

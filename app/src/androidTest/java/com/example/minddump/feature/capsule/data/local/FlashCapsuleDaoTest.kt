@@ -7,6 +7,7 @@ import com.example.minddump.feature.capsule.data.CapsuleRepository
 import com.example.minddump.feature.capsule.data.MediaDraft
 import com.example.minddump.feature.capsule.data.TodoLineDraft
 import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -25,10 +26,12 @@ class FlashCapsuleDaoTest {
     private lateinit var db: MindDumpDatabase
     private lateinit var capsuleDao: FlashCapsuleDao
     private lateinit var reminderDao: ReminderDao
+    private lateinit var repoFilesDir: File
 
     @Before
     fun setup() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        repoFilesDir = context.filesDir
         db = Room.inMemoryDatabaseBuilder(context, MindDumpDatabase::class.java).build()
         capsuleDao = db.flashCapsuleDao()
         reminderDao = db.reminderDao()
@@ -127,7 +130,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertNew_rejectsBlank() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         assertTrue(repo.insertNew("  \n", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "app").isFailure)
     }
 
@@ -182,7 +185,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertNew_persists() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val before = System.currentTimeMillis()
         val result = repo.insertNew(
             "body",
@@ -203,7 +206,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertTodoCapsule_splitsLinesAndCreatesTodoItems() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val result = repo.insertTodoCapsule(
             rawContent = "买牛奶\n  \n交电费\n 给医生打电话 ",
             capsuleType = CapsuleTypeValues.YELLOW,
@@ -223,7 +226,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_convertTodoCapsuleToNote_mergesPlainLinesWithoutCheckboxMarkers() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val result = repo.insertTodoCapsule(
             rawContent = "任务A\n任务B",
             capsuleType = CapsuleTypeValues.GREEN,
@@ -244,7 +247,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_upsertNoteWithMedia_rewritesTempMarkdownRefsToPersistedIdsAndValidationPasses() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val tempToken = "temp-androidtest-1"
         val markdown = "Intro ![shot](minddump-media://$tempToken) tail"
         val result = repo.upsertNoteWithMedia(
@@ -274,7 +277,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_validateMarkdownMediaReferences_failsWhenTokenIsNotNumericId() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val capsuleId = repo.insertNew(
             "plain note",
             CapsuleTypeValues.GREEN,
@@ -294,7 +297,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_validateMarkdownMediaReferences_failsWhenReferencedIdNotInCapsuleMedia() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val capsuleId = repo.insertNew(
             "plain note",
             CapsuleTypeValues.BLUE,
@@ -314,7 +317,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_upsertNoteWithMedia_rollsBackWhenInvalidReferenceDetected() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val beforeCapsules = capsuleDao.observeActiveDesc().first().size
         val result = repo.upsertNoteWithMedia(
             id = null,
@@ -342,7 +345,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_replaceTodoItems_clearsPersistedMediaRows() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val tempToken = "temp-to-todo-1"
         val capsuleId = repo.upsertNoteWithMedia(
             id = null,
@@ -379,7 +382,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_replaceTodoItems_failsWhenTodoLineContainsMinddumpMediaRef() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val capsuleId = repo.insertNew(
             "plain note",
             CapsuleTypeValues.GREEN,
@@ -407,7 +410,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_insertTodoCapsule_lines_failsWhenLineContainsMinddumpMediaRef() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val result = repo.insertTodoCapsule(
             lines = listOf(
                 TodoLineDraft(
@@ -428,7 +431,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_upsertNoteWithMedia_updateRollback_keepsPreviousStateWhenValidationFails() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val tempToken = "temp-update-rollback-1"
         val capsuleId = repo.upsertNoteWithMedia(
             id = null,
@@ -478,7 +481,7 @@ class FlashCapsuleDaoTest {
 
     @Test
     fun repository_replaceMediaItems_failsInTodoModeWithTodoModeMediaNotSupported() = runBlocking {
-        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao())
+        val repo = CapsuleRepository(db, capsuleDao, db.todoItemDao(), db.capsuleMediaItemDao(), repoFilesDir)
         val todoCapsuleId = repo.insertTodoCapsule(
             rawContent = "single todo line",
             capsuleType = CapsuleTypeValues.YELLOW,

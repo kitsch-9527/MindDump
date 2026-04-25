@@ -35,6 +35,9 @@ interface FlashCapsuleDao {
     @Query("DELETE FROM flash_capsules WHERE deletedAt IS NOT NULL AND deletedAt < :cutoffMillis")
     fun purgeSoftDeletedBefore(cutoffMillis: Long): Int
 
+    @Query("SELECT id FROM flash_capsules WHERE deletedAt IS NOT NULL AND deletedAt < :cutoffMillis")
+    fun listIdsSoftDeletedBefore(cutoffMillis: Long): List<Long>
+
     @Query(
         """
         UPDATE flash_capsules

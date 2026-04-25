@@ -3,4 +3,10 @@
     <cache-path
         name="flashnote_camera"
         path="flashnote_camera" />
+    <cache-path
+        name="note_exports"
+        path="note_exports" />
+    <files-path
+        name="attachments"
+        path="attachments" />
 </paths>

@@ -7,27 +7,50 @@ internal data class MarkdownMediaRef(
 )
 
 /**
- * Centralized NOTE-mode markdown/media bridge.
- *
- * This keeps the `minddump-media://<token>` protocol in one place so ViewModel and editor UI
- * share exactly the same parsing/removal behavior.
+ * NOTE-mode markdown bridge: Obsidian-style image wikilinks `![[attachments/...]]`
+ * plus legacy `![alt](minddump-media://<idOrTemp>)` for existing stored content.
  */
 internal object MarkdownMediaAdapter {
-    private val mediaRefRegex = Regex("!\\[([^\\]]*)\\]\\(minddump-media://([^\\)]+)\\)")
+
+    private val wikilinkImageRegex = Regex("!\\[\\[(attachments/[^\\]]+)\\]\\]")
+    private val legacyMediaRefRegex = Regex("!\\[([^\\]]*)\\]\\(minddump-media://([^\\)]+)\\)")
     private val genericImageRegex = Regex("!\\[([^\\]]*)\\]\\(([^\\)]+)\\)")
 
-    fun parseRefs(markdown: String): List<MarkdownMediaRef> =
-        mediaRefRegex.findAll(markdown).map { match ->
+    /**
+     * If [uriString] is a `file:` URI under app files whose path includes `/attachments/`,
+     * returns the relative key `attachments/...`; otherwise null.
+     */
+    fun relativeAttachmentPathFromStoredUri(uriString: String): String? {
+        val u = uriString.trim()
+        if (u.isEmpty()) return null
+        if (!u.startsWith("file:")) return null
+        val idx = u.indexOf("/attachments/")
+        if (idx < 0) return null
+        return u.substring(idx + 1)
+    }
+
+    fun parseRefs(markdown: String): List<MarkdownMediaRef> {
+        val w = wikilinkImageRegex.findAll(markdown).map { match ->
+            val path = match.groupValues[1].trim()
+            MarkdownMediaRef(
+                altText = "",
+                token = path,
+                matchRange = match.range,
+            )
+        }
+        val l = legacyMediaRefRegex.findAll(markdown).map { match ->
             MarkdownMediaRef(
                 altText = match.groupValues[1],
                 token = match.groupValues[2].trim(),
                 matchRange = match.range,
             )
-        }.toList()
+        }
+        return (w + l).sortedBy { it.matchRange.first }.toList()
+    }
 
     fun appendReference(markdown: String, token: String, altText: String): String {
         val trimmed = markdown.trimEnd()
-        val snippet = buildImageSnippet(token = token, altText = altText)
+        val snippet = buildPersistedImageSnippet(token = token, altText = altText)
         return if (trimmed.isBlank()) {
             snippet
         } else {
@@ -36,14 +59,18 @@ internal object MarkdownMediaAdapter {
     }
 
     fun removeReferencesByToken(markdown: String, token: String): String {
-        val escapedToken = Regex.escape(token)
-        val tokenRegex = Regex("!\\[[^\\]]*\\]\\(minddump-media://$escapedToken\\)\\n?")
-        return markdown.replace(tokenRegex, "").trimEnd()
+        val escaped = Regex.escape(token)
+        val w = Regex("!\\[\\[$escaped\\]\\]\\n?")
+        var out = w.replace(markdown, "")
+        val leg = Regex("!\\[[^\\]]*\\]\\(minddump-media://$escaped\\)\\n?")
+        out = leg.replace(out, "")
+        return out.trimEnd()
     }
 
     fun clearAllReferences(markdown: String): String {
-        val allRefsRegex = Regex("!\\[[^\\]]*\\]\\(minddump-media://[^\\)]+\\)\\n?")
-        return markdown.replace(allRefsRegex, "").trimEnd()
+        var out = Regex("${wikilinkImageRegex.pattern}\\n?").replace(markdown, "")
+        out = Regex("${legacyMediaRefRegex.pattern}\\n?").replace(out, "")
+        return out.trimEnd()
     }
 
     fun orderedDistinctTokens(markdown: String): List<String> {
@@ -66,27 +93,38 @@ internal object MarkdownMediaAdapter {
     }
 
     /**
-     * Converts persisted token references into renderable image URIs for the rich editor.
+     * Converts persisted references to `![](uri)` for the rich editor.
      */
     fun materializeDisplayMarkdown(
         markdown: String,
         tokenToUri: Map<String, String>,
     ): String {
         if (markdown.isBlank() || tokenToUri.isEmpty()) return markdown
-        return mediaRefRegex.replace(markdown) { match ->
-            val altText = match.groupValues[1]
-            val token = match.groupValues[2].trim()
-            val uri = tokenToUri[token]
+        var out = wikilinkImageRegex.replace(markdown) { match ->
+            val path = match.groupValues[1].trim()
+            val uri = tokenToUri[path]
             if (uri.isNullOrBlank()) {
                 match.value
             } else {
-                "![${altText}]($uri)"
+                "![image]($uri)"
             }
         }
+        out = legacyMediaRefRegex.replace(out) { match ->
+            val altText = match.groupValues[1]
+            val t = match.groupValues[2].trim()
+            val uri = tokenToUri[t]
+            if (uri.isNullOrBlank()) {
+                match.value
+            } else {
+                val normalizedAlt = altText.trim().ifBlank { "image" }
+                "![$normalizedAlt]($uri)"
+            }
+        }
+        return out
     }
 
     /**
-     * Converts editor-facing URI markdown back into persisted token references.
+     * Converts `![](<uri>)` from the editor back into persisted token / wikilink form.
      */
     fun normalizeEditorMarkdownToTokens(
         markdown: String,
@@ -95,7 +133,7 @@ internal object MarkdownMediaAdapter {
         if (markdown.isBlank() || uriToToken.isEmpty()) return markdown
         return genericImageRegex.replace(markdown) { match ->
             val altText = match.groupValues[1]
-            val target = match.groupValues[2].trim()
+            val target = unwrapMarkdownDestination(match.groupValues[2])
             if (target.startsWith("minddump-media://")) {
                 match.value
             } else {
@@ -103,7 +141,7 @@ internal object MarkdownMediaAdapter {
                 if (token.isNullOrBlank()) {
                     match.value
                 } else {
-                    "![${altText}](minddump-media://$token)"
+                    persistedFormForToken(token, altText)
                 }
             }
         }
@@ -129,8 +167,31 @@ internal object MarkdownMediaAdapter {
         }
     }
 
-    private fun buildImageSnippet(token: String, altText: String): String {
+    private fun isAttachmentPathToken(token: String): Boolean =
+        token.startsWith("attachments/")
+
+    private fun unwrapMarkdownDestination(raw: String): String {
+        val target = raw.trim()
+        return if (target.length >= 2 && target.first() == '<' && target.last() == '>') {
+            target.substring(1, target.lastIndex).trim()
+        } else {
+            target
+        }
+    }
+
+    private fun buildPersistedImageSnippet(token: String, altText: String): String {
+        if (isAttachmentPathToken(token)) {
+            return "![[$token]]"
+        }
         val normalizedAlt = altText.trim().ifBlank { "image" }.replace("]", "")
-        return "![${normalizedAlt}](minddump-media://$token)"
+        return "![$normalizedAlt](minddump-media://$token)"
+    }
+
+    private fun persistedFormForToken(token: String, altText: String): String {
+        if (isAttachmentPathToken(token)) {
+            return "![[$token]]"
+        }
+        val normalizedAlt = altText.trim().ifBlank { "image" }.replace("]", "")
+        return "![$normalizedAlt](minddump-media://$token)"
     }
 }

@@ -60,7 +60,6 @@ import com.example.minddump.feature.capsule.ui.theme.CapsuleEditorSurfaceKind
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
-import com.example.minddump.feature.capsule.ui.theme.NotepadMarkdownSyntaxColors
 import com.example.minddump.feature.capsule.ui.theme.capsuleEditorSurfaceVisual
 import io.noties.markwon.editor.MarkwonEditor
 import io.noties.markwon.editor.MarkwonEditorTextWatcher
@@ -132,36 +131,11 @@ fun MarkdownWysiwygEditor(
     }
     val editorMarkwon = remember(markwonFactory) { markwonFactory.createEditorMarkwon() }
     val markwonEditor = remember(editorMarkwon) { MarkwonEditor.create(editorMarkwon) }
-    val highlightExecutor = remember {
-        Executors.newSingleThreadExecutor()
-    }
+    val markwonPreRenderExecutor = remember { Executors.newSingleThreadExecutor() }
     val latestValue = rememberUpdatedState(value)
     val latestOnValueChange = rememberUpdatedState(onValueChange)
-    val tokenHeadingArgb = NotepadMarkdownSyntaxColors.heading.toArgb()
-    val tokenMarkerArgb = NotepadMarkdownSyntaxColors.marker.toArgb()
-    val tokenEmphasisArgb = NotepadMarkdownSyntaxColors.emphasis.toArgb()
-    val tokenQuoteArgb = NotepadMarkdownSyntaxColors.quote.toArgb()
-    val tokenLinkArgb = NotepadMarkdownSyntaxColors.link.toArgb()
-    val tokenCodeArgb = NotepadMarkdownSyntaxColors.code.toArgb()
-    val ideTokenHighlighter = remember(
-        tokenHeadingArgb,
-        tokenMarkerArgb,
-        tokenEmphasisArgb,
-        tokenQuoteArgb,
-        tokenLinkArgb,
-        tokenCodeArgb,
-    ) {
-        MarkdownIdeTokenHighlighter(
-            headingColor = tokenHeadingArgb,
-            markerColor = tokenMarkerArgb,
-            emphasisColor = tokenEmphasisArgb,
-            quoteColor = tokenQuoteArgb,
-            linkColor = tokenLinkArgb,
-            codeColor = tokenCodeArgb,
-        )
-    }
     DisposableEffect(Unit) {
-        onDispose { highlightExecutor.shutdown() }
+        onDispose { markwonPreRenderExecutor.shutdown() }
     }
     val surfaceInnerPadding =
         if (notepad) {
@@ -284,35 +258,9 @@ fun MarkdownWysiwygEditor(
                             addTextChangedListener(
                                 MarkwonEditorTextWatcher.withPreRender(
                                     markwonEditor,
-                                    highlightExecutor,
+                                    markwonPreRenderExecutor,
                                     this,
                                 ),
-                            )
-                            addTextChangedListener(
-                                object : TextWatcher {
-                                    override fun beforeTextChanged(
-                                        s: CharSequence?,
-                                        start: Int,
-                                        count: Int,
-                                        after: Int,
-                                    ) = Unit
-
-                                    override fun onTextChanged(
-                                        s: CharSequence?,
-                                        start: Int,
-                                        before: Int,
-                                        count: Int,
-                                    ) = Unit
-
-                                    override fun afterTextChanged(s: Editable?) {
-                                        val editable = s ?: return
-                                        ideTokenHighlighter.scheduleHighlight(
-                                            editText = this@apply,
-                                            editable = editable,
-                                            executor = highlightExecutor,
-                                        )
-                                    }
-                                },
                             )
                             addTextChangedListener(
                                 object : TextWatcher {
@@ -340,7 +288,6 @@ fun MarkdownWysiwygEditor(
                             )
                             setText(value)
                             markwonEditor.process(text)
-                            ideTokenHighlighter.scheduleHighlight(this, text, highlightExecutor)
                         }
                     },
                     update = { et ->
@@ -367,11 +314,6 @@ fun MarkdownWysiwygEditor(
                             et.setText(value)
                             et.setSelection(oldCursor.coerceAtMost(et.text.length))
                             markwonEditor.process(et.text)
-                            ideTokenHighlighter.scheduleHighlight(
-                                editText = et,
-                                editable = et.text,
-                                executor = highlightExecutor,
-                            )
                         }
                     },
                 )

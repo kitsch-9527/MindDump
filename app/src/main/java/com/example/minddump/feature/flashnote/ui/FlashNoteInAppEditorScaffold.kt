@@ -1,11 +1,13 @@
 package com.example.minddump.feature.flashnote.ui
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.speech.SpeechRecognizer
+import android.widget.Toast
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import com.example.minddump.R
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.feature.capture.ui.CapsuleQuickInputUi
@@ -195,6 +198,43 @@ fun FlashNoteInAppEditorScaffold(
             EditorInAppChromeBars(
                 onNavigateBack = onNavigateBack,
                 onPickImages = imagePickAction,
+                onExportNote = {
+                    if (draft.isBlank()) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.editor_export_empty_note),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                        return@EditorInAppChromeBars
+                    }
+                    MarkdownNoteExportBundle.buildZipAndGetUri(
+                        context = context,
+                        markdown = draft,
+                        mediaItems = noteMediaItems,
+                    ).fold(
+                        onSuccess = { uri ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/zip"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                clipData = ClipData.newUri(context.contentResolver, "note_bundle", uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(
+                                Intent.createChooser(
+                                    shareIntent,
+                                    context.getString(R.string.editor_export_share_chooser),
+                                ),
+                            )
+                        },
+                        onFailure = {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.editor_export_failed),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    )
+                },
                 onDoneClick = onNavigateBack,
                 isSaving = isSaving,
                 canUseImagePick = imagePickAction != null && !isSaving,

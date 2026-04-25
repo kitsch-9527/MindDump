@@ -1,5 +1,6 @@
 package com.example.minddump.feature.flashnote.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,6 +48,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,6 +72,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import java.io.File
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
@@ -197,7 +206,7 @@ private fun FlashNoteNoteMarkdownEditor(
     val tokenToUri = remember(noteMediaItems) {
         buildMap {
             noteMediaItems.forEach { item ->
-                val token = item.id?.toString() ?: item.tempRef?.takeIf { it.isNotBlank() } ?: return@forEach
+                val token = item.tempRef?.takeIf { it.isNotBlank() } ?: item.id?.toString() ?: return@forEach
                 val uri = item.uri.trim()
                 if (uri.isNotEmpty()) {
                     put(token, uri)
@@ -208,7 +217,7 @@ private fun FlashNoteNoteMarkdownEditor(
     val uriToToken = remember(noteMediaItems) {
         buildMap {
             noteMediaItems.forEach { item ->
-                val token = item.id?.toString() ?: item.tempRef?.takeIf { it.isNotBlank() } ?: return@forEach
+                val token = item.tempRef?.takeIf { it.isNotBlank() } ?: item.id?.toString() ?: return@forEach
                 val uri = item.uri.trim()
                 if (uri.isNotEmpty()) {
                     put(uri, token)
@@ -1134,6 +1143,8 @@ private fun FlashNoteMediaThumbnail(
     canMoveDown: Boolean,
 ) {
     val context = LocalContext.current
+    var menuOpen by remember(item.id, item.tempRef, item.uri) { mutableStateOf(false) }
+    var previewOpen by remember(item.id, item.tempRef, item.uri) { mutableStateOf(false) }
     var retryEpoch by remember(item.id, item.tempRef, item.uri) { mutableIntStateOf(0) }
     val plausibleUri = remember(item.uri) { isPlausibleFlashMediaUri(item.uri) }
     val request = remember(item.uri, retryEpoch) {
@@ -1147,83 +1158,233 @@ private fun FlashNoteMediaThumbnail(
             }
             .build()
     }
-    Card(
-        modifier = Modifier.size(92.dp),
-        shape = MaterialTheme.shapes.small,
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (!plausibleUri) {
-                FlashNoteMediaImageErrorBody(
-                    enabled = enabled,
-                    onRetry = { retryEpoch++ },
-                )
-            } else {
-                SubcomposeAsyncImage(
-                    model = request,
-                    contentDescription = item.altText,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
+    val thumbMenuCd = stringResource(R.string.capsule_media_thumbnail_menu_cd)
+    Box(Modifier.size(92.dp)) {
+        Card(
+            modifier = Modifier.fillMaxSize(),
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .semantics { contentDescription = thumbMenuCd }
+                        .clickable(
+                            enabled = enabled,
+                        ) { menuOpen = true },
                 ) {
-                    when (val state = painter.state) {
-                        is AsyncImagePainter.State.Loading,
-                        is AsyncImagePainter.State.Empty,
-                        -> {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(28.dp),
-                                    strokeWidth = 2.dp,
-                                )
+                    if (!plausibleUri) {
+                        FlashNoteMediaImageErrorBody(
+                            enabled = enabled,
+                            onRetry = { retryEpoch++ },
+                        )
+                    } else {
+                        SubcomposeAsyncImage(
+                            model = request,
+                            contentDescription = item.altText,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        ) {
+                            when (val state = painter.state) {
+                                is AsyncImagePainter.State.Loading,
+                                is AsyncImagePainter.State.Empty,
+                                -> {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(28.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    }
+                                }
+                                is AsyncImagePainter.State.Error -> {
+                                    FlashNoteMediaImageErrorBody(
+                                        enabled = enabled,
+                                        onRetry = { retryEpoch++ },
+                                    )
+                                }
+                                is AsyncImagePainter.State.Success -> {
+                                    SubcomposeAsyncImageContent()
+                                }
                             }
-                        }
-                        is AsyncImagePainter.State.Error -> {
-                            FlashNoteMediaImageErrorBody(
-                                enabled = enabled,
-                                onRetry = { retryEpoch++ },
-                            )
-                        }
-                        is AsyncImagePainter.State.Success -> {
-                            SubcomposeAsyncImageContent()
                         }
                     }
                 }
-            }
-            IconButton(
-                onClick = { onRemoveItem(item) },
-                enabled = enabled,
-                modifier = Modifier.align(Alignment.TopEnd),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = stringResource(R.string.capsule_media_remove_cd),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(2.dp),
-            ) {
-                IconButton(
-                    onClick = { onMoveItemUp(item) },
-                    enabled = enabled && canMoveUp,
-                    modifier = Modifier.size(28.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 0.dp),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowUpward,
-                        contentDescription = stringResource(R.string.capsule_media_move_up_cd),
-                    )
+                    IconButton(
+                        onClick = { onMoveItemUp(item) },
+                        enabled = enabled && canMoveUp,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowUpward,
+                            contentDescription = stringResource(R.string.capsule_media_move_up_cd),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onMoveItemDown(item) },
+                        enabled = enabled && canMoveDown,
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowDownward,
+                            contentDescription = stringResource(R.string.capsule_media_move_down_cd),
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = { onMoveItemDown(item) },
-                    enabled = enabled && canMoveDown,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ArrowDownward,
-                        contentDescription = stringResource(R.string.capsule_media_move_down_cd),
-                    )
+            }
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.capsule_media_menu_preview)) },
+                onClick = {
+                    menuOpen = false
+                    previewOpen = true
+                },
+                enabled = enabled,
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.capsule_media_menu_delete)) },
+                onClick = {
+                    menuOpen = false
+                    onRemoveItem(item)
+                },
+                enabled = enabled,
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.capsule_media_menu_share)) },
+                onClick = {
+                    menuOpen = false
+                    shareFlashMediaImage(context, item)
+                },
+                enabled = enabled,
+            )
+        }
+    }
+    if (previewOpen) {
+        FlashNoteMediaPreviewDialog(
+            imageUri = item.uri,
+            contentDescription = item.altText,
+            onDismiss = { previewOpen = false },
+        )
+    }
+}
+
+/**
+ * [Intent.ACTION_SEND] with a stream; app-private [file] URIs are exposed via
+ * [FileProvider] (`${packageName}.fileprovider`).
+ */
+private fun shareFlashMediaImage(context: android.content.Context, item: FlashMediaEditorItem) {
+    val app = context.applicationContext
+    val streamUri: Uri? = try {
+        shareStreamUriForMedia(app, item)
+    } catch (_: IllegalArgumentException) {
+        null
+    } ?: return
+    val mime = item.mimeType.ifBlank { "image/*" }
+    val share = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, streamUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        clipData = ClipData.newUri(app.contentResolver, "Image", streamUri)
+    }
+    val chooser = Intent.createChooser(
+        share,
+        app.getString(R.string.capsule_media_share_chooser),
+    ).apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { context.startActivity(chooser) }
+}
+
+private fun shareStreamUriForMedia(app: android.content.Context, item: FlashMediaEditorItem): Uri? {
+    val raw = Uri.parse(item.uri)
+    if (raw.scheme?.equals("content", ignoreCase = true) == true) {
+        return raw
+    }
+    if (raw.scheme?.equals("file", ignoreCase = true) == true) {
+        val path = raw.path ?: return null
+        val file = File(path)
+        if (!file.isFile) return null
+        val attachmentsRoot = runCatching { File(app.filesDir, "attachments").canonicalFile }
+            .getOrNull() ?: return null
+        val canonicalFile = runCatching { file.canonicalFile }.getOrNull() ?: return null
+        if (!canonicalFile.path.startsWith(attachmentsRoot.path + File.separator)) return null
+        return FileProvider.getUriForFile(
+            app,
+            "${app.packageName}.fileprovider",
+            canonicalFile,
+        )
+    }
+    return null
+}
+
+@Composable
+private fun FlashNoteMediaPreviewDialog(
+    imageUri: String,
+    contentDescription: String,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val request = remember(imageUri) {
+        ImageRequest.Builder(context).data(imageUri).build()
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.92f))
+                .clickable { onDismiss() },
+        ) {
+            SubcomposeAsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                contentScale = ContentScale.Fit,
+            ) {
+                when (val state = painter.state) {
+                    is AsyncImagePainter.State.Loading,
+                    is AsyncImagePainter.State.Empty,
+                    -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(48.dp),
+                                strokeWidth = 3.dp,
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    is AsyncImagePainter.State.Error -> {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stringResource(R.string.capsule_media_image_failed),
+                                color = Color.White,
+                                modifier = Modifier.padding(24.dp),
+                            )
+                        }
+                    }
+                    is AsyncImagePainter.State.Success -> {
+                        SubcomposeAsyncImageContent()
+                    }
                 }
             }
         }
