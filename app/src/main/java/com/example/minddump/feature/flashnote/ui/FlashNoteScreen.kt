@@ -349,7 +349,7 @@ fun CapsuleNoteEditorLayout(
         }
     val voiceStripListening = qi?.isVoiceListening == true
     val voiceBarColor =
-        qi?.selectedType?.let { capsuleTypeColor(it) } ?: MaterialTheme.colorScheme.primary
+        qi?.selectedType?.let { capsuleTypeColor(it) } ?: CapsuleUiColorTokens.borderFocus()
     val density = LocalDensity.current
     val keyboardVisible = WindowInsets.ime.getBottom(density) > 0
     /** Formatting actions need a focused editor; keep the bar tied to IME visibility like the system keyboard strip. */
@@ -596,7 +596,7 @@ private fun FlashNoteContent(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = CapsuleUiColorTokens.surfacePermissionCallout(),
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             ) {
@@ -607,6 +607,7 @@ private fun FlashNoteContent(
                     Text(
                         text = stringResource(R.string.capsule_detail_reminder_section),
                         style = MaterialTheme.typography.titleSmall,
+                        color = CapsuleUiColorTokens.textPrimary(),
                     )
                     reminders.forEach { r ->
                         val label = when (r.status) {
@@ -627,6 +628,7 @@ private fun FlashNoteContent(
                                 reminderDateFormat.format(Date(r.remindAtMillis)),
                             ),
                             style = MaterialTheme.typography.bodyMedium,
+                            color = CapsuleUiColorTokens.textPrimary(),
                         )
                     }
                 }
@@ -1009,7 +1011,7 @@ private fun CapsuleQuickInputRow(
                             Icon(
                                 imageVector = Icons.Filled.PhotoCamera,
                                 contentDescription = cameraCd,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = CapsuleUiColorTokens.textSecondary(),
                             )
                         }
                     }
@@ -1025,7 +1027,7 @@ private fun CapsuleQuickInputRow(
                             Icon(
                                 imageVector = Icons.Filled.AddPhotoAlternate,
                                 contentDescription = galleryCd,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = CapsuleUiColorTokens.textSecondary(),
                             )
                         }
                     }
@@ -1053,7 +1055,7 @@ private fun CapsuleQuickInputRow(
                     Icon(
                         imageVector = Icons.Filled.Fullscreen,
                         contentDescription = exitCd,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = CapsuleUiColorTokens.textSecondary(),
                     )
                 }
             }
@@ -1100,6 +1102,7 @@ internal fun FlashNoteEditorMediaStrip(
         Text(
             text = stringResource(R.string.capsule_media_section_title),
             style = MaterialTheme.typography.labelLarge,
+            color = CapsuleUiColorTokens.textPrimary(),
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(items, key = { item -> item.id ?: item.tempRef ?: item.uri }) { item ->
@@ -1163,6 +1166,9 @@ private fun FlashNoteMediaThumbnail(
         Card(
             modifier = Modifier.fillMaxSize(),
             shape = MaterialTheme.shapes.small,
+            colors = CardDefaults.cardColors(
+                containerColor = CapsuleUiColorTokens.surfacePanel(),
+            ),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Box(
@@ -1197,6 +1203,7 @@ private fun FlashNoteMediaThumbnail(
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(28.dp),
                                             strokeWidth = 2.dp,
+                                            color = CapsuleUiColorTokens.borderFocus(),
                                         )
                                     }
                                 }
@@ -1227,6 +1234,7 @@ private fun FlashNoteMediaThumbnail(
                         Icon(
                             imageVector = Icons.Filled.ArrowUpward,
                             contentDescription = stringResource(R.string.capsule_media_move_up_cd),
+                            tint = CapsuleUiColorTokens.textSecondary(),
                         )
                     }
                     IconButton(
@@ -1237,6 +1245,7 @@ private fun FlashNoteMediaThumbnail(
                         Icon(
                             imageVector = Icons.Filled.ArrowDownward,
                             contentDescription = stringResource(R.string.capsule_media_move_down_cd),
+                            tint = CapsuleUiColorTokens.textSecondary(),
                         )
                     }
                 }
@@ -1407,7 +1416,7 @@ private fun FlashNoteMediaImageErrorBody(
         Text(
             text = stringResource(R.string.capsule_media_image_failed),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = CapsuleUiColorTokens.textSecondary(),
             textAlign = TextAlign.Center,
         )
         TextButton(
@@ -1420,6 +1429,7 @@ private fun FlashNoteMediaImageErrorBody(
             Text(
                 text = stringResource(R.string.capsule_retry),
                 style = MaterialTheme.typography.labelMedium,
+                color = CapsuleUiColorTokens.textPrimary(),
             )
         }
     }

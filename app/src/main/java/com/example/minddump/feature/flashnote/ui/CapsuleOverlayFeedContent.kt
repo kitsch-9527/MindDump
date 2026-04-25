@@ -99,6 +99,7 @@ fun CapsuleOverlayFeedContent(
                     onClick = onDismiss,
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = CapsuleUiColorTokens.textPrimary(),
+                        disabledContentColor = CapsuleUiColorTokens.textDisabled(),
                     ),
                 ) {
                     Text(stringResource(R.string.capsule_close))

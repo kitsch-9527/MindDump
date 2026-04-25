@@ -63,7 +63,7 @@ import com.example.minddump.feature.capsule.ui.theme.CapsuleDisplaySurfaceMode
 import com.example.minddump.feature.capsule.ui.theme.CapsuleOverlayStylePalette
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
-import com.example.minddump.feature.capsule.ui.theme.HomeStylePalette
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.capsuleModeVisualTokens
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 
@@ -257,7 +257,7 @@ private fun OverlayToolbar(
                 spotColor = OverlayHomeCardShadow,
             )
             .clip(RoundedCornerShape(OverlayToolbarCorner))
-            .background(HomeStylePalette.topBarContainer)
+            .background(HomeStyleTokens.topBarBackground)
             .padding(horizontal = 8.dp)
             .semantics { contentDescription = toolbarDesc },
         verticalAlignment = Alignment.CenterVertically,
@@ -274,7 +274,7 @@ private fun OverlayToolbar(
                 Icons.Filled.Settings,
                 contentDescription = settingsCd,
                 modifier = iconMod,
-                tint = HomeStylePalette.topBarContent.copy(
+                tint = HomeStyleTokens.topBarForeground.copy(
                     alpha = HomeStyleAlpha.iconOnStrongSurface,
                 ),
             )
@@ -284,7 +284,7 @@ private fun OverlayToolbar(
                 Icons.Filled.Add,
                 null,
                 modifier = iconMod,
-                tint = HomeStylePalette.topBarContent.copy(
+                tint = HomeStyleTokens.topBarForeground.copy(
                     alpha = HomeStyleAlpha.iconOnStrongSurface,
                 ),
             )
@@ -299,7 +299,7 @@ private fun OverlayToolbar(
                 imageVector = if (expandAllTodosActive) Icons.Filled.UnfoldLess else Icons.Filled.UnfoldMore,
                 contentDescription = expandCd,
                 modifier = iconMod,
-                tint = HomeStylePalette.topBarContent.copy(
+                tint = HomeStyleTokens.topBarForeground.copy(
                     alpha = HomeStyleAlpha.iconOnStrongSurface,
                 ),
             )
@@ -309,7 +309,7 @@ private fun OverlayToolbar(
                 Icons.Filled.ChevronLeft,
                 null,
                 modifier = iconMod,
-                tint = HomeStylePalette.topBarContent.copy(
+                tint = HomeStyleTokens.topBarForeground.copy(
                     alpha = HomeStyleAlpha.iconOnStrongSurface,
                 ),
             )
@@ -365,7 +365,7 @@ private fun CompactTodoCheckbox(
                 Icons.Filled.Check,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
-                tint = HomeStylePalette.emphasisOnPaper,
+                tint = HomeStyleTokens.primaryOnPaper,
             )
         }
     }
@@ -400,7 +400,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
                 Text(
                     text = line.text.ifBlank { "（空）" },
                     modifier = Modifier.weight(1f),
-                    color = HomeStylePalette.topBarContent,
+                    color = HomeStyleTokens.topBarForeground,
                     fontWeight = FontWeight.Medium,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -449,7 +449,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
             Text(
                 text = firstIncomplete.text.ifBlank { "（空）" },
                 modifier = Modifier.weight(1f),
-                color = HomeStylePalette.topBarContent,
+                color = HomeStyleTokens.topBarForeground,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -471,7 +471,7 @@ private fun OverlayCollapsedTodoChecklistBlock(
             Text(
                 text = firstIncomplete.text.ifBlank { "（空）" },
                 modifier = Modifier.weight(1f),
-                color = HomeStylePalette.topBarContent,
+                color = HomeStyleTokens.topBarForeground,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -514,7 +514,7 @@ private fun OverlayExpandedTodoChecklistBlock(
                 Text(
                     text = line.text.ifBlank { "（空）" },
                     modifier = Modifier.weight(1f),
-                    color = HomeStylePalette.topBarContent,
+                    color = HomeStyleTokens.topBarForeground,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -578,7 +578,7 @@ private fun OverlayCapsuleFlashCard(
                 Text(
                     text = preview,
                     modifier = Modifier.fillMaxWidth(),
-                    color = HomeStylePalette.topBarContent,
+                    color = HomeStyleTokens.topBarForeground,
                     fontWeight = FontWeight.Medium,
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
@@ -605,8 +605,8 @@ private fun OverlayCapsuleFlashCard(
                         placeholder = stringResource(R.string.capsule_input_label),
                         modifier = Modifier.fillMaxWidth(),
                         onLongPress = onOpenInApp,
-                        textColor = HomeStylePalette.topBarContent,
-                        placeholderColor = HomeStylePalette.topBarContent.copy(
+                        textColor = HomeStyleTokens.topBarForeground,
+                        placeholderColor = HomeStyleTokens.topBarForeground.copy(
                             alpha = HomeStyleAlpha.placeholderOnStrongForeground,
                         ),
                     )

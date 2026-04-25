@@ -26,12 +26,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -42,8 +44,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -78,25 +82,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import com.example.minddump.R
 import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
-import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForFilter
 import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.HomeStylePalette
 import com.example.minddump.feature.capsule.ui.theme.HomeStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.HomeStyleTopBarContainerArgb
 import com.example.minddump.feature.capsule.ui.theme.capsuleSwatchIconTint
@@ -571,8 +582,7 @@ private fun SwipeableFlashNoteRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(RectangleShape),
+            .height(IntrinsicSize.Min),
     ) {
         Box(
             modifier = Modifier
@@ -648,111 +658,180 @@ private fun FlashNoteListRow(
     val timeFormat = remember {
         SimpleDateFormat("HH:mm", Locale.getDefault())
     }
-    val monthDayFormat = remember {
-        SimpleDateFormat("M月d日", Locale.getDefault())
+    val fullDateTimeFormat = remember {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
     }
     val firstLine = remember(item.content) {
         val line = item.content.lineSequence().firstOrNull()?.trim().orEmpty()
         if (line.isNotEmpty()) line else item.content.trim()
     }
-    val typeKey = item.capsuleType ?: CapsuleTypeValues.ALL
     val hasAttachment = !item.firstMediaUri.isNullOrBlank()
-    val total = item.todoTotalCount ?: 0
-    val done = item.todoCompletedCount ?: 0
-    val allDone = total > 0 && done == total
-    val statusColor = when {
-        item.contentMode == ContentModeValues.TODO && allDone -> Color(0xFF6F8A62)
-        item.contentMode == ContentModeValues.TODO -> capsuleTypeColor(CapsuleTypeValues.ORANGE)
-        else -> capsuleTypeColor(typeKey)
-    }
-    val clipBodyColor = statusColor.copy(alpha = 0.26f)
-    val clipBorderColor = statusColor.copy(alpha = 0.62f)
-    val clipLineColor = statusColor.copy(alpha = 0.82f)
     val cardShape = RoundedCornerShape(10.dp)
+    val gutterShape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp)
+    val rightColumnWidth = 122.dp
     val paperBorder = HomeStyleTokens.secondaryOnPaper.copy(alpha = 0.34f)
-    val timeInk = Color(0xFF9AA893)
+    val gutterFill = HomeStylePalette.gutterSurface
+    val gutterLine = HomeStylePalette.secondaryMuted.copy(alpha = 0.22f)
+    val timeInk = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.58f)
+    val titleInk = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.90f)
+    val dividerInk = HomeStylePalette.divider.copy(alpha = 0.75f)
+    val actionIconTint = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.22f)
     val updatedDate = Instant.ofEpochMilli(item.updatedAt).atZone(ZoneId.systemDefault()).toLocalDate()
     val today = LocalDate.now()
     val dayLabel = when (updatedDate) {
         today -> stringResource(R.string.capsule_list_header_today)
         today.minusDays(1) -> stringResource(R.string.capsule_list_header_yesterday)
-        else -> monthDayFormat.format(Date(item.updatedAt))
+        else -> fullDateTimeFormat.format(Date(item.updatedAt))
     }
-    val headerMeta =
-        "${dayLabel} ${timeFormat.format(Date(item.updatedAt))}  ${monthDayFormat.format(Date(item.updatedAt))}"
+    val headerMeta = if (updatedDate == today || updatedDate == today.minusDays(1)) {
+        "${dayLabel} ${timeFormat.format(Date(item.updatedAt))}"
+    } else {
+        dayLabel
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(HomeStyleTokens.paper)
-            .border(width = 1.dp, color = paperBorder, shape = cardShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-    ) {
-        Box(
+    val clipVisibleW = 44.dp
+    val clipGraphicW = 132.dp
+    val clipGraphicH = 46.dp
+    val clipOffsetX = -clipVisibleW + (clipVisibleW * (1f / 3f)) + 6.dp
+    val clipPainter = painterResource(R.drawable.ic_home_paperclip)
+    val titleStyle = TextStyle(
+        fontSize = 19.sp,
+        lineHeight = 21.sp,
+        letterSpacing = 0.2.sp,
+        fontWeight = FontWeight.Normal,
+    )
+
+    Box(Modifier.fillMaxWidth().heightIn(min = 66.dp)) {
+        Row(
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = (-16).dp)
-                .size(width = 9.dp, height = 26.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(clipBodyColor)
-                .border(1.dp, clipBorderColor, RoundedCornerShape(3.dp)),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .heightIn(min = 66.dp)
+                .zIndex(0f)
+                .background(HomeStyleTokens.paper, cardShape)
+                .border(width = 1.dp, color = paperBorder, shape = cardShape)
+                .clickable(onClick = onClick),
         ) {
             Box(
                 modifier = Modifier
-                    .width(8.dp)
-                    .height(1.dp)
-                    .background(clipLineColor),
+                    .width(34.dp)
+                    .fillMaxHeight()
+                    .background(gutterFill, gutterShape)
+                    .drawBehind {
+                        val stroke = 1.dp.toPx()
+                        val inset = 14.dp.toPx()
+                        val h = (size.height - 2f * inset).coerceAtLeast(0f)
+                        drawRect(
+                            color = gutterLine,
+                            topLeft = Offset(size.width - stroke, inset),
+                            size = Size(stroke, h),
+                        )
+                    },
             )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(7.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
             ) {
-                Text(
-                    text = headerMeta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = timeInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(2f, fill = true),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = headerMeta,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 10.dp, top = 8.dp, end = 10.dp, bottom = 5.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                        color = timeInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(rightColumnWidth)
+                            .fillMaxHeight()
+                            .padding(start = 8.dp, top = 7.dp, end = 10.dp, bottom = 5.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PushPin,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = actionIconTint,
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = actionIconTint,
+                            )
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(HomeStyleTokens.divider.copy(alpha = 0.86f)),
+                        .background(dividerInk),
                 )
-                Text(
-                    text = firstLine,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = HomeStyleTokens.primaryOnPaper,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Column(
-                modifier = Modifier.height(48.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Bottom,
-            ) {
-                if (hasAttachment) {
-                    val attachmentA11y = stringResource(R.string.share_ingress_image_only_placeholder)
-                    Icon(
-                        imageVector = Icons.Filled.Image,
-                        contentDescription = attachmentA11y,
-                        modifier = Modifier.size(16.dp),
-                        tint = HomeStyleTokens.secondaryOnPaper.copy(alpha = 0.58f),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(4f, fill = true),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = firstLine,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 8.dp),
+                        style = titleStyle,
+                        color = titleInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (hasAttachment) {
+                        val attachmentA11y = stringResource(R.string.share_ingress_image_only_placeholder)
+                        Box(
+                            modifier = Modifier
+                                .width(rightColumnWidth)
+                                .padding(start = 7.dp, top = 7.dp, end = 7.dp, bottom = 7.dp),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Image,
+                                contentDescription = attachmentA11y,
+                                modifier = Modifier.size(28.dp),
+                                tint = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.20f),
+                            )
+                        }
+                    }
                 }
             }
+        }
+        // Spec: 132×46 clip, only right ~44dp visible, vertically centered, overflow left, z above card, no clicks.
+        Box(
+            modifier = Modifier
+                .zIndex(1f)
+                .align(Alignment.CenterStart)
+                .offset(x = clipOffsetX)
+                .width(clipVisibleW)
+                .height(clipGraphicH)
+                .clip(RectangleShape),
+        ) {
+            Image(
+                painter = clipPainter,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(clipGraphicW, clipGraphicH)
+                    .align(Alignment.CenterEnd),
+            )
         }
     }
 }

@@ -20,6 +20,7 @@ import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
 object HomeStylePalette {
     val canvas: Color = Color(0xFFFDFBF7)
     val paper: Color = Color(0xFFFDFBF7)
+    val gutterSurface: Color = Color(0xFFEFE4D3)
     val metaBarSurface: Color = Color(0xFFF8F5F0)
     val dropdownSurface: Color = canvas
     val topBarContainer: Color = Color(0xFF5D4D43)
@@ -81,6 +82,8 @@ object HomeStyleTokens {
     val metaBarSurface: Color get() = HomeStylePalette.metaBarSurface
     val inputContainer: Color get() = HomeStylePalette.inputContainer
     val dropdownSurface: Color get() = HomeStylePalette.dropdownSurface
+    /** Muted error / danger on warm paper (see [HomeStylePalette.warmErrorOnPaper]). */
+    val warmErrorOnPaper: Color get() = HomeStylePalette.warmErrorOnPaper
     object Border {
         const val onAccent: Float = HomeStyleAlpha.borderOnAccent
         const val chipMuted: Float = HomeStyleAlpha.chipBorderMuted

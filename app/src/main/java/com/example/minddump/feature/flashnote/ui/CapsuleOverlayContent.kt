@@ -30,7 +30,7 @@ import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTextStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
 import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
-import com.example.minddump.feature.capsule.ui.theme.HomeStylePalette
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleTokens
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 
 @Composable
@@ -116,9 +116,9 @@ fun CapsuleOverlayContent(
                     text = statusText,
                     style = CapsuleUiTextStyleTokens.capsuleMeta(),
                     color = if (state.isSaving) {
-                        HomeStylePalette.structuralAccent
+                        HomeStyleTokens.structuralAccent
                     } else {
-                        HomeStylePalette.warmErrorOnPaper
+                        HomeStyleTokens.warmErrorOnPaper
                     },
                 )
             }
