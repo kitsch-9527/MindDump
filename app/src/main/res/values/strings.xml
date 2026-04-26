@@ -77,7 +77,6 @@
     <string name="capsule_save_update">保存修改</string>
     <string name="capsule_error_empty">内容不能为空</string>
     <string name="capsule_error_save_failed">保存失败，请重试</string>
-    <string name="capsule_list_title">历史记录</string>
     <string name="capsule_list_empty">暂无记录。长按所选音量键或从设置进入快速记录即可添加。</string>
     <string name="capsule_list_swipe_delete_cd">删除</string>
     <string name="capsule_list_back_cd">返回</string>

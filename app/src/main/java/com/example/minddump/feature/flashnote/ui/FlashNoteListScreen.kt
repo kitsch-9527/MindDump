@@ -11,6 +11,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +38,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,8 +66,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -77,6 +78,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -92,6 +94,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -200,7 +203,19 @@ fun FlashNoteListScreen(
                         .background(CapsuleUiColorTokens.topBarHairline()),
                 )
                 TopAppBar(
-                    title = { Text(stringResource(R.string.capsule_list_title)) },
+                    title = {
+                        if (showCapsuleManagement) {
+                            FlashNoteListSearchBar(
+                                searchQuery = searchQuery,
+                                onSearchQueryChange = onSearchQueryChange,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 4.dp),
+                            )
+                        } else {
+                            Box(Modifier)
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = Color.Transparent,
                         scrolledContainerColor = Color.Transparent,
@@ -273,35 +288,6 @@ fun FlashNoteListScreen(
             }
             if (showCapsuleManagement) {
                 item {
-                    val searchHint = stringResource(R.string.capsule_list_search_hint)
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics { contentDescription = searchHint },
-                        singleLine = true,
-                        placeholder = {
-                            Text(
-                                text = searchHint,
-                                color = CapsuleUiColorTokens.textPlaceholderMuted(),
-                            )
-                        },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
-                            unfocusedContainerColor = CapsuleUiColorTokens.surfaceInput(),
-                            disabledContainerColor = CapsuleUiColorTokens.surfaceInput(),
-                            focusedTextColor = CapsuleUiColorTokens.textPrimary(),
-                            unfocusedTextColor = CapsuleUiColorTokens.textPrimary(),
-                            focusedBorderColor = CapsuleUiColorTokens.borderFocus(),
-                            unfocusedBorderColor = CapsuleUiColorTokens.borderSubtle(),
-                            cursorColor = CapsuleUiColorTokens.borderFocus(),
-                            focusedPlaceholderColor = CapsuleUiColorTokens.textPlaceholderMuted(),
-                            unfocusedPlaceholderColor = CapsuleUiColorTokens.textPlaceholderMuted(),
-                        ),
-                    )
-                }
-                item {
                     CapsuleTypeFilterRow(
                         showFavoritesOnly = showFavoritesOnly,
                         onShowFavoritesOnlyChange = onShowFavoritesOnlyChange,
@@ -342,6 +328,60 @@ fun FlashNoteListScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FlashNoteListSearchBar(
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val searchHint = stringResource(R.string.capsule_list_search_hint)
+    val fieldShape = RoundedCornerShape(14.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val borderColor =
+        if (isFocused) CapsuleUiColorTokens.borderFocus() else CapsuleUiColorTokens.borderSubtle()
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(
+        color = CapsuleUiColorTokens.textPrimary(),
+    )
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .fillMaxWidth()
+            .clip(fieldShape)
+            .border(width = 1.dp, color = borderColor, shape = fieldShape)
+            .background(color = CapsuleUiColorTokens.surfaceInput(), shape = fieldShape)
+            .semantics { contentDescription = searchHint },
+    ) {
+        BasicTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            modifier = Modifier.fillMaxSize(),
+            singleLine = true,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(CapsuleUiColorTokens.borderFocus()),
+            keyboardOptions = KeyboardOptions.Default,
+            interactionSource = interactionSource,
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = searchHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CapsuleUiColorTokens.textPlaceholderMuted(),
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
     }
 }
 
