@@ -123,12 +123,10 @@ import com.example.minddump.feature.capsule.ui.theme.capsuleTypePickerChipA11y
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColors
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeSwatchTooltipText
 import com.example.minddump.feature.flashnote.domain.FlashNoteItem
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Date
-import java.util.Locale
+import java.time.ZonedDateTime
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -344,7 +342,7 @@ private fun buildGroupedListRows(items: List<FlashNoteItem>): List<FlashNoteList
     val out = ArrayList<FlashNoteListRow>()
     var lastDay: LocalDate? = null
     for (item in items) {
-        val day = Instant.ofEpochMilli(item.createdAt).atZone(zone).toLocalDate()
+        val day = Instant.ofEpochMilli(item.updatedAt).atZone(zone).toLocalDate()
         if (day != lastDay) {
             out.add(FlashNoteListRow.DayHeader(day))
             lastDay = day
@@ -356,7 +354,8 @@ private fun buildGroupedListRows(items: List<FlashNoteItem>): List<FlashNoteList
 
 @Composable
 private fun DayHeaderRow(day: LocalDate) {
-    val today = LocalDate.now()
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
     val label = when (day) {
         today -> stringResource(R.string.capsule_list_header_today)
         today.minusDays(1) -> stringResource(R.string.capsule_list_header_yesterday)
@@ -371,8 +370,12 @@ private fun DayHeaderRow(day: LocalDate) {
 }
 
 private object DateTimeFormatterHolder {
-    private val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")
-    fun format(day: LocalDate): String = day.format(fmt)
+    private val dayOnly = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+    private val fullDateTime = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    fun format(day: LocalDate): String = day.format(dayOnly)
+    fun formatHm(zoned: ZonedDateTime): String = zoned.format(hm)
+    fun formatFullDateTime(zoned: ZonedDateTime): String = zoned.format(fullDateTime)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -727,12 +730,6 @@ private fun FlashNoteListRow(
     /** 0..1 swipe-open amount; paperclip shifts left in sync (row slides right to reveal delete). */
     swipeOpenFraction: Float = 0f,
 ) {
-    val timeFormat = remember {
-        SimpleDateFormat("HH:mm", Locale.getDefault())
-    }
-    val fullDateTimeFormat = remember {
-        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-    }
     val firstLine = remember(item.content) {
         val line = item.content.lineSequence().firstOrNull()?.trim().orEmpty()
         if (line.isNotEmpty()) line else item.content.trim()
@@ -774,15 +771,17 @@ private fun FlashNoteListRow(
     val titleInk = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.90f)
     val dividerInk = HomeStylePalette.divider.copy(alpha = 0.75f)
     val actionIconTint = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.22f)
-    val updatedDate = Instant.ofEpochMilli(item.updatedAt).atZone(ZoneId.systemDefault()).toLocalDate()
-    val today = LocalDate.now()
+    val zone = ZoneId.systemDefault()
+    val updatedZoned = Instant.ofEpochMilli(item.updatedAt).atZone(zone)
+    val updatedDate = updatedZoned.toLocalDate()
+    val today = LocalDate.now(zone)
     val dayLabel = when (updatedDate) {
         today -> stringResource(R.string.capsule_list_header_today)
         today.minusDays(1) -> stringResource(R.string.capsule_list_header_yesterday)
-        else -> fullDateTimeFormat.format(Date(item.updatedAt))
+        else -> DateTimeFormatterHolder.formatFullDateTime(updatedZoned)
     }
     val headerMeta = if (updatedDate == today || updatedDate == today.minusDays(1)) {
-        "${dayLabel} ${timeFormat.format(Date(item.updatedAt))}"
+        "${dayLabel} ${DateTimeFormatterHolder.formatHm(updatedZoned)}"
     } else {
         dayLabel
     }
