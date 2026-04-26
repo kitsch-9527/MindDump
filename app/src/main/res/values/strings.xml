@@ -197,6 +197,12 @@
     <string name="capsule_list_search_hint">搜索内容</string>
     <string name="capsule_list_filter_all">全部</string>
     <string name="capsule_list_filter_all_a11y">筛选全部类别</string>
+    <string name="capsule_list_filter_favorites_only">仅收藏</string>
+    <string name="capsule_list_filter_favorites_only_a11y">只显示已收藏的笔记</string>
+    <string name="capsule_list_pin_toggle_a11y">置顶</string>
+    <string name="capsule_list_pin_off_a11y">取消置顶</string>
+    <string name="capsule_list_favorite_toggle_a11y">收藏</string>
+    <string name="capsule_list_favorite_off_a11y">取消收藏</string>
     <string name="capsule_type_filter_chip_a11y">筛选%1$s色：%2$s；长按色块查看说明</string>
     <string name="capsule_list_header_today">今天</string>
     <string name="capsule_list_header_yesterday">昨天</string>

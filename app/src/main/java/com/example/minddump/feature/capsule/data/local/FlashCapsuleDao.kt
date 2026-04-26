@@ -17,8 +17,23 @@ interface FlashCapsuleDao {
     @Query("SELECT * FROM flash_capsules WHERE id = :id")
     fun getById(id: Long): FlashCapsuleEntity?
 
-    @Query("SELECT * FROM flash_capsules WHERE deletedAt IS NULL ORDER BY createdAt DESC")
+    @Query(
+        """
+        SELECT * FROM flash_capsules
+        WHERE deletedAt IS NULL
+        ORDER BY isPinned DESC, updatedAt DESC
+        """,
+    )
     fun observeActiveDesc(): Flow<List<FlashCapsuleEntity>>
+
+    @Query(
+        """
+        SELECT * FROM flash_capsules
+        WHERE deletedAt IS NULL AND isFavorite = 1
+        ORDER BY isPinned DESC, updatedAt DESC
+        """,
+    )
+    fun observeActiveFavoritesDesc(): Flow<List<FlashCapsuleEntity>>
 
     @Query("SELECT * FROM flash_capsules WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
     fun observeDeletedDesc(): Flow<List<FlashCapsuleEntity>>
@@ -59,4 +74,22 @@ interface FlashCapsuleDao {
         """,
     )
     fun updateVoiceRecordingPath(id: Long, path: String?, updatedAt: Long): Int
+
+    @Query(
+        """
+        UPDATE flash_capsules
+        SET isPinned = :pinned, updatedAt = :updatedAt
+        WHERE id = :id
+        """,
+    )
+    fun setPinned(id: Long, pinned: Boolean, updatedAt: Long): Int
+
+    @Query(
+        """
+        UPDATE flash_capsules
+        SET isFavorite = :favorite, updatedAt = :updatedAt
+        WHERE id = :id
+        """,
+    )
+    fun setFavorite(id: Long, favorite: Boolean, updatedAt: Long): Int
 }

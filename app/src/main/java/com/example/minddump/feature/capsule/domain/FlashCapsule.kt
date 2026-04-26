@@ -16,4 +16,6 @@ data class FlashCapsule(
     val syncStatus: String,
     val contentMode: String,
     val voiceRecordingPath: String? = null,
+    val isPinned: Boolean = false,
+    val isFavorite: Boolean = false,
 )

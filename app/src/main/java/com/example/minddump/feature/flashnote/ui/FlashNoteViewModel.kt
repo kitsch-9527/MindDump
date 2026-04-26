@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.stateIn
@@ -69,6 +70,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.OptIn
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 class FlashNoteViewModel(
     application: Application,
@@ -1566,7 +1568,7 @@ class FlashNoteViewModelFactory(
     }
 }
 
-@OptIn(FlowPreview::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class FlashNoteListViewModel(
     private val backend: QuickCaptureBackend,
     private val reminderRepository: ReminderRepository? = null,
@@ -1578,13 +1580,22 @@ class FlashNoteListViewModel(
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
+    private val _showFavoritesOnly = MutableStateFlow(false)
+    val showFavoritesOnly: StateFlow<Boolean> = _showFavoritesOnly.asStateFlow()
+
     private val searchDebounced = _searchQuery
         .debounce(250L)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     val items: StateFlow<List<FlashNoteItem>> =
         combine(
-            backend.repository.observeActiveDesc(),
+            _showFavoritesOnly.flatMapLatest { favoritesOnly ->
+                if (favoritesOnly) {
+                    backend.repository.observeActiveFavoritesDesc()
+                } else {
+                    backend.repository.observeActiveDesc()
+                }
+            },
             backend.repository.observeTodoProgressAll(),
             backend.repository.observeActiveFirstMediaUris(),
             _capsuleTypeFilter,
@@ -1614,6 +1625,22 @@ class FlashNoteListViewModel(
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun setShowFavoritesOnly(value: Boolean) {
+        _showFavoritesOnly.value = value
+    }
+
+    fun togglePin(id: Long) {
+        viewModelScope.launch {
+            backend.repository.togglePinned(id)
+        }
+    }
+
+    fun toggleFavorite(id: Long) {
+        viewModelScope.launch {
+            backend.repository.toggleFavorite(id)
+        }
     }
 
     fun deleteNote(id: Long) {

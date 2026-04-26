@@ -14,6 +14,8 @@ data class FlashNoteItem(
     val todoTotalCount: Int? = null,
     val todoCompletedCount: Int? = null,
     val firstMediaUri: String? = null,
+    val isPinned: Boolean = false,
+    val isFavorite: Boolean = false,
 )
 
 fun FlashCapsule.toFlashNoteItem(): FlashNoteItem = FlashNoteItem(
@@ -24,4 +26,6 @@ fun FlashCapsule.toFlashNoteItem(): FlashNoteItem = FlashNoteItem(
     updatedAt = updatedAt,
     capsuleType = capsuleType,
     contentMode = contentMode,
+    isPinned = isPinned,
+    isFavorite = isFavorite,
 )

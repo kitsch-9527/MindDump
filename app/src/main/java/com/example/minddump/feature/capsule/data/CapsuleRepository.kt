@@ -52,6 +52,9 @@ class CapsuleRepository(
     fun observeActiveDesc(): Flow<List<FlashCapsule>> =
         capsuleDao.observeActiveDesc().map { list -> list.map { it.toDomain() } }
 
+    fun observeActiveFavoritesDesc(): Flow<List<FlashCapsule>> =
+        capsuleDao.observeActiveFavoritesDesc().map { list -> list.map { it.toDomain() } }
+
     /** Todo lines grouped by capsule id for active TODO-mode capsules (overlay feed). */
     fun observeActiveTodoItemsByCapsule(): Flow<Map<Long, List<TodoItem>>> =
         todoItemDao.observeTodoItemsForActiveTodoCapsules().map { entities ->
@@ -279,6 +282,24 @@ class CapsuleRepository(
             if (rows == 0) Result.failure(CapsuleNotFoundException(id))
             else Result.success(Unit)
         }
+
+    suspend fun togglePinned(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(id)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(id))
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.setPinned(id, !existing.isPinned, now)
+        if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+        else Result.success(Unit)
+    }
+
+    suspend fun toggleFavorite(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(id)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(id))
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.setFavorite(id, !existing.isFavorite, now)
+        if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+        else Result.success(Unit)
+    }
 
     fun observeDeletedDesc(): Flow<List<FlashCapsule>> =
         capsuleDao.observeDeletedDesc().map { list -> list.map { it.toDomain() } }
@@ -703,6 +724,8 @@ private fun FlashCapsuleEntity.toDomain(): FlashCapsule = FlashCapsule(
     syncStatus = syncStatus,
     contentMode = contentMode,
     voiceRecordingPath = voiceRecordingPath,
+    isPinned = isPinned,
+    isFavorite = isFavorite,
 )
 
 private fun TodoItemEntity.toDomain(): TodoItem = TodoItem(

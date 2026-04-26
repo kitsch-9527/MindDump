@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Star
@@ -149,6 +150,10 @@ fun FlashNoteListScreen(
     onSearchQueryChange: (String) -> Unit = {},
     typeFilter: String = CapsuleTypeValues.ALL,
     onTypeFilterChange: (String) -> Unit = {},
+    showFavoritesOnly: Boolean = false,
+    onShowFavoritesOnlyChange: (Boolean) -> Unit = {},
+    onTogglePin: (Long) -> Unit = {},
+    onToggleFavorite: (Long) -> Unit = {},
     showCapsuleManagement: Boolean = false,
     onOpenTrash: () -> Unit = {},
 ) {
@@ -293,6 +298,8 @@ fun FlashNoteListScreen(
                 }
                 item {
                     CapsuleTypeFilterRow(
+                        showFavoritesOnly = showFavoritesOnly,
+                        onShowFavoritesOnlyChange = onShowFavoritesOnlyChange,
                         selected = typeFilter,
                         onSelect = onTypeFilterChange,
                     )
@@ -323,6 +330,8 @@ fun FlashNoteListScreen(
                             item = row.item,
                             onOpenNote = onOpenNote,
                             onDeleteNote = onDeleteNote,
+                            onTogglePin = onTogglePin,
+                            onToggleFavorite = onToggleFavorite,
                         )
                     }
                 }
@@ -381,10 +390,13 @@ private object DateTimeFormatterHolder {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CapsuleTypeFilterRow(
+    showFavoritesOnly: Boolean,
+    onShowFavoritesOnlyChange: (Boolean) -> Unit,
     selected: String,
     onSelect: (String) -> Unit,
 ) {
     val scroll = rememberScrollState()
+    val favCd = stringResource(R.string.capsule_list_filter_favorites_only_a11y)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -392,6 +404,27 @@ private fun CapsuleTypeFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        FilterChip(
+            selected = showFavoritesOnly,
+            onClick = { onShowFavoritesOnlyChange(!showFavoritesOnly) },
+            modifier = Modifier.semantics { contentDescription = favCd },
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = CapsuleUiColorTokens.surfaceInput(),
+                labelColor = CapsuleUiColorTokens.textPrimary(),
+                iconColor = CapsuleUiColorTokens.textSecondary(),
+                selectedContainerColor = CapsuleUiColorTokens.topBarBackground(),
+                selectedLabelColor = CapsuleUiColorTokens.topBarForeground(),
+                selectedLeadingIconColor = CapsuleUiColorTokens.topBarForeground(),
+            ),
+            leadingIcon = {
+                Icon(
+                    imageVector = if (showFavoritesOnly) Icons.Filled.Star else Icons.Outlined.Star,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = { Text(stringResource(R.string.capsule_list_filter_favorites_only)) },
+        )
         CapsuleTypesForFilter.forEach { typeKey ->
             if (typeKey == CapsuleTypeValues.ALL) {
                 val allCd = stringResource(R.string.capsule_list_filter_all_a11y)
@@ -639,6 +672,8 @@ private fun SwipeableFlashNoteRow(
     item: FlashNoteItem,
     onOpenNote: (Long) -> Unit,
     onDeleteNote: (Long) -> Unit,
+    onTogglePin: (Long) -> Unit,
+    onToggleFavorite: (Long) -> Unit,
 ) {
     val revealWidth = FlashNoteSwipeRevealWidth
     val scope = rememberCoroutineScope()
@@ -718,6 +753,8 @@ private fun SwipeableFlashNoteRow(
                 item = item,
                 swipeOpenFraction = openFraction,
                 onClick = { onOpenNote(item.id) },
+                onTogglePin = { onTogglePin(item.id) },
+                onToggleFavorite = { onToggleFavorite(item.id) },
             )
         }
     }
@@ -727,6 +764,8 @@ private fun SwipeableFlashNoteRow(
 private fun FlashNoteListRow(
     item: FlashNoteItem,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onToggleFavorite: () -> Unit,
     /** 0..1 swipe-open amount; paperclip shifts left in sync (row slides right to reveal delete). */
     swipeOpenFraction: Float = 0f,
 ) {
@@ -784,6 +823,26 @@ private fun FlashNoteListRow(
         "${dayLabel} ${DateTimeFormatterHolder.formatHm(updatedZoned)}"
     } else {
         dayLabel
+    }
+    val pinA11y = if (item.isPinned) {
+        stringResource(R.string.capsule_list_pin_off_a11y)
+    } else {
+        stringResource(R.string.capsule_list_pin_toggle_a11y)
+    }
+    val favoriteA11y = if (item.isFavorite) {
+        stringResource(R.string.capsule_list_favorite_off_a11y)
+    } else {
+        stringResource(R.string.capsule_list_favorite_toggle_a11y)
+    }
+    val pinTint = if (item.isPinned) {
+        HomeStyleTokens.primaryOnPaper.copy(alpha = 0.68f)
+    } else {
+        actionIconTint
+    }
+    val favoriteTint = if (item.isFavorite) {
+        Color(0xFFCFA532).copy(alpha = 0.92f)
+    } else {
+        actionIconTint
     }
 
     val clipVisibleW = 44.dp
@@ -860,21 +919,43 @@ private fun FlashNoteListRow(
                     ) {
                         Row(
                             modifier = Modifier.align(Alignment.CenterEnd),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.PushPin,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = actionIconTint,
-                            )
-                            Icon(
-                                imageVector = Icons.Outlined.Star,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = actionIconTint,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onTogglePin)
+                                    .semantics { contentDescription = pinA11y },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PushPin,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = pinTint,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onToggleFavorite)
+                                    .semantics { contentDescription = favoriteA11y },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isFavorite) {
+                                        Icons.Filled.Star
+                                    } else {
+                                        Icons.Outlined.Star
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = favoriteTint,
+                                )
+                            }
                         }
                     }
                 }

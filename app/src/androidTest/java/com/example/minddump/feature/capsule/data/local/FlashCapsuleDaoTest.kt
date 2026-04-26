@@ -43,6 +43,122 @@ class FlashCapsuleDaoTest {
     }
 
     @Test
+    fun observeActiveDesc_sortsByPinnedDescThenUpdatedAtDesc() = runBlocking {
+        val base = 1_700_000_000_000L
+        val idUnpinned = capsuleDao.insert(
+            newCapsuleEntity(
+                content = "unpinned_newest",
+                createdAt = base,
+                updatedAt = base + 30,
+                isPinned = false,
+            ),
+        )
+        val idPinnedOld = capsuleDao.insert(
+            newCapsuleEntity(
+                content = "pinned_older",
+                createdAt = base,
+                updatedAt = base + 10,
+                isPinned = true,
+            ),
+        )
+        val idPinnedNew = capsuleDao.insert(
+            newCapsuleEntity(
+                content = "pinned_newer",
+                createdAt = base,
+                updatedAt = base + 20,
+                isPinned = true,
+            ),
+        )
+        val active = capsuleDao.observeActiveDesc().first()
+        assertEquals(3, active.size)
+        assertEquals(
+            listOf(idPinnedNew, idPinnedOld, idUnpinned),
+            active.map { it.id },
+        )
+    }
+
+    @Test
+    fun setPinned_updatesPinnedStateAndUpdatedAt() {
+        val base = 1_700_000_000_000L
+        val id = capsuleDao.insert(
+            newCapsuleEntity(content = "p", createdAt = base, updatedAt = base, isPinned = false),
+        )
+        val afterPin = base + 5_000L
+        assertEquals(1, capsuleDao.setPinned(id, pinned = true, updatedAt = afterPin))
+        val row = capsuleDao.getById(id)!!
+        assertTrue(row.isPinned)
+        assertEquals(afterPin, row.updatedAt)
+        val afterUnpin = base + 8_000L
+        assertEquals(1, capsuleDao.setPinned(id, pinned = false, updatedAt = afterUnpin))
+        val again = capsuleDao.getById(id)!!
+        assertFalse(again.isPinned)
+        assertEquals(afterUnpin, again.updatedAt)
+    }
+
+    @Test
+    fun setFavorite_updatesFavoriteStateAndUpdatedAt() {
+        val base = 1_700_000_000_000L
+        val id = capsuleDao.insert(
+            newCapsuleEntity(
+                content = "f",
+                createdAt = base,
+                updatedAt = base,
+                isFavorite = false,
+            ),
+        )
+        val afterFav = base + 4_000L
+        assertEquals(1, capsuleDao.setFavorite(id, favorite = true, updatedAt = afterFav))
+        val row = capsuleDao.getById(id)!!
+        assertTrue(row.isFavorite)
+        assertEquals(afterFav, row.updatedAt)
+        val afterUnfav = base + 7_000L
+        assertEquals(1, capsuleDao.setFavorite(id, favorite = false, updatedAt = afterUnfav))
+        val again = capsuleDao.getById(id)!!
+        assertFalse(again.isFavorite)
+        assertEquals(afterUnfav, again.updatedAt)
+    }
+
+    @Test
+    fun observeActiveFavoritesDesc_returnsOnlyFavoritesWithPinnedThenUpdatedAtOrder() = runBlocking {
+        val base = 1_700_000_000_000L
+        val notFavorite = capsuleDao.insert(
+            newCapsuleEntity(
+                content = "no_star",
+                createdAt = base,
+                updatedAt = base + 100,
+                isPinned = true,
+                isFavorite = false,
+            ),
+        )
+        val favUnpinned = capsuleDao.insert(
+            newCapsuleEntity(
+                content = "fav_late",
+                createdAt = base,
+                updatedAt = base + 5,
+                isPinned = false,
+                isFavorite = true,
+            ),
+        )
+        val favPinned = capsuleDao.insert(
+            newCapsuleEntity(
+                content = "fav_pinned",
+                createdAt = base,
+                updatedAt = base + 1,
+                isPinned = true,
+                isFavorite = true,
+            ),
+        )
+        val favs = capsuleDao.observeActiveFavoritesDesc().first()
+        assertEquals(2, favs.size)
+        assertTrue(favs.none { it.id == notFavorite })
+        assertTrue(favs.all { it.isFavorite })
+        assertEquals(
+            listOf(favPinned, favUnpinned),
+            favs.map { it.id },
+        )
+    }
+
+    @Test
     fun insert_then_getById() {
         val now = 1_700_000_000_000L
         val id = capsuleDao.insert(
@@ -500,4 +616,28 @@ class FlashCapsuleDaoTest {
         assertTrue(replace.isFailure)
         assertEquals("todo_mode_media_not_supported", replace.exceptionOrNull()?.message)
     }
+
+    private fun newCapsuleEntity(
+        content: String,
+        createdAt: Long,
+        updatedAt: Long,
+        deletedAt: Long? = null,
+        isPinned: Boolean = false,
+        isFavorite: Boolean = false,
+    ): FlashCapsuleEntity =
+        FlashCapsuleEntity(
+            id = 0,
+            content = content,
+            capsuleType = CapsuleTypeValues.GREEN,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "test",
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+            deletedAt = deletedAt,
+            noteId = null,
+            syncStatus = SyncStatusValues.LOCAL_ONLY,
+            contentMode = ContentModeValues.NOTE,
+            isPinned = isPinned,
+            isFavorite = isFavorite,
+        )
 }

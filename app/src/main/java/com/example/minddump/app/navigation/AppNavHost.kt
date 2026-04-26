@@ -369,6 +369,7 @@ fun AppNavHost(
             val items by listVm.items.collectAsState()
             val searchQuery by listVm.searchQuery.collectAsState()
             val typeFilter by listVm.capsuleTypeFilter.collectAsState()
+            val showFavoritesOnly by listVm.showFavoritesOnly.collectAsState()
             FlashNoteListScreen(
                 items = items,
                 isAccessibilityEnabled = isAccessibilityEnabled,
@@ -395,6 +396,10 @@ fun AppNavHost(
                 onSearchQueryChange = listVm::setSearchQuery,
                 typeFilter = typeFilter,
                 onTypeFilterChange = listVm::setCapsuleTypeFilter,
+                showFavoritesOnly = showFavoritesOnly,
+                onShowFavoritesOnlyChange = listVm::setShowFavoritesOnly,
+                onTogglePin = listVm::togglePin,
+                onToggleFavorite = listVm::toggleFavorite,
                 showCapsuleManagement = true,
                 onOpenTrash = { navController.navigate(ROUTE_CAPSULE_TRASH) },
             )

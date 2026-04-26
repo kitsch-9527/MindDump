@@ -26,7 +26,7 @@ import com.example.minddump.settings.data.local.TriggerSettingsEntity
         TodoItemEntity::class,
         CapsuleMediaItemEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class MindDumpDatabase : RoomDatabase() {
@@ -253,6 +253,23 @@ abstract class MindDumpDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    ALTER TABLE flash_capsules
+                    ADD COLUMN isPinned INTEGER NOT NULL DEFAULT 0
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    ALTER TABLE flash_capsules
+                    ADD COLUMN isFavorite INTEGER NOT NULL DEFAULT 0
+                    """.trimIndent(),
+                )
+            }
+        }
+
         private val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // Remove deprecated trigger_settings.volumeIdleAutosaveMs column by table rebuild.
@@ -306,6 +323,7 @@ abstract class MindDumpDatabase : RoomDatabase() {
                 MIGRATION_7_8,
                 MIGRATION_8_9,
                 MIGRATION_9_10,
+                MIGRATION_10_11,
             ).build()
     }
 }
