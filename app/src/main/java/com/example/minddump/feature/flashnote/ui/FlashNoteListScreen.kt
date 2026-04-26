@@ -711,7 +711,11 @@ private fun SwipeableFlashNoteRow(
                     )
                 },
         ) {
-            FlashNoteListRow(item = item, onClick = { onOpenNote(item.id) })
+            FlashNoteListRow(
+                item = item,
+                swipeOpenFraction = openFraction,
+                onClick = { onOpenNote(item.id) },
+            )
         }
     }
 }
@@ -720,6 +724,8 @@ private fun SwipeableFlashNoteRow(
 private fun FlashNoteListRow(
     item: FlashNoteItem,
     onClick: () -> Unit,
+    /** 0..1 swipe-open amount; paperclip shifts left in sync (row slides right to reveal delete). */
+    swipeOpenFraction: Float = 0f,
 ) {
     val timeFormat = remember {
         SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -784,7 +790,8 @@ private fun FlashNoteListRow(
     val clipVisibleW = 44.dp
     val clipGraphicW = 132.dp
     val clipGraphicH = 46.dp
-    val clipOffsetX = -clipVisibleW + (clipVisibleW * (1f / 3f)) 
+    val clipOffsetX = -clipVisibleW + (clipVisibleW * (1f / 3f))
+    val clipSwipeLeft = FlashNoteSwipeRevealWidth * 2f * swipeOpenFraction.coerceIn(0f, 1f)
     val clipPainter = painterResource(R.drawable.ic_home_paperclip)
     /** Card height −1/5 vs original 66dp; enforced with [Modifier.height] — [heightIn] min alone does
      *  nothing when content intrinsic height stays > min. Paperclip stays 132×46. */
@@ -919,7 +926,7 @@ private fun FlashNoteListRow(
             modifier = Modifier
                 .zIndex(1f)
                 .align(Alignment.CenterStart)
-                .offset(x = clipOffsetX)
+                .offset(x = clipOffsetX - clipSwipeLeft)
                 .width(clipVisibleW)
                 .height(clipGraphicH)
                 .clip(RectangleShape),
