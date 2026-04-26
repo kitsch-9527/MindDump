@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Settings
@@ -67,6 +68,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -88,7 +90,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -102,6 +106,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -638,17 +643,57 @@ private fun HomePermissionActionButton(
     )
 }
 
-private val FlashNoteSwipeRevealWidth = (76f * 3f / 4f).dp
+/** Home list: swipe-reveal strip width (red underlay + delete target). */
+private val FlashNoteSwipeRevealWidth = 45.dp
 
-/** Matte terracotta swipe-delete underlay (stamp-perforation style left edge in [drawFlashNoteSwipeDeleteUnderlayFill]). */
+/** Home list: trash icon in swipe strip. */
+private val FlashNoteSwipeDeleteIconSize = 19.dp
+
+/** Matte terracotta swipe-delete underlay (home + recycle bin; drawn by [drawFlashNoteSwipeDeleteUnderlayFill]). */
 private val FlashNoteSwipeDeleteUnderlay = Color(0xFFC15A52)
+
+/** Red underlay height vs row (home swipe strip + recycle bin strip). */
+private val FlashNoteSwipeDeleteUnderlayFillMaxHeightFraction = 0.5f
+
+/** Left perforated edge depth as a fraction of strip width. */
+private const val FlashNoteSwipeDeleteUnderlayNotchDepthOfWidth = 0.13f
+
+private val FlashNoteSwipeDeleteUnderlayNotchDepthMin = 2.2.dp
+private val FlashNoteSwipeDeleteUnderlayNotchDepthMax = 4.2.dp
+
+/** Vertical spacing driving perforation tooth count along the edge. */
+private val FlashNoteSwipeDeleteUnderlayNotchStep = 2.6.dp
+
+private const val FlashNoteSwipeDeleteUnderlayNotchStepsMin = 16
+private const val FlashNoteSwipeDeleteUnderlayNotchStepsMax = 44
+
+/** Min swipe-open fraction before underlay tap targets activate. */
+private const val FlashNoteSwipeOpenClickableFraction = 0.35f
+
+/** Swipe past this fraction of reveal width to snap fully open on release. */
+private const val FlashNoteSwipeOpenSnapFraction = 0.4f
+
+/** Recycle bin row: strip for permanent delete + restore (icons compact). */
+private val TrashSwipeRevealWidth = 75.dp
+
+private val TrashSwipeActionIconSize = 19.dp
+
+private val TrashSwipeDividerWidth = 4.dp
+
+private val TrashSwipeActionDividerGray = Color(0xFF8A8A8A)
 
 private fun DrawScope.drawFlashNoteSwipeDeleteUnderlayFill(color: Color) {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return
-    val depth = (w * 0.13f).coerceIn(2.2.dp.toPx(), 4.2.dp.toPx())
-    val steps = (h / (2.6.dp.toPx())).roundToInt().coerceIn(16, 44)
+    val depth = (w * FlashNoteSwipeDeleteUnderlayNotchDepthOfWidth).coerceIn(
+        FlashNoteSwipeDeleteUnderlayNotchDepthMin.toPx(),
+        FlashNoteSwipeDeleteUnderlayNotchDepthMax.toPx(),
+    )
+    val steps = (h / FlashNoteSwipeDeleteUnderlayNotchStep.toPx()).roundToInt().coerceIn(
+        FlashNoteSwipeDeleteUnderlayNotchStepsMin,
+        FlashNoteSwipeDeleteUnderlayNotchStepsMax,
+    )
     val path = Path().apply {
         moveTo(w, 0f)
         lineTo(depth, 0f)
@@ -667,6 +712,7 @@ private fun DrawScope.drawFlashNoteSwipeDeleteUnderlayFill(color: Color) {
 private fun SwipeDeleteTrashIcon(
     contentDescription: String,
     modifier: Modifier = Modifier,
+    iconSize: Dp = 26.dp,
 ) {
     val ink = Color.White.copy(alpha = 0.92f)
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -674,7 +720,7 @@ private fun SwipeDeleteTrashIcon(
             imageVector = Icons.Outlined.Delete,
             contentDescription = contentDescription,
             modifier = Modifier
-                .size(26.dp)
+                .size(iconSize)
                 .drawWithContent {
                     drawContent()
                     val barW = 0.75.dp.toPx().coerceAtLeast(0.55f)
@@ -727,10 +773,10 @@ private fun SwipeableFlashNoteRow(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .width(revealWidth)
-                .fillMaxHeight(0.5f)
+                .fillMaxHeight(FlashNoteSwipeDeleteUnderlayFillMaxHeightFraction)
                 .drawBehind { drawFlashNoteSwipeDeleteUnderlayFill(FlashNoteSwipeDeleteUnderlay) }
                 .clickable(
-                    enabled = openFraction > 0.35f,
+                    enabled = openFraction > FlashNoteSwipeOpenClickableFraction,
                     role = Role.Button,
                     onClick = {
                         onDeleteNote(item.id)
@@ -742,6 +788,7 @@ private fun SwipeableFlashNoteRow(
             SwipeDeleteTrashIcon(
                 contentDescription = deleteCd,
                 modifier = Modifier.fillMaxSize(),
+                iconSize = FlashNoteSwipeDeleteIconSize,
             )
         }
         Box(
@@ -768,14 +815,22 @@ private fun SwipeableFlashNoteRow(
                         onDragEnd = {
                             scope.launch {
                                 val target =
-                                    if (offsetX.value > revealPx * 0.4f) revealPx else 0f
+                                    if (offsetX.value > revealPx * FlashNoteSwipeOpenSnapFraction) {
+                                        revealPx
+                                    } else {
+                                        0f
+                                    }
                                 offsetX.animateTo(target, tween(200))
                             }
                         },
                         onDragCancel = {
                             scope.launch {
                                 val target =
-                                    if (offsetX.value > revealPx * 0.4f) revealPx else 0f
+                                    if (offsetX.value > revealPx * FlashNoteSwipeOpenSnapFraction) {
+                                        revealPx
+                                    } else {
+                                        0f
+                                    }
                                 offsetX.animateTo(target, tween(200))
                             }
                         },
@@ -794,6 +849,166 @@ private fun SwipeableFlashNoteRow(
 }
 
 @Composable
+internal fun SwipeableTrashNoteRow(
+    item: FlashNoteItem,
+    onPermanentDelete: () -> Unit,
+    onRestore: () -> Unit,
+) {
+    val revealWidth = TrashSwipeRevealWidth
+    val scope = rememberCoroutineScope()
+    val offsetX = remember(item.id) { Animatable(0f) }
+    val density = LocalDensity.current
+    val revealPx = remember(density, revealWidth) { with(density) { revealWidth.toPx() } }
+    val openFraction = (offsetX.value / revealPx).coerceIn(0f, 1f)
+    val rowCornerShape = RoundedCornerShape(3.dp)
+    val shadowPx = remember(density) { with(density) { 5.5.dp.toPx() } }
+    val deleteCd = stringResource(R.string.capsule_trash_swipe_permanent_cd)
+    val restoreSwipeCd = stringResource(R.string.capsule_trash_swipe_restore_cd)
+    val actionInk = Color.White.copy(alpha = 0.92f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .width(revealWidth)
+                .fillMaxHeight(FlashNoteSwipeDeleteUnderlayFillMaxHeightFraction)
+                .drawBehind { drawFlashNoteSwipeDeleteUnderlayFill(FlashNoteSwipeDeleteUnderlay) },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            enabled = openFraction > FlashNoteSwipeOpenClickableFraction,
+                            role = Role.Button,
+                            onClick = {
+                                onRestore()
+                                scope.launch { offsetX.snapTo(0f) }
+                            },
+                        )
+                        .semantics { contentDescription = restoreSwipeCd },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(TrashSwipeActionIconSize),
+                        tint = actionInk,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(TrashSwipeDividerWidth)
+                        .fillMaxHeight()
+                        .drawBehind {
+                            val x = size.width * 0.5f
+                            val wantPad = 4.dp.toPx()
+                            val pad = minOf(wantPad, size.height * 0.12f)
+                            val y0 = pad
+                            val y1 = size.height - pad
+                            if (y1 <= y0) return@drawBehind
+                            val dash = 2.25.dp.toPx()
+                            val gap = 4.5.dp.toPx()
+                            drawLine(
+                                color = TrashSwipeActionDividerGray,
+                                start = Offset(x, y0),
+                                end = Offset(x, y1),
+                                strokeWidth = 1.35.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(dash, gap),
+                                    phase = 0f,
+                                ),
+                            )
+                        },
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            enabled = openFraction > FlashNoteSwipeOpenClickableFraction,
+                            role = Role.Button,
+                            onClick = {
+                                onPermanentDelete()
+                                scope.launch { offsetX.snapTo(0f) }
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SwipeDeleteTrashIcon(
+                        contentDescription = deleteCd,
+                        modifier = Modifier.fillMaxSize(),
+                        iconSize = TrashSwipeActionIconSize,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationX = offsetX.value
+                    shape = rowCornerShape
+                    clip = false
+                    shadowElevation = shadowPx
+                    ambientShadowColor = Color(0x382A1F1F)
+                    spotShadowColor = Color(0x502A1F1F)
+                }
+                .pointerInput(revealPx) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            scope.launch {
+                                offsetX.snapTo(
+                                    (offsetX.value + dragAmount).coerceIn(0f, revealPx),
+                                )
+                            }
+                        },
+                        onDragEnd = {
+                            scope.launch {
+                                val target =
+                                    if (offsetX.value > revealPx * FlashNoteSwipeOpenSnapFraction) {
+                                        revealPx
+                                    } else {
+                                        0f
+                                    }
+                                offsetX.animateTo(target, tween(200))
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                val target =
+                                    if (offsetX.value > revealPx * FlashNoteSwipeOpenSnapFraction) {
+                                        revealPx
+                                    } else {
+                                        0f
+                                    }
+                                offsetX.animateTo(target, tween(200))
+                            }
+                        },
+                    )
+                },
+        ) {
+            FlashNoteTrashListRow(
+                item = item,
+                onRestore = onRestore,
+                swipeOpenFraction = openFraction,
+                swipeRevealWidthForClip = revealWidth,
+                showInlineRestore = false,
+            )
+        }
+    }
+}
+
+@Composable
 private fun FlashNoteListRow(
     item: FlashNoteItem,
     onClick: () -> Unit,
@@ -801,6 +1016,12 @@ private fun FlashNoteListRow(
     onToggleFavorite: () -> Unit,
     /** 0..1 swipe-open amount; paperclip shifts left in sync (row slides right to reveal delete). */
     swipeOpenFraction: Float = 0f,
+    /** When non-null, shows restore instead of pin/favorite (recycle bin list). */
+    trashRestore: (() -> Unit)? = null,
+    /** Recycle bin rows: hide pin and favorite icons (actions are on swipe underlay). */
+    hidePinAndFavorite: Boolean = false,
+    /** Matches swipe reveal width so the paperclip tracks the row motion in trash vs home. */
+    swipeRevealWidthForClip: Dp = FlashNoteSwipeRevealWidth,
 ) {
     val firstLine = remember(item.content) {
         val line = item.content.lineSequence().firstOrNull()?.trim().orEmpty()
@@ -882,7 +1103,7 @@ private fun FlashNoteListRow(
     val clipGraphicW = 132.dp
     val clipGraphicH = 46.dp
     val clipOffsetX = -clipVisibleW + (clipVisibleW * (1f / 3f))
-    val clipSwipeLeft = FlashNoteSwipeRevealWidth * 2f * swipeOpenFraction.coerceIn(0f, 1f)
+    val clipSwipeLeft = swipeRevealWidthForClip * 2f * swipeOpenFraction.coerceIn(0f, 1f)
     val clipPainter = painterResource(R.drawable.ic_home_paperclip)
     /** Card height −1/5 vs original 66dp; enforced with [Modifier.height] — [heightIn] min alone does
      *  nothing when content intrinsic height stays > min. Paperclip stays 132×46. */
@@ -944,50 +1165,70 @@ private fun FlashNoteListRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Box(
-                        modifier = Modifier
-                            .width(rightColumnWidth)
-                            .fillMaxHeight()
-                            .padding(start = 8.dp, end = 10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.align(Alignment.CenterEnd),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
+                    if (trashRestore != null || !hidePinAndFavorite) {
+                        Box(
+                            modifier = Modifier
+                                .width(rightColumnWidth)
+                                .fillMaxHeight()
+                                .padding(start = 8.dp, end = 10.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onTogglePin)
-                                    .semantics { contentDescription = pinA11y },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PushPin,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = pinTint,
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .clickable(onClick = onToggleFavorite)
-                                    .semantics { contentDescription = favoriteA11y },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (item.isFavorite) {
-                                        Icons.Filled.Star
-                                    } else {
-                                        Icons.Outlined.Star
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = favoriteTint,
-                                )
+                            if (trashRestore != null) {
+                                val restoreA11y = stringResource(R.string.capsule_trash_restore)
+                                TextButton(
+                                    onClick = trashRestore,
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = timeInk.copy(alpha = 0.92f),
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .semantics { contentDescription = restoreA11y },
+                                ) {
+                                    Text(
+                                        text = restoreA11y,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.align(Alignment.CenterEnd),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onTogglePin)
+                                            .semantics { contentDescription = pinA11y },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PushPin,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = pinTint,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .clickable(onClick = onToggleFavorite)
+                                            .semantics { contentDescription = favoriteA11y },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (item.isFavorite) {
+                                                Icons.Filled.Star
+                                            } else {
+                                                Icons.Outlined.Star
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = favoriteTint,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1053,4 +1294,24 @@ private fun FlashNoteListRow(
             )
         }
     }
+}
+
+@Composable
+internal fun FlashNoteTrashListRow(
+    item: FlashNoteItem,
+    onRestore: () -> Unit,
+    swipeOpenFraction: Float = 0f,
+    swipeRevealWidthForClip: Dp = FlashNoteSwipeRevealWidth,
+    showInlineRestore: Boolean = true,
+) {
+    FlashNoteListRow(
+        item = item,
+        onClick = {},
+        onTogglePin = {},
+        onToggleFavorite = {},
+        swipeOpenFraction = swipeOpenFraction,
+        trashRestore = if (showInlineRestore) onRestore else null,
+        hidePinAndFavorite = true,
+        swipeRevealWidthForClip = swipeRevealWidthForClip,
+    )
 }

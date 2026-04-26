@@ -221,6 +221,8 @@
     <string name="capsule_trash_restore">恢复</string>
     <string name="capsule_trash_purge">清空过期</string>
     <string name="capsule_trash_purge_done">已清空超过 30 天的回收项</string>
+    <string name="capsule_trash_swipe_permanent_cd">永久删除</string>
+    <string name="capsule_trash_swipe_restore_cd">从回收站恢复</string>
 
     <string name="reminder_channel_default_name">闪念提醒</string>
     <string name="reminder_channel_default_desc">胶囊定时提醒</string>

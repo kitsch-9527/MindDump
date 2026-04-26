@@ -414,6 +414,7 @@ fun AppNavHost(
                 items = deleted,
                 onBack = { navController.popBackStack() },
                 onRestore = { id -> trashVm.restore(id) },
+                onPermanentDelete = { id -> trashVm.permanentlyDelete(id) },
                 onPurgeExpired = {
                     trashVm.purgeSoftDeletedOlderThan(THIRTY_DAYS_MS)
                     Toast.makeText(

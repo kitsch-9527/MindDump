@@ -27,6 +27,12 @@ class CapsuleTrashViewModel(
         }
     }
 
+    fun permanentlyDelete(id: Long) {
+        viewModelScope.launch {
+            repository.deleteHardById(id)
+        }
+    }
+
     /**
      * Permanently removes soft-deleted capsules older than [retentionMillis] from their
      * [com.example.minddump.feature.capsule.data.local.FlashCapsuleEntity.deletedAt] timestamp.
