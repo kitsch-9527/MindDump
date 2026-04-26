@@ -41,12 +41,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -80,24 +80,27 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -566,21 +569,83 @@ private fun HomePermissionActionButton(
     )
 }
 
+private val FlashNoteSwipeRevealWidth = (76f * 3f / 4f).dp
+
+/** Matte terracotta swipe-delete underlay (stamp-perforation style left edge in [drawFlashNoteSwipeDeleteUnderlayFill]). */
+private val FlashNoteSwipeDeleteUnderlay = Color(0xFFC15A52)
+
+private fun DrawScope.drawFlashNoteSwipeDeleteUnderlayFill(color: Color) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+    val depth = (w * 0.13f).coerceIn(2.2.dp.toPx(), 4.2.dp.toPx())
+    val steps = (h / (2.6.dp.toPx())).roundToInt().coerceIn(16, 44)
+    val path = Path().apply {
+        moveTo(w, 0f)
+        lineTo(depth, 0f)
+        for (i in 1..steps) {
+            val yt = h * i / steps
+            val x = if (i % 2 == 1) 0f else depth
+            lineTo(x, yt)
+        }
+        lineTo(w, h)
+        close()
+    }
+    drawPath(path, color = color)
+}
+
+@Composable
+private fun SwipeDeleteTrashIcon(
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val ink = Color.White.copy(alpha = 0.92f)
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Outlined.Delete,
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .size(26.dp)
+                .drawWithContent {
+                    drawContent()
+                    val barW = 0.75.dp.toPx().coerceAtLeast(0.55f)
+                    val gap = 3.dp.toPx()
+                    val midX = size.width * 0.5f
+                    val top = size.height * 0.40f
+                    val h = (size.height * 0.76f - top).coerceAtLeast(1f)
+                    val total = barW * 2f + gap
+                    val left0 = midX - total * 0.5f
+                    drawRect(
+                        color = ink,
+                        topLeft = Offset(left0, top),
+                        size = Size(barW, h),
+                    )
+                    drawRect(
+                        color = ink,
+                        topLeft = Offset(left0 + barW + gap, top),
+                        size = Size(barW, h),
+                    )
+                },
+            tint = ink,
+        )
+    }
+}
+
 @Composable
 private fun SwipeableFlashNoteRow(
     item: FlashNoteItem,
     onOpenNote: (Long) -> Unit,
     onDeleteNote: (Long) -> Unit,
 ) {
-    val revealWidth = 56.dp
+    val revealWidth = FlashNoteSwipeRevealWidth
     val scope = rememberCoroutineScope()
     val offsetX = remember(item.id) { Animatable(0f) }
     val density = LocalDensity.current
-    val revealPx = remember(density) { with(density) { revealWidth.toPx() } }
+    val revealPx = remember(density, revealWidth) { with(density) { revealWidth.toPx() } }
     val deleteCd = stringResource(R.string.capsule_list_swipe_delete_cd)
     val openFraction = (offsetX.value / revealPx).coerceIn(0f, 1f)
-    val trashVisible = openFraction > 0.02f
-    val trashAlpha = openFraction * openFraction
+    val rowCornerShape = RoundedCornerShape(3.dp)
+    val shadowPx = remember(density) { with(density) { 5.5.dp.toPx() } }
 
     Box(
         modifier = Modifier
@@ -591,36 +656,34 @@ private fun SwipeableFlashNoteRow(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .width(revealWidth)
-                .fillMaxHeight(),
+                .fillMaxHeight(0.5f)
+                .drawBehind { drawFlashNoteSwipeDeleteUnderlayFill(FlashNoteSwipeDeleteUnderlay) }
+                .clickable(
+                    enabled = openFraction > 0.35f,
+                    role = Role.Button,
+                    onClick = {
+                        onDeleteNote(item.id)
+                        scope.launch { offsetX.snapTo(0f) }
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            if (trashVisible) {
-                Box(
-                    modifier = Modifier.alpha(trashAlpha),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    IconButton(
-                        onClick = {
-                            onDeleteNote(item.id)
-                            scope.launch { offsetX.snapTo(0f) }
-                        },
-                        enabled = openFraction > 0.35f,
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Delete,
-                            contentDescription = deleteCd,
-                            modifier = Modifier.size(22.dp),
-                            tint = CapsuleUiColorTokens.State.Error,
-                        )
-                    }
-                }
-            }
+            SwipeDeleteTrashIcon(
+                contentDescription = deleteCd,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .graphicsLayer {
+                    translationX = offsetX.value
+                    shape = rowCornerShape
+                    clip = false
+                    shadowElevation = shadowPx
+                    ambientShadowColor = Color(0x382A1F1F)
+                    spotShadowColor = Color(0x502A1F1F)
+                }
                 .pointerInput(revealPx) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, dragAmount ->
@@ -721,7 +784,7 @@ private fun FlashNoteListRow(
     val clipVisibleW = 44.dp
     val clipGraphicW = 132.dp
     val clipGraphicH = 46.dp
-    val clipOffsetX = -clipVisibleW + (clipVisibleW * (1f / 3f)) + 6.dp
+    val clipOffsetX = -clipVisibleW + (clipVisibleW * (1f / 3f)) 
     val clipPainter = painterResource(R.drawable.ic_home_paperclip)
     /** Card height −1/5 vs original 66dp; enforced with [Modifier.height] — [heightIn] min alone does
      *  nothing when content intrinsic height stays > min. Paperclip stays 132×46. */
