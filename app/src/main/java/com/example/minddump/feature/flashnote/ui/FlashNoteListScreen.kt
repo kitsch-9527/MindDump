@@ -387,6 +387,10 @@ private object DateTimeFormatterHolder {
     fun formatFullDateTime(zoned: ZonedDateTime): String = zoned.format(fullDateTime)
 }
 
+/** Favorites filter swatch: same size/border as type dots; amber gold vs yellow type. */
+private val HomeFavoritesFilterSwatchFill = Color(0xFFFFC107)
+private val HomeFavoritesFilterSwatchIconTint = Color.White.copy(alpha = 0.92f)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CapsuleTypeFilterRow(
@@ -397,6 +401,9 @@ private fun CapsuleTypeFilterRow(
 ) {
     val scroll = rememberScrollState()
     val favCd = stringResource(R.string.capsule_list_filter_favorites_only_a11y)
+    val favTooltipLabel = stringResource(R.string.capsule_list_filter_favorites_only)
+    val typeSwatchSize = 36.dp
+    val typeSwatchIconSize = typeSwatchSize * 0.5f
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,27 +411,6 @@ private fun CapsuleTypeFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterChip(
-            selected = showFavoritesOnly,
-            onClick = { onShowFavoritesOnlyChange(!showFavoritesOnly) },
-            modifier = Modifier.semantics { contentDescription = favCd },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = CapsuleUiColorTokens.surfaceInput(),
-                labelColor = CapsuleUiColorTokens.textPrimary(),
-                iconColor = CapsuleUiColorTokens.textSecondary(),
-                selectedContainerColor = CapsuleUiColorTokens.topBarBackground(),
-                selectedLabelColor = CapsuleUiColorTokens.topBarForeground(),
-                selectedLeadingIconColor = CapsuleUiColorTokens.topBarForeground(),
-            ),
-            leadingIcon = {
-                Icon(
-                    imageVector = if (showFavoritesOnly) Icons.Filled.Star else Icons.Outlined.Star,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-            label = { Text(stringResource(R.string.capsule_list_filter_favorites_only)) },
-        )
         CapsuleTypesForFilter.forEach { typeKey ->
             if (typeKey == CapsuleTypeValues.ALL) {
                 val allCd = stringResource(R.string.capsule_list_filter_all_a11y)
@@ -449,10 +435,57 @@ private fun CapsuleTypeFilterRow(
                     },
                     label = { Text(stringResource(R.string.capsule_list_filter_all)) },
                 )
+                key("favorites_filter") {
+                    val favTooltipState = rememberTooltipState()
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                            TooltipAnchorPosition.Above,
+                        ),
+                        tooltip = {
+                            PlainTooltip {
+                                Text(
+                                    text = favTooltipLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        },
+                        state = favTooltipState,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(typeSwatchSize)
+                                .clip(CircleShape)
+                                .semantics { contentDescription = favCd }
+                                .background(HomeFavoritesFilterSwatchFill)
+                                .then(
+                                    if (showFavoritesOnly) {
+                                        Modifier.border(
+                                            2.dp,
+                                            HomeStyleTokens.structuralAccent,
+                                            CircleShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable { onShowFavoritesOnlyChange(!showFavoritesOnly) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (showFavoritesOnly) {
+                                    Icons.Filled.Star
+                                } else {
+                                    Icons.Outlined.Star
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(typeSwatchIconSize),
+                                tint = HomeFavoritesFilterSwatchIconTint,
+                            )
+                        }
+                    }
+                }
             } else {
                 val chipCd = capsuleTypeFilterChipA11y(typeKey)
-                val circleSize = 36.dp
-                val iconSize = circleSize * 0.5f
                 val isSelected = selected == typeKey
                 key(typeKey) {
                     val tooltipState = rememberTooltipState()
@@ -472,7 +505,7 @@ private fun CapsuleTypeFilterRow(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(circleSize)
+                                .size(typeSwatchSize)
                                 .clip(CircleShape)
                                 .semantics { contentDescription = chipCd }
                                 .background(capsuleTypeColor(typeKey))
@@ -493,7 +526,7 @@ private fun CapsuleTypeFilterRow(
                             Icon(
                                 imageVector = capsuleTypeIcon(typeKey),
                                 contentDescription = null,
-                                modifier = Modifier.size(iconSize),
+                                modifier = Modifier.size(typeSwatchIconSize),
                                 tint = capsuleSwatchIconTint(typeKey),
                             )
                         }
@@ -835,12 +868,12 @@ private fun FlashNoteListRow(
         stringResource(R.string.capsule_list_favorite_toggle_a11y)
     }
     val pinTint = if (item.isPinned) {
-        HomeStyleTokens.primaryOnPaper.copy(alpha = 0.68f)
+        Color(0xFFE53935)
     } else {
         actionIconTint
     }
     val favoriteTint = if (item.isFavorite) {
-        Color(0xFFCFA532).copy(alpha = 0.92f)
+        Color(0xFFFFD54F)
     } else {
         actionIconTint
     }
