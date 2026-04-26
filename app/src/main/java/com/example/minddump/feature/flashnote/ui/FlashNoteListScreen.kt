@@ -87,6 +87,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.pointer.pointerInput
@@ -104,6 +105,7 @@ import androidx.core.view.WindowCompat
 import com.example.minddump.R
 import com.example.minddump.core.ui.findActivityOrNull
 import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
 import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColorTokens
 import com.example.minddump.feature.capsule.ui.theme.CapsuleTypesForFilter
 import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
@@ -115,6 +117,7 @@ import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeFilterChipA11y
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeIcon
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypePickerChipA11y
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiColors
 import com.example.minddump.feature.capsule.ui.theme.capsuleTypeSwatchTooltipText
 import com.example.minddump.feature.flashnote.domain.FlashNoteItem
 import java.text.SimpleDateFormat
@@ -666,12 +669,38 @@ private fun FlashNoteListRow(
         if (line.isNotEmpty()) line else item.content.trim()
     }
     val hasAttachment = !item.firstMediaUri.isNullOrBlank()
-    val cardShape = RoundedCornerShape(10.dp)
-    val gutterShape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp)
+    val rowCorner = 3.dp
+    val cardShape = RoundedCornerShape(rowCorner)
+    val gutterShape = RoundedCornerShape(topStart = rowCorner, bottomStart = rowCorner)
+    val leftGutterWidth = (34f * 2f / 3f).dp
     val rightColumnWidth = 122.dp
     val paperBorder = HomeStyleTokens.secondaryOnPaper.copy(alpha = 0.34f)
-    val gutterFill = HomeStylePalette.gutterSurface
-    val gutterLine = HomeStylePalette.secondaryMuted.copy(alpha = 0.22f)
+    val stripType = item.capsuleType ?: CapsuleTypeValues.BLUE
+    val intentColor = capsuleTypeColor(stripType)
+    val baseGutter = HomeStylePalette.gutterSurface
+    val baseGutterLine = HomeStylePalette.secondaryMuted.copy(alpha = 0.22f)
+    val isTodo = item.contentMode == ContentModeValues.TODO
+    val todoTotal = item.todoTotalCount ?: 0
+    val todoDone = item.todoCompletedCount ?: 0
+    val todoAllComplete = isTodo && todoTotal > 0 && todoDone >= todoTotal
+    val todoInProgress = isTodo && todoTotal > 0 && todoDone < todoTotal
+    val fillIntentMix = when {
+        todoAllComplete -> 0.5f
+        todoInProgress -> 0.48f
+        isTodo -> 0.38f
+        else -> 0.4f
+    }
+    val tintedIntent = if (todoAllComplete) {
+        lerp(intentColor, CapsuleUiColors.Green, 0.45f)
+    } else {
+        intentColor
+    }
+    val gutterFill = lerp(baseGutter, tintedIntent, fillIntentMix)
+    val gutterLine = lerp(
+        baseGutterLine,
+        tintedIntent.copy(alpha = if (todoAllComplete) 0.48f else 0.58f),
+        if (todoAllComplete) 0.52f else 0.44f,
+    )
     val timeInk = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.58f)
     val titleInk = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.90f)
     val dividerInk = HomeStylePalette.divider.copy(alpha = 0.75f)
@@ -694,18 +723,21 @@ private fun FlashNoteListRow(
     val clipGraphicH = 46.dp
     val clipOffsetX = -clipVisibleW + (clipVisibleW * (1f / 3f)) + 6.dp
     val clipPainter = painterResource(R.drawable.ic_home_paperclip)
+    /** Card height −1/5 vs original 66dp; enforced with [Modifier.height] — [heightIn] min alone does
+     *  nothing when content intrinsic height stays > min. Paperclip stays 132×46. */
+    val rowMinHeight = (66f * 6f / 7f).dp
     val titleStyle = TextStyle(
-        fontSize = 19.sp,
-        lineHeight = 21.sp,
+        fontSize = 16.sp,
+        lineHeight = 18.sp,
         letterSpacing = 0.2.sp,
         fontWeight = FontWeight.Normal,
     )
 
-    Box(Modifier.fillMaxWidth().heightIn(min = 66.dp)) {
+    Box(Modifier.fillMaxWidth().height(rowMinHeight)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 66.dp)
+                .height(rowMinHeight)
                 .zIndex(0f)
                 .background(HomeStyleTokens.paper, cardShape)
                 .border(width = 1.dp, color = paperBorder, shape = cardShape)
@@ -713,12 +745,12 @@ private fun FlashNoteListRow(
         ) {
             Box(
                 modifier = Modifier
-                    .width(34.dp)
+                    .width(leftGutterWidth)
                     .fillMaxHeight()
                     .background(gutterFill, gutterShape)
                     .drawBehind {
                         val stroke = 1.dp.toPx()
-                        val inset = 14.dp.toPx()
+                        val inset = (14f * 4f / 5f).dp.toPx()
                         val h = (size.height - 2f * inset).coerceAtLeast(0f)
                         drawRect(
                             color = gutterLine,
@@ -736,14 +768,17 @@ private fun FlashNoteListRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(2f, fill = true),
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = headerMeta,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 10.dp, top = 8.dp, end = 10.dp, bottom = 5.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                            .padding(horizontal = 10.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 12.sp,
+                            lineHeight = 14.sp,
+                        ),
                         color = timeInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -752,23 +787,23 @@ private fun FlashNoteListRow(
                         modifier = Modifier
                             .width(rightColumnWidth)
                             .fillMaxHeight()
-                            .padding(start = 8.dp, top = 7.dp, end = 10.dp, bottom = 5.dp),
+                            .padding(start = 8.dp, end = 10.dp),
                     ) {
                         Row(
-                            modifier = Modifier.align(Alignment.TopEnd),
+                            modifier = Modifier.align(Alignment.CenterEnd),
                             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.PushPin,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = actionIconTint,
                             )
                             Icon(
                                 imageVector = Icons.Outlined.Star,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                                 tint = actionIconTint,
                             )
                         }
@@ -784,13 +819,13 @@ private fun FlashNoteListRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(4f, fill = true),
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = firstLine,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 10.dp, top = 6.dp, end = 10.dp, bottom = 8.dp),
+                            .padding(horizontal = 10.dp),
                         style = titleStyle,
                         color = titleInk,
                         maxLines = 1,
@@ -801,13 +836,14 @@ private fun FlashNoteListRow(
                         Box(
                             modifier = Modifier
                                 .width(rightColumnWidth)
-                                .padding(start = 7.dp, top = 7.dp, end = 7.dp, bottom = 7.dp),
+                                .fillMaxHeight()
+                                .padding(horizontal = 7.dp),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Image,
                                 contentDescription = attachmentA11y,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(22.dp),
                                 tint = HomeStyleTokens.primaryOnPaper.copy(alpha = 0.20f),
                             )
                         }
