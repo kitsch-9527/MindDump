@@ -1,0 +1,122 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:2:1-65:12
+INJECTED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:2:1-65:12
+	package
+		INJECTED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:2:11-69
+uses-permission#android.permission.POST_NOTIFICATIONS
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:4:5-77
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:4:22-74
+uses-permission#android.permission.RECEIVE_BOOT_COMPLETED
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:5:5-81
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:5:22-78
+uses-permission#android.permission.SCHEDULE_EXACT_ALARM
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:6:5-79
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:6:22-76
+uses-permission#android.permission.USE_FULL_SCREEN_INTENT
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:7:5-81
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:7:22-78
+uses-permission#android.permission.VIBRATE
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:8:5-66
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:8:22-63
+application
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:10:5-63:19
+service#com.minddump.service.VolumeKeyAccessibilityService
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:12:9-24:19
+	android:enabled
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:14:13-35
+	android:label
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:16:13-64
+	android:exported
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:15:13-37
+	android:permission
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:17:13-79
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:13:13-58
+intent-filter#action:name:android.accessibilityservice.AccessibilityService
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:18:13-20:29
+action#android.accessibilityservice.AccessibilityService
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:19:17-92
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:19:25-89
+meta-data#android.accessibilityservice
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:21:13-23:76
+	android:resource
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:23:17-73
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:22:17-60
+service#com.minddump.service.FallbackTileService
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:26:9-36:19
+	android:enabled
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:28:13-35
+	android:label
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:31:13-55
+	android:exported
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:29:13-36
+	android:permission
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:32:13-77
+	android:icon
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:30:13-60
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:27:13-48
+intent-filter#action:name:android.service.quicksettings.action.QS_TILE
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:33:13-35:29
+action#android.service.quicksettings.action.QS_TILE
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:34:17-87
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:34:25-84
+receiver#com.minddump.service.BootCompletedReceiver
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:38:9-44:20
+	android:exported
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:40:13-36
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:39:13-50
+intent-filter#action:name:android.intent.action.BOOT_COMPLETED
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:41:13-43:29
+action#android.intent.action.BOOT_COMPLETED
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:42:17-79
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:42:25-76
+receiver#com.minddump.service.CapsuleReminderReceiver
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:46:9-48:40
+	android:exported
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:48:13-37
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:47:13-52
+activity#com.minddump.service.overlay.FlashNoteOverlayActivity
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:50:9-56:61
+	android:excludeFromRecents
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:52:13-46
+	android:launchMode
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:54:13-43
+	android:exported
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:53:13-37
+	android:theme
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:56:13-58
+	android:taskAffinity
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:55:13-36
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:51:13-61
+activity#com.minddump.service.sidebar.AddSmartSidebarSlotActivity
+ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:58:9-61:79
+	android:exported
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:60:13-37
+	android:theme
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:61:13-76
+	android:name
+		ADDED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml:59:13-64
+uses-sdk
+INJECTED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml
+INJECTED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Users/kitsch/code/anzhuo/MindDump/service/src/main/AndroidManifest.xml

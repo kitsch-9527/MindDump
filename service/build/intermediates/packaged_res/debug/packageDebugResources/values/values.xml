@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">Allows MindDump to detect volume key long-press to trigger quick capture.</string>
+    <string name="accessibility_service_label">MindDump Trigger Service</string>
+    <string name="action_open_settings">Settings</string>
+    <string name="action_record_now">Record Now</string>
+    <string name="boot_recovery_notification_big_text">Your MindDump accessibility service was disabled. Tap to check.</string>
+    <string name="boot_recovery_notification_content">Accessibility service needs attention</string>
+    <string name="boot_recovery_notification_title">MindDump Recovery</string>
+    <string name="fallback_notification_big_text">MindDump is ready. Tap to start recording.</string>
+    <string name="fallback_notification_channel_name">Trigger Fallback</string>
+    <string name="fallback_notification_content">Tap to record</string>
+    <string name="fallback_notification_title">MindDump</string>
+    <string name="reminder_action_complete">Complete</string>
+    <string name="reminder_action_snooze">Snooze</string>
+    <string name="reminder_channel_default_desc">Notifications for capsule reminders</string>
+    <string name="reminder_channel_default_name">Capsule Reminders</string>
+    <string name="reminder_channel_red_desc">High priority reminders for red capsules</string>
+    <string name="reminder_channel_red_name">Red Capsule Reminders</string>
+    <string name="reminder_notification_body_fallback">You have a capsule reminder</string>
+    <string name="reminder_notification_title">MindDump Reminder</string>
+    <string name="smart_sidebar_builtin_flash_slot_label">闪念</string>
+    <string name="tile_service_label">MindDump</string>
+    <style name="Theme.MindDump.Overlay" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

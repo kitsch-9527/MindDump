@@ -1,0 +1,560 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.minddump.app"
+4    android:versionCode="1"
+5    android:versionName="1.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="26"
+9        android:targetSdkVersion="36" />
+10
+11    <queries>
+11-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:5:5-13:15
+12        <intent>
+12-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:6:9-8:18
+13            <action android:name="android.media.action.IMAGE_CAPTURE" />
+13-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:7:13-73
+13-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:7:21-70
+14        </intent>
+15        <intent>
+15-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:9:9-12:18
+16            <action android:name="android.intent.action.MAIN" />
+16-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:10:13-65
+16-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:10:21-62
+17
+18            <category android:name="android.intent.category.LAUNCHER" />
+18-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:11:13-73
+18-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:11:23-70
+19        </intent>
+20    </queries>
+21
+22    <uses-permission android:name="android.permission.INTERNET" />
+22-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:15:5-67
+22-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:15:22-64
+23    <uses-permission android:name="android.permission.CAMERA" />
+23-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:16:5-65
+23-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:16:22-62
+24    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+24-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:17:5-71
+24-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:17:22-68
+25    <uses-permission android:name="android.permission.VIBRATE" />
+25-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:18:5-66
+25-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:18:22-63
+26    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+26-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:19:5-77
+26-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:19:22-74
+27    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+27-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:20:5-81
+27-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:20:22-78
+28    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+28-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:21:5-79
+28-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:21:22-76
+29    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+29-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:22:5-78
+29-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:22:22-75
+30    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+30-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:23:5-81
+30-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:23:22-78
+31
+32    <uses-feature
+32-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:25:5-27:36
+33        android:name="android.hardware.camera"
+33-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:26:9-47
+34        android:required="false" />
+34-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:27:9-33
+35    <uses-feature
+35-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:28:5-30:36
+36        android:name="android.hardware.camera.any"
+36-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:29:9-51
+37        android:required="false" />
+37-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:30:9-33
+38
+39    <uses-permission android:name="android.permission.WAKE_LOCK" />
+39-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:23:5-68
+39-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:23:22-65
+40    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+40-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:24:5-79
+40-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:24:22-76
+41    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+41-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:26:5-77
+41-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:26:22-74
+42
+43    <permission
+43-->[androidx.core:core:1.15.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/c8d61a88c05bd9ce5d54014dd28858c7/transformed/core-1.15.0/AndroidManifest.xml:22:5-24:47
+44        android:name="com.minddump.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+44-->[androidx.core:core:1.15.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/c8d61a88c05bd9ce5d54014dd28858c7/transformed/core-1.15.0/AndroidManifest.xml:23:9-81
+45        android:protectionLevel="signature" />
+45-->[androidx.core:core:1.15.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/c8d61a88c05bd9ce5d54014dd28858c7/transformed/core-1.15.0/AndroidManifest.xml:24:9-44
+46
+47    <uses-permission android:name="com.minddump.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+47-->[androidx.core:core:1.15.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/c8d61a88c05bd9ce5d54014dd28858c7/transformed/core-1.15.0/AndroidManifest.xml:26:5-97
+47-->[androidx.core:core:1.15.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/c8d61a88c05bd9ce5d54014dd28858c7/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
+48
+49    <application
+49-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:32:5-87:19
+50        android:name="com.minddump.app.MindDumpApp"
+50-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:33:9-36
+51        android:allowBackup="true"
+51-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:34:9-35
+52        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+52-->[androidx.core:core:1.15.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/c8d61a88c05bd9ce5d54014dd28858c7/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
+53        android:dataExtractionRules="@xml/data_extraction_rules"
+53-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:35:9-65
+54        android:debuggable="true"
+55        android:extractNativeLibs="false"
+56        android:fullBackupContent="@xml/backup_rules"
+56-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:36:9-54
+57        android:icon="@mipmap/ic_launcher"
+57-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:37:9-43
+58        android:label="@string/app_name"
+58-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:38:9-41
+59        android:networkSecurityConfig="@xml/network_security_config"
+59-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:39:9-69
+60        android:roundIcon="@mipmap/ic_launcher_round"
+60-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:40:9-54
+61        android:supportsRtl="true"
+61-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:41:9-35
+62        android:testOnly="true"
+63        android:theme="@style/Theme.MindDump"
+63-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:42:9-46
+64        android:usesCleartextTraffic="true" >
+64-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:43:9-44
+65        <activity
+65-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:45:9-60:20
+66            android:name="com.minddump.app.MainActivity"
+66-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:46:13-41
+67            android:exported="true"
+67-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:47:13-36
+68            android:icon="@mipmap/ic_launcher"
+68-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:48:13-47
+69            android:label="@string/app_name"
+69-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:49:13-45
+70            android:launchMode="singleTop"
+70-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:50:13-43
+71            android:roundIcon="@mipmap/ic_launcher_round"
+71-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:51:13-58
+72            android:theme="@style/Theme.MindDump" >
+72-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:52:13-50
+73            <meta-data
+73-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:53:13-55:53
+74                android:name="android.app.shortcuts"
+74-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:54:17-53
+75                android:resource="@xml/shortcuts" />
+75-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:55:17-50
+76
+77            <intent-filter>
+77-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:56:13-59:29
+78                <action android:name="android.intent.action.MAIN" />
+78-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:10:13-65
+78-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:10:21-62
+79
+80                <category android:name="android.intent.category.LAUNCHER" />
+80-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:11:13-73
+80-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:11:23-70
+81            </intent-filter>
+82        </activity>
+83        <activity
+83-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:62:9-75:20
+84            android:name="com.minddump.app.share.ShareIngressActivity"
+84-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:63:13-55
+85            android:excludeFromRecents="true"
+85-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:64:13-46
+86            android:exported="true"
+86-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:65:13-36
+87            android:launchMode="singleTop"
+87-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:66:13-43
+88            android:theme="@android:style/Theme.Translucent.NoTitleBar" >
+88-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:67:13-72
+89            <intent-filter>
+89-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:68:13-74:29
+90                <action android:name="android.intent.action.SEND" />
+90-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:69:17-69
+90-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:69:25-66
+91
+92                <category android:name="android.intent.category.DEFAULT" />
+92-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:70:17-76
+92-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:70:27-73
+93
+94                <data android:mimeType="text/plain" />
+94-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:71:17-55
+94-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:71:23-52
+95                <data android:mimeType="text/*" />
+95-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:71:17-55
+95-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:71:23-52
+96                <data android:mimeType="image/*" />
+96-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:71:17-55
+96-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:71:23-52
+97            </intent-filter>
+98        </activity>
+99
+100        <provider
+101            android:name="androidx.core.content.FileProvider"
+101-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:78:13-62
+102            android:authorities="com.minddump.app.fileprovider"
+102-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:79:13-64
+103            android:exported="false"
+103-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:80:13-37
+104            android:grantUriPermissions="true" >
+104-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:81:13-47
+105            <meta-data
+105-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:82:13-84:54
+106                android:name="android.support.FILE_PROVIDER_PATHS"
+106-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:83:17-67
+107                android:resource="@xml/file_paths" />
+107-->/Users/kitsch/code/anzhuo/MindDump/app/src/main/AndroidManifest.xml:84:17-51
+108        </provider>
+109
+110        <service
+110-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:14:9-27:19
+111            android:name="com.minddump.service.VolumeKeyAccessibilityService"
+111-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:15:13-78
+112            android:enabled="true"
+112-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:16:13-35
+113            android:exported="false"
+113-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:17:13-37
+114            android:label="@string/accessibility_service_label"
+114-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:18:13-64
+115            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" >
+115-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:19:13-79
+116            <intent-filter>
+116-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:20:13-22:29
+117                <action android:name="android.accessibilityservice.AccessibilityService" />
+117-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:21:17-92
+117-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:21:25-89
+118            </intent-filter>
+119
+120            <meta-data
+120-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:24:13-26:76
+121                android:name="android.accessibilityservice"
+121-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:25:17-60
+122                android:resource="@xml/volume_key_accessibility_service" />
+122-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:26:17-73
+123        </service>
+124        <service
+124-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:28:9-38:19
+125            android:name="com.minddump.service.FallbackTileService"
+125-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:29:13-68
+126            android:enabled="true"
+126-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:30:13-35
+127            android:exported="true"
+127-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:31:13-36
+128            android:icon="@android:drawable/ic_dialog_info"
+128-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:32:13-60
+129            android:label="@string/tile_service_label"
+129-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:33:13-55
+130            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" >
+130-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:34:13-77
+131            <intent-filter>
+131-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:35:13-37:29
+132                <action android:name="android.service.quicksettings.action.QS_TILE" />
+132-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:36:17-87
+132-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:36:25-84
+133            </intent-filter>
+134        </service>
+135
+136        <receiver
+136-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:40:9-46:20
+137            android:name="com.minddump.service.BootCompletedReceiver"
+137-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:41:13-70
+138            android:exported="true" >
+138-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:42:13-36
+139            <intent-filter>
+139-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:43:13-45:29
+140                <action android:name="android.intent.action.BOOT_COMPLETED" />
+140-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:44:17-79
+140-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:44:25-76
+141            </intent-filter>
+142        </receiver>
+143        <receiver
+143-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:47:9-49:40
+144            android:name="com.minddump.service.CapsuleReminderReceiver"
+144-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:48:13-72
+145            android:exported="false" />
+145-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:49:13-37
+146
+147        <activity
+147-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:51:9-57:61
+148            android:name="com.minddump.service.overlay.FlashNoteOverlayActivity"
+148-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:52:13-81
+149            android:excludeFromRecents="true"
+149-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:53:13-46
+150            android:exported="false"
+150-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:54:13-37
+151            android:launchMode="singleTop"
+151-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:55:13-43
+152            android:taskAffinity=""
+152-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:56:13-36
+153            android:theme="@style/Theme.MindDump.Overlay" />
+153-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:57:13-58
+154        <activity
+154-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:58:9-61:79
+155            android:name="com.minddump.service.sidebar.AddSmartSidebarSlotActivity"
+155-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:59:13-84
+156            android:exported="false"
+156-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:60:13-37
+157            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+157-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:61:13-76
+158
+159        <provider
+159-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:29:9-37:20
+160            android:name="androidx.startup.InitializationProvider"
+160-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:30:13-67
+161            android:authorities="com.minddump.app.androidx-startup"
+161-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:31:13-68
+162            android:exported="false" >
+162-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:32:13-37
+163            <meta-data
+163-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:34:13-36:52
+164                android:name="androidx.work.WorkManagerInitializer"
+164-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:35:17-68
+165                android:value="androidx.startup" />
+165-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:36:17-49
+166            <meta-data
+166-->[androidx.emoji2:emoji2:1.3.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/a41d51348065f4134bda6781d36e6f57/transformed/emoji2-1.3.0/AndroidManifest.xml:29:13-31:52
+167                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+167-->[androidx.emoji2:emoji2:1.3.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/a41d51348065f4134bda6781d36e6f57/transformed/emoji2-1.3.0/AndroidManifest.xml:30:17-75
+168                android:value="androidx.startup" />
+168-->[androidx.emoji2:emoji2:1.3.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/a41d51348065f4134bda6781d36e6f57/transformed/emoji2-1.3.0/AndroidManifest.xml:31:17-49
+169            <meta-data
+169-->[androidx.lifecycle:lifecycle-process:2.9.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/91dcd792944f64be0f166a7100a6eac1/transformed/lifecycle-process-2.9.0/AndroidManifest.xml:29:13-31:52
+170                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+170-->[androidx.lifecycle:lifecycle-process:2.9.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/91dcd792944f64be0f166a7100a6eac1/transformed/lifecycle-process-2.9.0/AndroidManifest.xml:30:17-78
+171                android:value="androidx.startup" />
+171-->[androidx.lifecycle:lifecycle-process:2.9.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/91dcd792944f64be0f166a7100a6eac1/transformed/lifecycle-process-2.9.0/AndroidManifest.xml:31:17-49
+172            <meta-data
+172-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+173                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+173-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+174                android:value="androidx.startup" />
+174-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+175        </provider>
+176
+177        <service
+177-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:39:9-45:35
+178            android:name="androidx.work.impl.background.systemalarm.SystemAlarmService"
+178-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:40:13-88
+179            android:directBootAware="false"
+179-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:41:13-44
+180            android:enabled="@bool/enable_system_alarm_service_default"
+180-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:42:13-72
+181            android:exported="false" />
+181-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:43:13-37
+182        <service
+182-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:46:9-52:35
+183            android:name="androidx.work.impl.background.systemjob.SystemJobService"
+183-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:47:13-84
+184            android:directBootAware="false"
+184-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:48:13-44
+185            android:enabled="@bool/enable_system_job_service_default"
+185-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:49:13-70
+186            android:exported="true"
+186-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:50:13-36
+187            android:permission="android.permission.BIND_JOB_SERVICE" />
+187-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:51:13-69
+188        <service
+188-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:53:9-59:35
+189            android:name="androidx.work.impl.foreground.SystemForegroundService"
+189-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:54:13-81
+190            android:directBootAware="false"
+190-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:55:13-44
+191            android:enabled="@bool/enable_system_foreground_service_default"
+191-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:56:13-77
+192            android:exported="false" />
+192-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:57:13-37
+193
+194        <receiver
+194-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:61:9-66:35
+195            android:name="androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver"
+195-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:62:13-88
+196            android:directBootAware="false"
+196-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:63:13-44
+197            android:enabled="true"
+197-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:64:13-35
+198            android:exported="false" />
+198-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:65:13-37
+199        <receiver
+199-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:67:9-77:20
+200            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryChargingProxy"
+200-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:68:13-106
+201            android:directBootAware="false"
+201-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:69:13-44
+202            android:enabled="false"
+202-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:70:13-36
+203            android:exported="false" >
+203-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:71:13-37
+204            <intent-filter>
+204-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:73:13-76:29
+205                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+205-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:74:17-87
+205-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:74:25-84
+206                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+206-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:75:17-90
+206-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:75:25-87
+207            </intent-filter>
+208        </receiver>
+209        <receiver
+209-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:78:9-88:20
+210            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$BatteryNotLowProxy"
+210-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:79:13-104
+211            android:directBootAware="false"
+211-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:80:13-44
+212            android:enabled="false"
+212-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:81:13-36
+213            android:exported="false" >
+213-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:82:13-37
+214            <intent-filter>
+214-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:84:13-87:29
+215                <action android:name="android.intent.action.BATTERY_OKAY" />
+215-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:85:17-77
+215-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:85:25-74
+216                <action android:name="android.intent.action.BATTERY_LOW" />
+216-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:86:17-76
+216-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:86:25-73
+217            </intent-filter>
+218        </receiver>
+219        <receiver
+219-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:89:9-99:20
+220            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$StorageNotLowProxy"
+220-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:90:13-104
+221            android:directBootAware="false"
+221-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:91:13-44
+222            android:enabled="false"
+222-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:92:13-36
+223            android:exported="false" >
+223-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:93:13-37
+224            <intent-filter>
+224-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:95:13-98:29
+225                <action android:name="android.intent.action.DEVICE_STORAGE_LOW" />
+225-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:96:17-83
+225-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:96:25-80
+226                <action android:name="android.intent.action.DEVICE_STORAGE_OK" />
+226-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:97:17-82
+226-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:97:25-79
+227            </intent-filter>
+228        </receiver>
+229        <receiver
+229-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:100:9-109:20
+230            android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy"
+230-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:101:13-103
+231            android:directBootAware="false"
+231-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:102:13-44
+232            android:enabled="false"
+232-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:103:13-36
+233            android:exported="false" >
+233-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:104:13-37
+234            <intent-filter>
+234-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:106:13-108:29
+235                <action android:name="android.net.conn.CONNECTIVITY_CHANGE" />
+235-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:107:17-79
+235-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:107:25-76
+236            </intent-filter>
+237        </receiver>
+238        <receiver
+238-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:110:9-121:20
+239            android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver"
+239-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:111:13-88
+240            android:directBootAware="false"
+240-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:112:13-44
+241            android:enabled="false"
+241-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:113:13-36
+242            android:exported="false" >
+242-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:114:13-37
+243            <intent-filter>
+243-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:116:13-120:29
+244                <action android:name="android.intent.action.BOOT_COMPLETED" />
+244-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:44:17-79
+244-->[:service] /Users/kitsch/code/anzhuo/MindDump/service/build/intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml:44:25-76
+245                <action android:name="android.intent.action.TIME_SET" />
+245-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:118:17-73
+245-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:118:25-70
+246                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+246-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:119:17-81
+246-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:119:25-78
+247            </intent-filter>
+248        </receiver>
+249        <receiver
+249-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:122:9-131:20
+250            android:name="androidx.work.impl.background.systemalarm.ConstraintProxyUpdateReceiver"
+250-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:123:13-99
+251            android:directBootAware="false"
+251-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:124:13-44
+252            android:enabled="@bool/enable_system_alarm_service_default"
+252-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:125:13-72
+253            android:exported="false" >
+253-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:126:13-37
+254            <intent-filter>
+254-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:128:13-130:29
+255                <action android:name="androidx.work.impl.background.systemalarm.UpdateProxies" />
+255-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:129:17-98
+255-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:129:25-95
+256            </intent-filter>
+257        </receiver>
+258        <receiver
+258-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:132:9-142:20
+259            android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
+259-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:133:13-78
+260            android:directBootAware="false"
+260-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:134:13-44
+261            android:enabled="true"
+261-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:135:13-35
+262            android:exported="true"
+262-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:136:13-36
+263            android:permission="android.permission.DUMP" >
+263-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:137:13-57
+264            <intent-filter>
+264-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:139:13-141:29
+265                <action android:name="androidx.work.diagnostics.REQUEST_DIAGNOSTICS" />
+265-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:140:17-88
+265-->[androidx.work:work-runtime:2.10.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/ba6936a30267ce1f4b049abf048aa30a/transformed/work-runtime-2.10.0/AndroidManifest.xml:140:25-85
+266            </intent-filter>
+267        </receiver>
+268
+269        <service
+269-->[androidx.room:room-runtime:2.6.1] /Users/kitsch/.gradle/caches/9.3.1/transforms/1f94ecde3e28df88969623ddbf22f640/transformed/room-runtime-2.6.1/AndroidManifest.xml:24:9-28:63
+270            android:name="androidx.room.MultiInstanceInvalidationService"
+270-->[androidx.room:room-runtime:2.6.1] /Users/kitsch/.gradle/caches/9.3.1/transforms/1f94ecde3e28df88969623ddbf22f640/transformed/room-runtime-2.6.1/AndroidManifest.xml:25:13-74
+271            android:directBootAware="true"
+271-->[androidx.room:room-runtime:2.6.1] /Users/kitsch/.gradle/caches/9.3.1/transforms/1f94ecde3e28df88969623ddbf22f640/transformed/room-runtime-2.6.1/AndroidManifest.xml:26:13-43
+272            android:exported="false" />
+272-->[androidx.room:room-runtime:2.6.1] /Users/kitsch/.gradle/caches/9.3.1/transforms/1f94ecde3e28df88969623ddbf22f640/transformed/room-runtime-2.6.1/AndroidManifest.xml:27:13-37
+273
+274        <receiver
+274-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+275            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+275-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+276            android:directBootAware="false"
+276-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+277            android:enabled="true"
+277-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+278            android:exported="true"
+278-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+279            android:permission="android.permission.DUMP" >
+279-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+280            <intent-filter>
+280-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+281                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+281-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+281-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+282            </intent-filter>
+283            <intent-filter>
+283-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+284                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+284-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+284-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+285            </intent-filter>
+286            <intent-filter>
+286-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+287                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+287-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+287-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+288            </intent-filter>
+289            <intent-filter>
+289-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+290                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+290-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+290-->[androidx.profileinstaller:profileinstaller:1.4.0] /Users/kitsch/.gradle/caches/9.3.1/transforms/9a9ed27602addf0c9fb0a63eab54e879/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+291            </intent-filter>
+292        </receiver>
+293    </application>
+294
+295</manifest>
