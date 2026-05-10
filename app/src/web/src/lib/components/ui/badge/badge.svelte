@@ -1,6 +1,11 @@
 <script lang="ts">
   import { cn } from '$lib/utils.js'
-  export let variant: 'default' | 'secondary' | 'destructive' | 'outline' = 'default'
+  interface Props {
+    variant?: 'default' | 'secondary' | 'destructive' | 'outline' | 'red' | 'orange' | 'yellow' | 'green' | 'blue';
+    children?: import('svelte').Snippet;
+  }
+
+  let { variant = 'default', children }: Props = $props();
 </script>
 
 <span
@@ -10,7 +15,12 @@
     variant === 'secondary' && "border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80",
     variant === 'destructive' && "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
     variant === 'outline' && "text-foreground",
+    variant === 'red' && "border-transparent text-white bg-[var(--md-red)]",
+    variant === 'orange' && "border-transparent text-white bg-[var(--md-orange)]",
+    variant === 'yellow' && "border-transparent text-white bg-[var(--md-yellow)]",
+    variant === 'green' && "border-transparent text-white bg-[var(--md-green)]",
+    variant === 'blue' && "border-transparent text-white bg-[var(--md-blue)]",
   )}
 >
-  <slot />
+  {@render children?.()}
 </span>

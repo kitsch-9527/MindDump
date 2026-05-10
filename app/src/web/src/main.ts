@@ -1,5 +1,4 @@
 import "./styles/global.css";
-import "./styles/capsule-types.css";
 import Home from "./routes/Home.svelte";
 import Editor from "./routes/Editor.svelte";
 import Capture from "./routes/Capture.svelte";
