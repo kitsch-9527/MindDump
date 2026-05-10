@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MindDump</string>
+    <string name="tile_service_label">MindDump</string>
+    <string name="accessibility_service_label">MindDump Volume Key</string>
+    <string name="smart_sidebar_pick_app_title">Select App</string>
+</resources>

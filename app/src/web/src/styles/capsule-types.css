@@ -1,0 +1,12 @@
+.md-chip-red { background: var(--md-red, #FF5C5C); color: #fff; }
+.md-chip-orange { background: var(--md-orange, #FF9A3C); color: #fff; }
+.md-chip-yellow { background: var(--md-yellow, #9D7CF7); color: #fff; }
+.md-chip-green { background: var(--md-green, #52C49A); color: #fff; }
+.md-chip-blue { background: var(--md-blue, #4A8CFF); color: #fff; }
+.md-chip-all { background: hsl(var(--secondary)); color: #fff; }
+
+.md-stripe-red { border-left-color: var(--md-red, #FF5C5C); }
+.md-stripe-orange { border-left-color: var(--md-orange, #FF9A3C); }
+.md-stripe-yellow { border-left-color: var(--md-yellow, #9D7CF7); }
+.md-stripe-green { border-left-color: var(--md-green, #52C49A); }
+.md-stripe-blue { border-left-color: var(--md-blue, #4A8CFF); }

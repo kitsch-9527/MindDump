@@ -1,0 +1,471 @@
+package com.minddump.app.web
+
+import android.util.Log
+import android.webkit.JavascriptInterface
+import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.TodoLineDraft
+import com.minddump.core.data.local.CapsuleTypeValues
+import com.minddump.core.domain.FlashCapsule
+import com.minddump.core.settings.TriggerSettings
+import com.minddump.core.settings.TriggerSettingsStore
+import com.minddump.core.voice.SherpaOfflineVoiceCapture
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * JavaScript bridge exposed as `__mdBridge` in the WebView.
+ *
+ * All capsule CRUD methods use synchronous @JavascriptInterface return values
+ * (bridging coroutines via runBlocking). Settings and voice capture use the
+ * internal [scope] for async work.
+ */
+@Singleton
+class MindDumpWebBridge @Inject constructor(
+    private val capsuleRepository: CapsuleRepository,
+    private val settingsStore: TriggerSettingsStore,
+) {
+    /**
+     * Sherpa voice capture engine. Null until the Sherpa AAR is added (Task 12).
+     * Set externally when the Sherpa module initializes.
+     */
+    @Volatile
+    var sherpaVoiceCapture: SherpaOfflineVoiceCapture? = null
+        private set
+    companion object {
+        private const val TAG = "MindDumpWebBridge"
+    }
+
+    var eventDispatcher: ((String, String) -> Unit)? = null
+
+    fun emit(event: String, payload: String = "{}") {
+        eventDispatcher?.invoke(event, payload)
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    // =========================================================================
+    // Capsule CRUD
+    // =========================================================================
+
+    @JavascriptInterface
+    fun getCapsuleDates(filterJson: String): String {
+        return try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getDefault()
+            }
+            val filter = parseFilter(filterJson)
+            val dates = runBlocking {
+                capsuleRepository.observeActiveDesc().first()
+                    .filter { filter == null || it.capsuleType == filter }
+                    .groupBy { fmt.format(java.util.Date(it.createdAt)) }
+                    .keys
+                    .sortedDescending()
+            }
+            JSONArray(dates).toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "getCapsuleDates failed", e)
+            "[]"
+        }
+    }
+
+    @JavascriptInterface
+    fun getCapsulesByDate(date: String, filterJson: String): String {
+        return try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getDefault()
+            }
+            val dayStart = fmt.parse(date)!!.time
+            val dayEnd = dayStart + 24 * 60 * 60 * 1000
+            val filter = parseFilter(filterJson)
+
+            val result = runBlocking {
+                capsuleRepository.observeActiveDesc().first()
+                    .filter { c ->
+                        c.createdAt in dayStart until dayEnd &&
+                            (filter == null || c.capsuleType == filter)
+                    }
+                    .map { capsuleToJson(it) }
+            }
+            JSONArray(result).toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "getCapsulesByDate failed", e)
+            "[]"
+        }
+    }
+
+    @JavascriptInterface
+    fun getCapsule(id: String): String {
+        return try {
+            val capsule = runBlocking { capsuleRepository.getById(id) }
+            if (capsule != null) {
+                capsuleToJson(capsule).toString()
+            } else {
+                "null"
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "getCapsule failed", e)
+            "null"
+        }
+    }
+
+    @JavascriptInterface
+    fun saveCapsule(json: String): String {
+        return try {
+            val obj = JSONObject(json)
+            val id = obj.optString("id", "")
+            val content = obj.optString("content", "")
+            val type = obj.optString("capsuleType", CapsuleTypeValues.BLUE)
+            val source = obj.optString("source", "web")
+
+            val result = if (id.isEmpty()) {
+                runBlocking {
+                    capsuleRepository.insertNew(
+                        rawContent = content,
+                        capsuleType = type,
+                        inputMethod = "MANUAL",
+                        source = source.ifBlank { "web" },
+                    )
+                }
+            } else {
+                runBlocking {
+                    capsuleRepository.updateExisting(
+                        id = id,
+                        rawContent = content,
+                        capsuleType = type,
+                    )
+                }
+            }
+
+            result.fold(
+                onSuccess = { newId ->
+                    JSONObject().apply { put("id", newId) }.toString()
+                },
+                onFailure = { e ->
+                    Log.e(TAG, "saveCapsule failed", e)
+                    JSONObject().apply { put("error", e.message) }.toString()
+                },
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "saveCapsule parse failed", e)
+            JSONObject().apply { put("error", e.message) }.toString()
+        }
+    }
+
+    @JavascriptInterface
+    fun deleteCapsule(id: String): String {
+        runBlocking { capsuleRepository.softDeleteById(id) }
+        return "{}"
+    }
+
+    @JavascriptInterface
+    fun permanentlyDeleteCapsule(id: String): String {
+        runBlocking { capsuleRepository.deleteHardById(id) }
+        return "{}"
+    }
+
+    @JavascriptInterface
+    fun restoreCapsule(id: String): String {
+        runBlocking { capsuleRepository.restoreById(id) }
+        return "{}"
+    }
+
+    // =========================================================================
+    // Todo items
+    // =========================================================================
+
+    @JavascriptInterface
+    fun addTodoItem(capsuleId: String, text: String): String {
+        return try {
+            val result = runBlocking {
+                val capsule = capsuleRepository.getById(capsuleId) ?: return@runBlocking null
+                val existingTodos = capsuleRepository.observeTodoItems(capsuleId).first()
+                val lines = existingTodos.map {
+                    TodoLineDraft(it.content, it.isDone)
+                } + TodoLineDraft(text, false)
+                capsuleRepository.replaceTodoItems(capsuleId, lines, capsule.capsuleType)
+                existingTodos.size
+            } ?: return "null"
+            JSONObject().apply {
+                put("text", text)
+                put("completed", false)
+                put("order", result)
+            }.toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "addTodoItem failed", e)
+            "null"
+        }
+    }
+
+    @JavascriptInterface
+    fun toggleTodoItem(capsuleId: String, index: Int): String {
+        return try {
+            runBlocking {
+                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
+                if (index in todos.indices) {
+                    capsuleRepository.toggleTodoItemDone(todos[index].id, !todos[index].isDone)
+                }
+            }
+            "{}"
+        } catch (e: Exception) {
+            Log.e(TAG, "toggleTodoItem failed", e)
+            "{}"
+        }
+    }
+
+    @JavascriptInterface
+    fun updateTodoItem(capsuleId: String, index: Int, text: String): String {
+        return try {
+            runBlocking {
+                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
+                if (index in todos.indices) {
+                    val updated = todos.toMutableList().also {
+                        it[index] = it[index].copy(content = text)
+                    }
+                    val lines = updated.map { TodoLineDraft(it.content, it.isDone) }
+                    capsuleRepository.replaceTodoItems(capsuleId, lines, CapsuleTypeValues.ORANGE)
+                }
+            }
+            "{}"
+        } catch (e: Exception) {
+            Log.e(TAG, "updateTodoItem failed", e)
+            "{}"
+        }
+    }
+
+    @JavascriptInterface
+    fun deleteTodoItem(capsuleId: String, index: Int): String {
+        return try {
+            runBlocking {
+                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
+                if (index in todos.indices) {
+                    val filtered = todos.filterIndexed { i, _ -> i != index }
+                    val lines = filtered.map { TodoLineDraft(it.content, it.isDone) }
+                    capsuleRepository.replaceTodoItems(capsuleId, lines, CapsuleTypeValues.ORANGE)
+                }
+            }
+            "{}"
+        } catch (e: Exception) {
+            Log.e(TAG, "deleteTodoItem failed", e)
+            "{}"
+        }
+    }
+
+    @JavascriptInterface
+    fun reorderTodoItems(capsuleId: String, fromIndex: Int, toIndex: Int): String {
+        return try {
+            runBlocking {
+                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
+                if (fromIndex in todos.indices && toIndex in todos.indices) {
+                    val mutable = todos.toMutableList()
+                    val item = mutable.removeAt(fromIndex)
+                    mutable.add(toIndex, item)
+                    val lines = mutable.map { TodoLineDraft(it.content, it.isDone) }
+                    capsuleRepository.replaceTodoItems(capsuleId, lines, CapsuleTypeValues.ORANGE)
+                }
+            }
+            "{}"
+        } catch (e: Exception) {
+            Log.e(TAG, "reorderTodoItems failed", e)
+            "{}"
+        }
+    }
+
+    // =========================================================================
+    // Media
+    // =========================================================================
+
+    @JavascriptInterface
+    fun pickMedia(): String {
+        // Media picking needs Activity context — handled via event from Android side
+        return "[]"
+    }
+
+    @JavascriptInterface
+    fun uploadMedia(path: String, mimeType: String): String {
+        return try {
+            JSONObject().apply { put("uri", path) }.toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "uploadMedia failed", e)
+            "{}"
+        }
+    }
+
+    @JavascriptInterface
+    fun deleteMedia(capsuleId: String, mediaIndex: Int): String {
+        return try {
+            runBlocking {
+                val items = capsuleRepository.observeMediaItems(capsuleId).first()
+                if (mediaIndex in items.indices) {
+                    capsuleRepository.removeMediaItem(items[mediaIndex].id)
+                }
+            }
+            "{}"
+        } catch (e: Exception) {
+            Log.e(TAG, "deleteMedia failed", e)
+            "{}"
+        }
+    }
+
+    // =========================================================================
+    // App settings
+    // =========================================================================
+
+    @JavascriptInterface
+    fun getAppSettings(): String {
+        return JSONObject().apply {
+            put("theme", "light")
+            put("defaultCapsuleType", "BLUE")
+            put("markdownEnabled", true)
+        }.toString()
+    }
+
+    // =========================================================================
+    // Archived (deleted) capsules
+    // =========================================================================
+
+    @JavascriptInterface
+    fun getArchivedCapsuleDates(): String {
+        return try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getDefault()
+            }
+            val dates = runBlocking {
+                capsuleRepository.observeDeletedDesc().first()
+                    .groupBy { fmt.format(java.util.Date(it.createdAt)) }
+                    .keys
+                    .sortedDescending()
+            }
+            JSONArray(dates).toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "getArchivedCapsuleDates failed", e)
+            "[]"
+        }
+    }
+
+    @JavascriptInterface
+    fun getArchivedCapsulesByDate(date: String): String {
+        return try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                timeZone = TimeZone.getDefault()
+            }
+            val dayStart = fmt.parse(date)!!.time
+            val dayEnd = dayStart + 24 * 60 * 60 * 1000
+
+            val result = runBlocking {
+                capsuleRepository.observeDeletedDesc().first()
+                    .filter { it.createdAt in dayStart until dayEnd }
+                    .map { capsuleToJson(it) }
+            }
+            JSONArray(result).toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "getArchivedCapsulesByDate failed", e)
+            "[]"
+        }
+    }
+
+    // =========================================================================
+    // NEW: Settings channel (TriggerSettingsStore-based)
+    // =========================================================================
+
+    @JavascriptInterface
+    fun getSettings(): String {
+        return try {
+            val settings = runBlocking { settingsStore.settingsFlow.first() }
+            settingsToJson(settings).toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "getSettings failed", e)
+            "{}"
+        }
+    }
+
+    @JavascriptInterface
+    fun updateSettings(json: String): String {
+        return try {
+            runBlocking { settingsStore.updateSettings(json) }
+            "{}"
+        } catch (e: Exception) {
+            Log.e(TAG, "updateSettings failed", e)
+            """{"error":"update_failed"}"""
+        }
+    }
+
+    // =========================================================================
+    // NEW: Voice capture (stub until Task 12)
+    // =========================================================================
+
+    @JavascriptInterface
+    fun startVoiceCapture(): String {
+        // TODO: Implement with Sherpa AAR in Task 12
+        return """{"error":"init_failed"}"""
+    }
+
+    @JavascriptInterface
+    fun stopVoiceCapture(): String {
+        sherpaVoiceCapture?.stopRecording()
+        return "{}"
+    }
+
+    // =========================================================================
+    // Private helpers
+    // =========================================================================
+
+    private fun parseFilter(json: String): String? {
+        if (json.isBlank()) return null
+        return try {
+            JSONObject(json).optString("type", "").takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun capsuleToJson(c: FlashCapsule): JSONObject {
+        return JSONObject().apply {
+            put("id", c.id)
+            put("content", c.content)
+            put("capsuleType", c.capsuleType)
+            put("tags", JSONArray(c.tags ?: "[]"))
+            put("source", c.triggerSource)
+            put("attributionSource", c.attributionSource ?: JSONObject.NULL)
+            put("todoItems", JSONArray())
+            put("mediaItems", JSONArray())
+            put("createdAt", c.createdAt)
+            put("updatedAt", c.updatedAt)
+        }
+    }
+
+    private fun settingsToJson(settings: TriggerSettings): JSONObject {
+        return JSONObject().apply {
+            put("isVolumeTriggerEnabled", settings.isVolumeTriggerEnabled)
+            put("longPressThresholdMs", settings.longPressThresholdMs)
+            put("volumeTriggerKey", settings.volumeTriggerKey.dbValue)
+            put("volumeHoldAutorecordArmMs", settings.volumeHoldAutorecordArmMs)
+            put("autoCleanupImages", settings.autoCleanupImages)
+            put("showSmartSidebarHandle", settings.showSmartSidebarHandle)
+            put("enableFnsSync", settings.enableFnsSync)
+            put("fnsServerUrl", settings.fnsServerUrl)
+            put("fnsVault", settings.fnsVault)
+            put("fnsToken", settings.fnsToken)
+            put("syncMode", settings.syncMode.dbValue)
+            put("notePathPrefix", settings.notePathPrefix)
+            put("fnsClientDeviceName", settings.fnsClientDeviceName)
+            put("fnsAutoSyncOnHomeOpen", settings.fnsAutoSyncOnHomeOpen)
+            put("fnsAutoSyncOnEditorOpen", settings.fnsAutoSyncOnEditorOpen)
+            put("fnsPeriodicSyncIntervalSeconds", settings.fnsPeriodicSyncIntervalSeconds)
+            put("multiFileFormat", settings.multiFileFormat)
+            put("enableTagsInFrontmatter", settings.enableTagsInFrontmatter)
+            put("useFixedTag", settings.useFixedTag)
+            put("fixedTag", settings.fixedTag)
+        }
+    }
+}
