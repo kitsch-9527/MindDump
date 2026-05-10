@@ -19,9 +19,5 @@
     <string name="reminder_channel_red_name">Red Capsule Reminders</string>
     <string name="reminder_notification_body_fallback">You have a capsule reminder</string>
     <string name="reminder_notification_title">MindDump Reminder</string>
-    <string name="smart_sidebar_builtin_flash_slot_label">闪念</string>
     <string name="tile_service_label">MindDump</string>
-    <style name="Theme.MindDump.Overlay" parent="@android:style/Theme.Translucent.NoTitleBar">
-        <item name="android:windowAnimationStyle">@null</item>
-    </style>
 </resources>

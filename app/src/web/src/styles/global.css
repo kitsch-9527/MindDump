@@ -32,6 +32,28 @@
     --md-inspiration: #9B59B6;
     --md-stripe-width: 4px;
   }
+
+  .dark {
+    --background: 20 14% 8%;
+    --foreground: 40 19% 94%;
+    --card: 20 14% 10%;
+    --card-foreground: 40 19% 94%;
+    --popover: 20 14% 8%;
+    --popover-foreground: 40 19% 94%;
+    --primary: 35 25% 80%;
+    --primary-foreground: 20 14% 8%;
+    --secondary: 30 8% 30%;
+    --secondary-foreground: 40 19% 94%;
+    --muted: 20 14% 15%;
+    --muted-foreground: 30 8% 60%;
+    --accent: 35 25% 80%;
+    --accent-foreground: 20 14% 8%;
+    --destructive: 8 60% 50%;
+    --destructive-foreground: 40 19% 94%;
+    --border: 20 14% 20%;
+    --input: 20 14% 20%;
+    --ring: 35 25% 80%;
+  }
 }
 
 @layer base {
@@ -40,6 +62,7 @@
   }
   html, body {
     @apply h-full overflow-hidden;
+    scroll-behavior: smooth;
   }
   body {
     @apply bg-background text-foreground;
@@ -70,3 +93,32 @@
 .md-stripe-flash { border-left-color: var(--md-flash); }
 .md-stripe-chat { border-left-color: var(--md-chat); }
 .md-stripe-inspiration { border-left-color: var(--md-inspiration); }
+
+/* Global overrides for settings */
+:root {
+  --md-settings-section-bg: #ffffff;
+  --md-input-border: #ddd;
+  --md-input-focus: #1976d2;
+  --md-save-btn-bg: #1976d2;
+  --md-save-btn-hover: #1565c0;
+  --md-save-btn-disabled: #999;
+}
+
+/* Animation utilities */
+.fade-in {
+  animation: fadeIn var(--md-duration-medium) var(--md-ease-standard);
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.slide-up {
+  animation: slideUp var(--md-duration-medium) var(--md-ease-decelerate);
+}
+
+@keyframes slideUp {
+  from { transform: translateY(12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}

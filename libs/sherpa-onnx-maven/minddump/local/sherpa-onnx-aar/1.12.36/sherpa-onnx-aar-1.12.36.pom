@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <groupId>minddump.local</groupId>
+  <artifactId>sherpa-onnx-aar</artifactId>
+  <version>1.12.36</version>
+  <packaging>aar</packaging>
+</project>

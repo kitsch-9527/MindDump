@@ -1,9 +1,6 @@
 <script lang="ts">
-  import { filteredGroups, removeCapsuleFromGroups } from "../stores/capsuleStore";
-  import { Native } from "../bridge/native";
+  import { filteredGroups } from "../stores/capsuleStore";
   import CapsuleCard from "./CapsuleCard.svelte";
-
-  let swipedId: string | null = null;
 
   function formatDateLabel(dateStr: string): string {
     const d = new Date(dateStr);
@@ -16,42 +13,34 @@
   }
 
   function navToEditor(id: string) {
-    if (swipedId) return;
     location.hash = `#/editor/${id}`;
-  }
-
-  function handleSwipeOpen(id: string) {
-    swipedId = id;
-  }
-
-  function handleSwipeClose() {
-    swipedId = null;
-  }
-
-  function handleDelete(id: string) {
-    Native.deleteCapsule(id);
-    removeCapsuleFromGroups(id);
-    swipedId = null;
   }
 </script>
 
 {#each $filteredGroups as group (group.date)}
-  <div class="mb-4">
-    <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 pb-1">{formatDateLabel(group.date)}</h3>
+  <div class="date-section">
+    <h3 class="date-header">{formatDateLabel(group.date)}</h3>
     {#each group.capsules as capsule (capsule.id)}
-      <CapsuleCard
-        {capsule}
-        {swipedId}
-        on:open={() => navToEditor(capsule.id)}
-        on:swipeOpen={(e) => handleSwipeOpen(e.detail)}
-        on:swipeClose={handleSwipeClose}
-        on:delete={(e) => handleDelete(e.detail)}
-      />
+      <CapsuleCard {capsule} on:open={() => navToEditor(capsule.id)} />
     {/each}
   </div>
 {:else}
-  <div class="px-6 py-12 text-center text-muted-foreground">
+  <div class="empty">
     <p>No capsules yet.</p>
-    <p class="text-xs mt-2 text-muted-foreground/70">Press volume key to capture.</p>
+    <p class="hint">Press volume key to capture.</p>
   </div>
 {/each}
+
+<style>
+  .date-section { margin-bottom: 16px; }
+  .date-header {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--md-secondary);
+    padding: 8px 16px 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .empty { padding: 48px 24px; text-align: center; color: var(--md-secondary); }
+  .hint { font-size: 13px; margin-top: 8px; color: var(--md-meta-muted); }
+</style>

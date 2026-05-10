@@ -29,15 +29,14 @@ import com.minddump.core.di.DatabaseModule_ProvideTriggerSettingsDaoFactory;
 import com.minddump.core.di.RepositoryModule_ProvideCapsuleRepositoryFactory;
 import com.minddump.core.di.SettingsModule_ProvideTriggerRouterFactory;
 import com.minddump.core.di.SettingsModule_ProvideTriggerSettingsStoreFactory;
-import com.minddump.core.di.VoiceModule_ProvideSherpaVoiceCaptureFactory;
 import com.minddump.core.settings.TriggerSettingsStore;
 import com.minddump.core.trigger.domain.TriggerRouter;
-import com.minddump.core.voice.SherpaOfflineVoiceCapture;
 import com.minddump.service.BootCompletedReceiver;
 import com.minddump.service.BootCompletedReceiver_MembersInjector;
 import com.minddump.service.CapsuleReminderReceiver;
 import com.minddump.service.CapsuleReminderReceiver_MembersInjector;
 import com.minddump.service.VolumeKeyAccessibilityService;
+import com.minddump.service.VolumeKeyAccessibilityService_MembersInjector;
 import com.minddump.service.a11y.recovery.BootRecoveryCoordinator;
 import com.minddump.service.a11y.recovery.BootRecoveryStateStore;
 import com.minddump.service.settings.AccessibilityStatusChecker;
@@ -527,6 +526,13 @@ public final class DaggerMindDumpApp_HiltComponents_SingletonC {
 
     @Override
     public void injectVolumeKeyAccessibilityService(VolumeKeyAccessibilityService arg0) {
+      injectVolumeKeyAccessibilityService2(arg0);
+    }
+
+    private VolumeKeyAccessibilityService injectVolumeKeyAccessibilityService2(
+        VolumeKeyAccessibilityService instance) {
+      VolumeKeyAccessibilityService_MembersInjector.injectSettingsStore(instance, singletonCImpl.provideTriggerSettingsStoreProvider.get());
+      return instance;
     }
   }
 
@@ -536,6 +542,8 @@ public final class DaggerMindDumpApp_HiltComponents_SingletonC {
     private final SingletonCImpl singletonCImpl = this;
 
     private dagger.internal.Provider<MindDumpDatabase> provideDatabaseProvider;
+
+    private dagger.internal.Provider<ReminderDao> provideReminderDaoProvider;
 
     private dagger.internal.Provider<FlashCapsuleDao> provideFlashCapsuleDaoProvider;
 
@@ -547,23 +555,19 @@ public final class DaggerMindDumpApp_HiltComponents_SingletonC {
 
     private dagger.internal.Provider<CapsuleRepository> provideCapsuleRepositoryProvider;
 
-    private dagger.internal.Provider<ReminderDao> provideReminderDaoProvider;
+    private dagger.internal.Provider<TriggerSettingsDao> provideTriggerSettingsDaoProvider;
+
+    private dagger.internal.Provider<TriggerSettingsStore> provideTriggerSettingsStoreProvider;
+
+    private dagger.internal.Provider<MindDumpWebBridge> mindDumpWebBridgeProvider;
+
+    private dagger.internal.Provider<TriggerRouter> provideTriggerRouterProvider;
 
     private dagger.internal.Provider<AccessibilityStatusChecker> provideAccessibilityStatusCheckerProvider;
 
     private dagger.internal.Provider<BootRecoveryStateStore> provideBootRecoveryStateStoreProvider;
 
     private dagger.internal.Provider<BootRecoveryCoordinator> provideBootRecoveryCoordinatorProvider;
-
-    private dagger.internal.Provider<TriggerSettingsDao> provideTriggerSettingsDaoProvider;
-
-    private dagger.internal.Provider<TriggerSettingsStore> provideTriggerSettingsStoreProvider;
-
-    private dagger.internal.Provider<SherpaOfflineVoiceCapture> provideSherpaVoiceCaptureProvider;
-
-    private dagger.internal.Provider<MindDumpWebBridge> mindDumpWebBridgeProvider;
-
-    private dagger.internal.Provider<TriggerRouter> provideTriggerRouterProvider;
 
     private SingletonCImpl(ApplicationContextModule applicationContextModuleParam) {
       this.applicationContextModule = applicationContextModuleParam;
@@ -573,30 +577,24 @@ public final class DaggerMindDumpApp_HiltComponents_SingletonC {
 
     @SuppressWarnings("unchecked")
     private void initialize(final ApplicationContextModule applicationContextModuleParam) {
-      this.provideDatabaseProvider = DoubleCheck.provider(new SwitchingProvider<MindDumpDatabase>(singletonCImpl, 2));
-      this.provideFlashCapsuleDaoProvider = DoubleCheck.provider(new SwitchingProvider<FlashCapsuleDao>(singletonCImpl, 1));
-      this.provideTodoItemDaoProvider = DoubleCheck.provider(new SwitchingProvider<TodoItemDao>(singletonCImpl, 3));
-      this.provideCapsuleMediaItemDaoProvider = DoubleCheck.provider(new SwitchingProvider<CapsuleMediaItemDao>(singletonCImpl, 4));
-      this.providePendingRemoteDeletionDaoProvider = DoubleCheck.provider(new SwitchingProvider<PendingRemoteDeletionDao>(singletonCImpl, 5));
-      this.provideCapsuleRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<CapsuleRepository>(singletonCImpl, 0));
-      this.provideReminderDaoProvider = DoubleCheck.provider(new SwitchingProvider<ReminderDao>(singletonCImpl, 6));
-      this.provideAccessibilityStatusCheckerProvider = DoubleCheck.provider(new SwitchingProvider<AccessibilityStatusChecker>(singletonCImpl, 8));
-      this.provideBootRecoveryStateStoreProvider = DoubleCheck.provider(new SwitchingProvider<BootRecoveryStateStore>(singletonCImpl, 9));
-      this.provideBootRecoveryCoordinatorProvider = DoubleCheck.provider(new SwitchingProvider<BootRecoveryCoordinator>(singletonCImpl, 7));
-      this.provideTriggerSettingsDaoProvider = DoubleCheck.provider(new SwitchingProvider<TriggerSettingsDao>(singletonCImpl, 12));
-      this.provideTriggerSettingsStoreProvider = DoubleCheck.provider(new SwitchingProvider<TriggerSettingsStore>(singletonCImpl, 11));
-      this.provideSherpaVoiceCaptureProvider = DoubleCheck.provider(new SwitchingProvider<SherpaOfflineVoiceCapture>(singletonCImpl, 13));
-      this.mindDumpWebBridgeProvider = DoubleCheck.provider(new SwitchingProvider<MindDumpWebBridge>(singletonCImpl, 10));
-      this.provideTriggerRouterProvider = DoubleCheck.provider(new SwitchingProvider<TriggerRouter>(singletonCImpl, 14));
+      this.provideDatabaseProvider = DoubleCheck.provider(new SwitchingProvider<MindDumpDatabase>(singletonCImpl, 1));
+      this.provideReminderDaoProvider = DoubleCheck.provider(new SwitchingProvider<ReminderDao>(singletonCImpl, 0));
+      this.provideFlashCapsuleDaoProvider = DoubleCheck.provider(new SwitchingProvider<FlashCapsuleDao>(singletonCImpl, 2));
+      this.provideTodoItemDaoProvider = DoubleCheck.provider(new SwitchingProvider<TodoItemDao>(singletonCImpl, 5));
+      this.provideCapsuleMediaItemDaoProvider = DoubleCheck.provider(new SwitchingProvider<CapsuleMediaItemDao>(singletonCImpl, 6));
+      this.providePendingRemoteDeletionDaoProvider = DoubleCheck.provider(new SwitchingProvider<PendingRemoteDeletionDao>(singletonCImpl, 7));
+      this.provideCapsuleRepositoryProvider = DoubleCheck.provider(new SwitchingProvider<CapsuleRepository>(singletonCImpl, 4));
+      this.provideTriggerSettingsDaoProvider = DoubleCheck.provider(new SwitchingProvider<TriggerSettingsDao>(singletonCImpl, 9));
+      this.provideTriggerSettingsStoreProvider = DoubleCheck.provider(new SwitchingProvider<TriggerSettingsStore>(singletonCImpl, 8));
+      this.mindDumpWebBridgeProvider = DoubleCheck.provider(new SwitchingProvider<MindDumpWebBridge>(singletonCImpl, 3));
+      this.provideTriggerRouterProvider = DoubleCheck.provider(new SwitchingProvider<TriggerRouter>(singletonCImpl, 10));
+      this.provideAccessibilityStatusCheckerProvider = DoubleCheck.provider(new SwitchingProvider<AccessibilityStatusChecker>(singletonCImpl, 12));
+      this.provideBootRecoveryStateStoreProvider = DoubleCheck.provider(new SwitchingProvider<BootRecoveryStateStore>(singletonCImpl, 13));
+      this.provideBootRecoveryCoordinatorProvider = DoubleCheck.provider(new SwitchingProvider<BootRecoveryCoordinator>(singletonCImpl, 11));
     }
 
     @Override
-    public void injectMindDumpApp(MindDumpApp mindDumpApp) {
-    }
-
-    @Override
-    public CapsuleRepository capsuleRepository() {
-      return provideCapsuleRepositoryProvider.get();
+    public void injectMindDumpApp(MindDumpApp arg0) {
     }
 
     @Override
@@ -626,7 +624,6 @@ public final class DaggerMindDumpApp_HiltComponents_SingletonC {
 
     private BootCompletedReceiver injectBootCompletedReceiver2(BootCompletedReceiver instance) {
       BootCompletedReceiver_MembersInjector.injectReminderDao(instance, provideReminderDaoProvider.get());
-      BootCompletedReceiver_MembersInjector.injectBootRecoveryCoordinator(instance, provideBootRecoveryCoordinatorProvider.get());
       return instance;
     }
 
@@ -651,50 +648,47 @@ public final class DaggerMindDumpApp_HiltComponents_SingletonC {
       @Override
       public T get() {
         switch (id) {
-          case 0: // com.minddump.core.data.CapsuleRepository 
-          return (T) RepositoryModule_ProvideCapsuleRepositoryFactory.provideCapsuleRepository(singletonCImpl.provideFlashCapsuleDaoProvider.get(), singletonCImpl.provideTodoItemDaoProvider.get(), singletonCImpl.provideCapsuleMediaItemDaoProvider.get(), singletonCImpl.providePendingRemoteDeletionDaoProvider.get(), ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
-
-          case 1: // com.minddump.core.data.local.FlashCapsuleDao 
-          return (T) DatabaseModule_ProvideFlashCapsuleDaoFactory.provideFlashCapsuleDao(singletonCImpl.provideDatabaseProvider.get());
-
-          case 2: // com.minddump.core.data.local.MindDumpDatabase 
-          return (T) DatabaseModule_ProvideDatabaseFactory.provideDatabase(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
-
-          case 3: // com.minddump.core.data.local.TodoItemDao 
-          return (T) DatabaseModule_ProvideTodoItemDaoFactory.provideTodoItemDao(singletonCImpl.provideDatabaseProvider.get());
-
-          case 4: // com.minddump.core.data.local.CapsuleMediaItemDao 
-          return (T) DatabaseModule_ProvideCapsuleMediaItemDaoFactory.provideCapsuleMediaItemDao(singletonCImpl.provideDatabaseProvider.get());
-
-          case 5: // com.minddump.core.data.local.PendingRemoteDeletionDao 
-          return (T) DatabaseModule_ProvidePendingRemoteDeletionDaoFactory.providePendingRemoteDeletionDao(singletonCImpl.provideDatabaseProvider.get());
-
-          case 6: // com.minddump.core.data.local.ReminderDao 
+          case 0: // com.minddump.core.data.local.ReminderDao 
           return (T) DatabaseModule_ProvideReminderDaoFactory.provideReminderDao(singletonCImpl.provideDatabaseProvider.get());
 
-          case 7: // com.minddump.service.a11y.recovery.BootRecoveryCoordinator 
-          return (T) AppModule_ProvideBootRecoveryCoordinatorFactory.provideBootRecoveryCoordinator(singletonCImpl.provideAccessibilityStatusCheckerProvider.get(), singletonCImpl.provideBootRecoveryStateStoreProvider.get());
+          case 1: // com.minddump.core.data.local.MindDumpDatabase 
+          return (T) DatabaseModule_ProvideDatabaseFactory.provideDatabase(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
-          case 8: // com.minddump.service.settings.AccessibilityStatusChecker 
-          return (T) AppModule_ProvideAccessibilityStatusCheckerFactory.provideAccessibilityStatusChecker(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
+          case 2: // com.minddump.core.data.local.FlashCapsuleDao 
+          return (T) DatabaseModule_ProvideFlashCapsuleDaoFactory.provideFlashCapsuleDao(singletonCImpl.provideDatabaseProvider.get());
 
-          case 9: // com.minddump.service.a11y.recovery.BootRecoveryStateStore 
-          return (T) AppModule_ProvideBootRecoveryStateStoreFactory.provideBootRecoveryStateStore(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
+          case 3: // com.minddump.app.web.MindDumpWebBridge 
+          return (T) new MindDumpWebBridge(singletonCImpl.provideCapsuleRepositoryProvider.get(), singletonCImpl.provideTriggerSettingsStoreProvider.get());
 
-          case 10: // com.minddump.app.web.MindDumpWebBridge 
-          return (T) new MindDumpWebBridge(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule), singletonCImpl.provideCapsuleRepositoryProvider.get(), singletonCImpl.provideTriggerSettingsStoreProvider.get(), singletonCImpl.provideSherpaVoiceCaptureProvider.get());
+          case 4: // com.minddump.core.data.CapsuleRepository 
+          return (T) RepositoryModule_ProvideCapsuleRepositoryFactory.provideCapsuleRepository(singletonCImpl.provideFlashCapsuleDaoProvider.get(), singletonCImpl.provideTodoItemDaoProvider.get(), singletonCImpl.provideCapsuleMediaItemDaoProvider.get(), singletonCImpl.providePendingRemoteDeletionDaoProvider.get(), ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
-          case 11: // com.minddump.core.settings.TriggerSettingsStore 
+          case 5: // com.minddump.core.data.local.TodoItemDao 
+          return (T) DatabaseModule_ProvideTodoItemDaoFactory.provideTodoItemDao(singletonCImpl.provideDatabaseProvider.get());
+
+          case 6: // com.minddump.core.data.local.CapsuleMediaItemDao 
+          return (T) DatabaseModule_ProvideCapsuleMediaItemDaoFactory.provideCapsuleMediaItemDao(singletonCImpl.provideDatabaseProvider.get());
+
+          case 7: // com.minddump.core.data.local.PendingRemoteDeletionDao 
+          return (T) DatabaseModule_ProvidePendingRemoteDeletionDaoFactory.providePendingRemoteDeletionDao(singletonCImpl.provideDatabaseProvider.get());
+
+          case 8: // com.minddump.core.settings.TriggerSettingsStore 
           return (T) SettingsModule_ProvideTriggerSettingsStoreFactory.provideTriggerSettingsStore(singletonCImpl.provideTriggerSettingsDaoProvider.get());
 
-          case 12: // com.minddump.core.data.local.TriggerSettingsDao 
+          case 9: // com.minddump.core.data.local.TriggerSettingsDao 
           return (T) DatabaseModule_ProvideTriggerSettingsDaoFactory.provideTriggerSettingsDao(singletonCImpl.provideDatabaseProvider.get());
 
-          case 13: // com.minddump.core.voice.SherpaOfflineVoiceCapture 
-          return (T) VoiceModule_ProvideSherpaVoiceCaptureFactory.provideSherpaVoiceCapture(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
-
-          case 14: // com.minddump.core.trigger.domain.TriggerRouter 
+          case 10: // com.minddump.core.trigger.domain.TriggerRouter 
           return (T) SettingsModule_ProvideTriggerRouterFactory.provideTriggerRouter();
+
+          case 11: // com.minddump.service.a11y.recovery.BootRecoveryCoordinator 
+          return (T) AppModule_ProvideBootRecoveryCoordinatorFactory.provideBootRecoveryCoordinator(singletonCImpl.provideAccessibilityStatusCheckerProvider.get(), singletonCImpl.provideBootRecoveryStateStoreProvider.get());
+
+          case 12: // com.minddump.service.settings.AccessibilityStatusChecker 
+          return (T) AppModule_ProvideAccessibilityStatusCheckerFactory.provideAccessibilityStatusChecker(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
+
+          case 13: // com.minddump.service.a11y.recovery.BootRecoveryStateStore 
+          return (T) AppModule_ProvideBootRecoveryStateStoreFactory.provideBootRecoveryStateStore(ApplicationContextModule_ProvideContextFactory.provideContext(singletonCImpl.applicationContextModule));
 
           default: throw new AssertionError(id);
         }

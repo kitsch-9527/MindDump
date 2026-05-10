@@ -7,7 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
-import com.minddump.core.data.local.CapsuleType
+import com.minddump.core.data.local.CapsuleTypeValues
 import com.minddump.core.data.local.FlashCapsuleDao
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.ReminderStatusValues
@@ -46,7 +46,7 @@ class CapsuleReminderReceiver : BroadcastReceiver() {
             val title = app.getString(R.string.reminder_notification_title)
             val body = capsule?.content?.trim()?.take(200)
                 ?: app.getString(R.string.reminder_notification_body_fallback)
-            val useRedChannel = capsule?.capsuleType == CapsuleType.TODO.name ||
+            val useRedChannel = capsule?.capsuleType == CapsuleTypeValues.RED ||
                 ReminderDndHelper.shouldUseRedPriorityChannel(app, capsule?.capsuleType ?: "")
             if (Build.VERSION.SDK_INT < 33 ||
                 ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) ==

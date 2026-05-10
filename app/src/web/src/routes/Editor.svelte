@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { loadCapsule, capsule, markdown, mediaItems, capsuleType, loading, flushPendingSave } from "../stores/editorStore";
+  import { loadCapsule, capsule, markdown, todoItems, mediaItems, capsuleType, loading } from "../stores/editorStore";
   import { Native } from "../bridge/native";
   import EditorToolbar from "../components/EditorToolbar.svelte";
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
@@ -14,10 +14,7 @@
     loadCapsule(capsuleId);
   });
 
-  async function goBack() {
-    await flushPendingSave();
-    location.hash = "#/home";
-  }
+  function goBack() { location.hash = "#/home"; }
 
   async function handleAttach() {
     try {
@@ -31,43 +28,42 @@
   }
 
   function handleAddTodo() {
-    const updatedCapsule = Native.addTodoItem(capsuleId, "");
-    if (updatedCapsule) capsule.set(updatedCapsule);
+    todoItems.update(items => [...items, { text: "", completed: false, order: items.length }]);
   }
 
   function handleToggleTodo(e: CustomEvent<number>) {
     const idx = e.detail;
-    const updatedCapsule = Native.toggleTodoItem(capsuleId, idx);
-    if (updatedCapsule) capsule.set(updatedCapsule);
+    todoItems.update(items => {
+      items[idx] = { ...items[idx], completed: !items[idx].completed };
+      return items;
+    });
+    Native.toggleTodoItem(capsuleId, idx);
   }
 
   function handleRemoveTodo(e: CustomEvent<number>) {
     const idx = e.detail;
-    const updatedCapsule = Native.deleteTodoItem(capsuleId, idx);
-    if (updatedCapsule) capsule.set(updatedCapsule);
+    todoItems.update(items => items.filter((_, i) => i !== idx));
+    Native.deleteTodoItem(capsuleId, idx);
   }
 
-  function handleReorderTodo(e: CustomEvent<{ from: number; to: number }>) {
-    const { from, to } = e.detail;
-    const updatedCapsule = Native.reorderTodoItems(capsuleId, from, to);
-    if (updatedCapsule) capsule.set(updatedCapsule);
-  }
-
-  // Text change: optimistic UI update, sync on blur
   function handleTodoTextChange(e: CustomEvent<{ idx: number; text: string }>) {
     const { idx, text } = e.detail;
-    capsule.update(c => {
-      if (!c) return c;
-      const items = [...c.todoItems];
-      if (items[idx]) items[idx] = { ...items[idx], text };
-      return { ...c, todoItems: items };
+    todoItems.update(items => {
+      items[idx] = { ...items[idx], text };
+      return items;
     });
+    Native.updateTodoItem(capsuleId, idx, text);
   }
 
-  function handleTodoBlur(e: CustomEvent<{ idx: number; text: string }>) {
-    const { idx, text } = e.detail;
-    const updatedCapsule = Native.updateTodoItem(capsuleId, idx, text);
-    if (updatedCapsule) capsule.set(updatedCapsule);
+  async function handleReorderTodo(e: CustomEvent<{ from: number; to: number }>) {
+    const { from, to } = e.detail;
+    todoItems.update(items => {
+      const copy = [...items];
+      const [moved] = copy.splice(from, 1);
+      copy.splice(to, 0, moved);
+      return copy;
+    });
+    Native.reorderTodoItems(capsuleId, from, to);
   }
 
   function handleRemoveMedia(e: CustomEvent<number>) {
@@ -85,32 +81,47 @@
   }
 </script>
 
-<div class="flex flex-col h-full bg-background">
-  <EditorToolbar on:back={goBack} on:attach={handleAttach} on:done={goBack} />
+<div class="editor">
+  <EditorToolbar
+    capsuleType={$capsuleType}
+    on:back={goBack}
+    on:attach={handleAttach}
+    on:done={goBack}
+  />
 
   {#if $loading}
-    <div class="flex-1 flex items-center justify-center text-muted-foreground text-sm">加载中...</div>
+    <div class="loading">Loading...</div>
   {:else}
-    <div class="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+    <div class="editor-body">
       <CapsuleTypePicker compact selected={$capsuleType} on:change={handleTypeChange} />
       <RichMarkdownField
         initialMarkdown={$markdown}
-        placeholder="开始写作..."
+        placeholder="Start writing..."
         on:change={handleMarkdownChange}
       />
       <AttachmentTray items={$mediaItems} on:remove={handleRemoveMedia} on:add={handleAttach} />
 
-      {#if $capsuleType === "TODO"}
+      {#if $capsuleType === "ORANGE"}
         <TodoSection
-          items={$capsule?.todoItems || []}
+          items={$todoItems}
           on:add={handleAddTodo}
           on:toggle={handleToggleTodo}
           on:remove={handleRemoveTodo}
           on:textChange={handleTodoTextChange}
-          on:blur={handleTodoBlur}
           on:reorder={handleReorderTodo}
         />
       {/if}
     </div>
   {/if}
 </div>
+
+<style>
+  .editor {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--md-canvas);
+  }
+  .editor-body { flex: 1; overflow-y: auto; }
+  .loading { padding: 24px; text-align: center; color: var(--md-secondary); }
+</style>

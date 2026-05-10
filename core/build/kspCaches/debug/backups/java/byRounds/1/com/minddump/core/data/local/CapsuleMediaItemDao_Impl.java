@@ -35,8 +35,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
 
   private final SharedSQLiteStatement __preparedStmtOfDeleteById;
 
-  private final SharedSQLiteStatement __preparedStmtOfSoftDeleteById;
-
   private final SharedSQLiteStatement __preparedStmtOfUpdateRemotePathWithTimestamp;
 
   private final SharedSQLiteStatement __preparedStmtOfUpdateRemotePath;
@@ -49,7 +47,7 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "INSERT OR REPLACE INTO `capsule_media_items` (`id`,`capsuleId`,`uri`,`mimeType`,`width`,`height`,`sizeBytes`,`sortOrder`,`createdAt`,`updatedAt`,`remotePath`,`type`,`deletedAt`) VALUES (nullif(?, 0),?,?,?,?,?,?,?,?,?,?,?,?)";
+        return "INSERT OR REPLACE INTO `capsule_media_items` (`id`,`capsuleId`,`uri`,`mimeType`,`width`,`height`,`sizeBytes`,`sortOrder`,`createdAt`,`updatedAt`,`remotePath`) VALUES (nullif(?, 0),?,?,?,?,?,?,?,?,?,?)";
       }
 
       @Override
@@ -82,12 +80,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
         } else {
           statement.bindString(11, entity.getRemotePath());
         }
-        statement.bindString(12, entity.getType());
-        if (entity.getDeletedAt() == null) {
-          statement.bindNull(13);
-        } else {
-          statement.bindLong(13, entity.getDeletedAt());
-        }
       }
     };
     this.__preparedStmtOfDeleteByCapsuleId = new SharedSQLiteStatement(__db) {
@@ -103,14 +95,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
       @NonNull
       public String createQuery() {
         final String _query = "DELETE FROM capsule_media_items WHERE id = ?";
-        return _query;
-      }
-    };
-    this.__preparedStmtOfSoftDeleteById = new SharedSQLiteStatement(__db) {
-      @Override
-      @NonNull
-      public String createQuery() {
-        final String _query = "UPDATE capsule_media_items SET deletedAt = ? WHERE id = ?";
         return _query;
       }
     };
@@ -195,28 +179,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
       }
     } finally {
       __preparedStmtOfDeleteById.release(_stmt);
-    }
-  }
-
-  @Override
-  public int softDeleteById(final long id, final long deletedAt) {
-    __db.assertNotSuspendingTransaction();
-    final SupportSQLiteStatement _stmt = __preparedStmtOfSoftDeleteById.acquire();
-    int _argIndex = 1;
-    _stmt.bindLong(_argIndex, deletedAt);
-    _argIndex = 2;
-    _stmt.bindLong(_argIndex, id);
-    try {
-      __db.beginTransaction();
-      try {
-        final int _result = _stmt.executeUpdateDelete();
-        __db.setTransactionSuccessful();
-        return _result;
-      } finally {
-        __db.endTransaction();
-      }
-    } finally {
-      __preparedStmtOfSoftDeleteById.release(_stmt);
     }
   }
 
@@ -335,8 +297,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
           final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
           final int _cursorIndexOfUpdatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "updatedAt");
           final int _cursorIndexOfRemotePath = CursorUtil.getColumnIndexOrThrow(_cursor, "remotePath");
-          final int _cursorIndexOfType = CursorUtil.getColumnIndexOrThrow(_cursor, "type");
-          final int _cursorIndexOfDeletedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "deletedAt");
           final List<CapsuleMediaItemEntity> _result = new ArrayList<CapsuleMediaItemEntity>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final CapsuleMediaItemEntity _item;
@@ -378,15 +338,7 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
             } else {
               _tmpRemotePath = _cursor.getString(_cursorIndexOfRemotePath);
             }
-            final String _tmpType;
-            _tmpType = _cursor.getString(_cursorIndexOfType);
-            final Long _tmpDeletedAt;
-            if (_cursor.isNull(_cursorIndexOfDeletedAt)) {
-              _tmpDeletedAt = null;
-            } else {
-              _tmpDeletedAt = _cursor.getLong(_cursorIndexOfDeletedAt);
-            }
-            _item = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath,_tmpType,_tmpDeletedAt);
+            _item = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath);
             _result.add(_item);
           }
           return _result;
@@ -422,8 +374,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
       final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
       final int _cursorIndexOfUpdatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "updatedAt");
       final int _cursorIndexOfRemotePath = CursorUtil.getColumnIndexOrThrow(_cursor, "remotePath");
-      final int _cursorIndexOfType = CursorUtil.getColumnIndexOrThrow(_cursor, "type");
-      final int _cursorIndexOfDeletedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "deletedAt");
       final List<CapsuleMediaItemEntity> _result = new ArrayList<CapsuleMediaItemEntity>(_cursor.getCount());
       while (_cursor.moveToNext()) {
         final CapsuleMediaItemEntity _item;
@@ -465,15 +415,7 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
         } else {
           _tmpRemotePath = _cursor.getString(_cursorIndexOfRemotePath);
         }
-        final String _tmpType;
-        _tmpType = _cursor.getString(_cursorIndexOfType);
-        final Long _tmpDeletedAt;
-        if (_cursor.isNull(_cursorIndexOfDeletedAt)) {
-          _tmpDeletedAt = null;
-        } else {
-          _tmpDeletedAt = _cursor.getLong(_cursorIndexOfDeletedAt);
-        }
-        _item = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath,_tmpType,_tmpDeletedAt);
+        _item = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath);
         _result.add(_item);
       }
       return _result;
@@ -503,8 +445,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
       final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
       final int _cursorIndexOfUpdatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "updatedAt");
       final int _cursorIndexOfRemotePath = CursorUtil.getColumnIndexOrThrow(_cursor, "remotePath");
-      final int _cursorIndexOfType = CursorUtil.getColumnIndexOrThrow(_cursor, "type");
-      final int _cursorIndexOfDeletedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "deletedAt");
       final CapsuleMediaItemEntity _result;
       if (_cursor.moveToFirst()) {
         final long _tmpId;
@@ -545,15 +485,7 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
         } else {
           _tmpRemotePath = _cursor.getString(_cursorIndexOfRemotePath);
         }
-        final String _tmpType;
-        _tmpType = _cursor.getString(_cursorIndexOfType);
-        final Long _tmpDeletedAt;
-        if (_cursor.isNull(_cursorIndexOfDeletedAt)) {
-          _tmpDeletedAt = null;
-        } else {
-          _tmpDeletedAt = _cursor.getLong(_cursorIndexOfDeletedAt);
-        }
-        _result = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath,_tmpType,_tmpDeletedAt);
+        _result = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath);
       } else {
         _result = null;
       }
@@ -604,8 +536,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
       final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
       final int _cursorIndexOfUpdatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "updatedAt");
       final int _cursorIndexOfRemotePath = CursorUtil.getColumnIndexOrThrow(_cursor, "remotePath");
-      final int _cursorIndexOfType = CursorUtil.getColumnIndexOrThrow(_cursor, "type");
-      final int _cursorIndexOfDeletedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "deletedAt");
       final List<CapsuleMediaItemEntity> _result = new ArrayList<CapsuleMediaItemEntity>(_cursor.getCount());
       while (_cursor.moveToNext()) {
         final CapsuleMediaItemEntity _item;
@@ -647,15 +577,7 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
         } else {
           _tmpRemotePath = _cursor.getString(_cursorIndexOfRemotePath);
         }
-        final String _tmpType;
-        _tmpType = _cursor.getString(_cursorIndexOfType);
-        final Long _tmpDeletedAt;
-        if (_cursor.isNull(_cursorIndexOfDeletedAt)) {
-          _tmpDeletedAt = null;
-        } else {
-          _tmpDeletedAt = _cursor.getLong(_cursorIndexOfDeletedAt);
-        }
-        _item = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath,_tmpType,_tmpDeletedAt);
+        _item = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath);
         _result.add(_item);
       }
       return _result;
@@ -687,8 +609,6 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
       final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
       final int _cursorIndexOfUpdatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "updatedAt");
       final int _cursorIndexOfRemotePath = CursorUtil.getColumnIndexOrThrow(_cursor, "remotePath");
-      final int _cursorIndexOfType = CursorUtil.getColumnIndexOrThrow(_cursor, "type");
-      final int _cursorIndexOfDeletedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "deletedAt");
       final CapsuleMediaItemEntity _result;
       if (_cursor.moveToFirst()) {
         final long _tmpId;
@@ -729,15 +649,7 @@ public final class CapsuleMediaItemDao_Impl implements CapsuleMediaItemDao {
         } else {
           _tmpRemotePath = _cursor.getString(_cursorIndexOfRemotePath);
         }
-        final String _tmpType;
-        _tmpType = _cursor.getString(_cursorIndexOfType);
-        final Long _tmpDeletedAt;
-        if (_cursor.isNull(_cursorIndexOfDeletedAt)) {
-          _tmpDeletedAt = null;
-        } else {
-          _tmpDeletedAt = _cursor.getLong(_cursorIndexOfDeletedAt);
-        }
-        _result = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath,_tmpType,_tmpDeletedAt);
+        _result = new CapsuleMediaItemEntity(_tmpId,_tmpCapsuleId,_tmpUri,_tmpMimeType,_tmpWidth,_tmpHeight,_tmpSizeBytes,_tmpSortOrder,_tmpCreatedAt,_tmpUpdatedAt,_tmpRemotePath);
       } else {
         _result = null;
       }

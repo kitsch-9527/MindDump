@@ -1,7 +1,6 @@
 package com.minddump.service;
 
 import com.minddump.core.data.local.ReminderDao;
-import com.minddump.service.a11y.recovery.BootRecoveryCoordinator;
 import dagger.MembersInjector;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.InjectedFieldSignature;
@@ -27,34 +26,22 @@ import javax.inject.Provider;
 public final class BootCompletedReceiver_MembersInjector implements MembersInjector<BootCompletedReceiver> {
   private final Provider<ReminderDao> reminderDaoProvider;
 
-  private final Provider<BootRecoveryCoordinator> bootRecoveryCoordinatorProvider;
-
-  public BootCompletedReceiver_MembersInjector(Provider<ReminderDao> reminderDaoProvider,
-      Provider<BootRecoveryCoordinator> bootRecoveryCoordinatorProvider) {
+  public BootCompletedReceiver_MembersInjector(Provider<ReminderDao> reminderDaoProvider) {
     this.reminderDaoProvider = reminderDaoProvider;
-    this.bootRecoveryCoordinatorProvider = bootRecoveryCoordinatorProvider;
   }
 
   public static MembersInjector<BootCompletedReceiver> create(
-      Provider<ReminderDao> reminderDaoProvider,
-      Provider<BootRecoveryCoordinator> bootRecoveryCoordinatorProvider) {
-    return new BootCompletedReceiver_MembersInjector(reminderDaoProvider, bootRecoveryCoordinatorProvider);
+      Provider<ReminderDao> reminderDaoProvider) {
+    return new BootCompletedReceiver_MembersInjector(reminderDaoProvider);
   }
 
   @Override
   public void injectMembers(BootCompletedReceiver instance) {
     injectReminderDao(instance, reminderDaoProvider.get());
-    injectBootRecoveryCoordinator(instance, bootRecoveryCoordinatorProvider.get());
   }
 
   @InjectedFieldSignature("com.minddump.service.BootCompletedReceiver.reminderDao")
   public static void injectReminderDao(BootCompletedReceiver instance, ReminderDao reminderDao) {
     instance.reminderDao = reminderDao;
-  }
-
-  @InjectedFieldSignature("com.minddump.service.BootCompletedReceiver.bootRecoveryCoordinator")
-  public static void injectBootRecoveryCoordinator(BootCompletedReceiver instance,
-      BootRecoveryCoordinator bootRecoveryCoordinator) {
-    instance.bootRecoveryCoordinator = bootRecoveryCoordinator;
   }
 }

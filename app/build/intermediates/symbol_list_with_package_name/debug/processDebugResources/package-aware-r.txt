@@ -46,10 +46,6 @@ attr startDestination
 attr targetPackage
 attr ttcIndex
 attr uri
-bool enable_system_alarm_service_default
-bool enable_system_foreground_service_default
-bool enable_system_job_service_default
-bool workmanager_test_configuration
 color androidx_core_ripple_material_light
 color androidx_core_secondary_text_default_material_light
 color black
@@ -308,7 +304,6 @@ string reminder_channel_red_name
 string reminder_notification_body_fallback
 string reminder_notification_title
 string selected
-string smart_sidebar_builtin_flash_slot_label
 string smart_sidebar_pick_app_title
 string state_empty
 string state_off

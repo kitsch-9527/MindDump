@@ -1,39 +1,47 @@
 <script lang="ts">
-  import Badge from "$lib/components/ui/badge/badge.svelte";
+  import { createEventDispatcher } from "svelte";
 
-  let { compact = false, selected = "ALL", onchange }: {
-    compact?: boolean;
-    selected?: string;
-    onchange?: (t: string) => void;
-  } = $props();
+  export let compact: boolean = false;
+  export let selected: string = "ALL";
 
-  const types = ["ALL", "IMPORTANT", "TODO", "FLASH", "CHAT", "INSPIRATION"];
-
-  const badgeVariants: Record<string, string> = {
-    ALL: "secondary",
-    IMPORTANT: "important",
-    TODO: "todo",
-    FLASH: "flash",
-    CHAT: "chat",
-    INSPIRATION: "inspiration",
-  };
+  const dispatch = createEventDispatcher();
+  const types = ["ALL", "RED", "ORANGE", "BLUE", "GREEN", "YELLOW"];
 
   function select(t: string) {
-    onchange?.(t);
+    dispatch("change", t);
   }
 </script>
 
-<div class="flex gap-1.5 px-4 py-2 overflow-x-auto {compact ? 'px-2 py-1' : ''}">
+<div class="type-picker" class:compact>
   {#each types as t}
     <button
-      class="inline-flex items-center rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap border-none cursor-pointer transition-all {selected === t ? 'opacity-100 ring-2 ring-ring ring-offset-1' : 'opacity-60 hover:opacity-85'}"
-      onclick={() => select(t)}
+      class="type-chip md-chip-{t.toLowerCase()}"
+      class:active={selected === t}
+      on:click={() => select(t)}
     >
-      {#if t === "ALL"}
-        全部
-      {:else}
-        <Badge variant={badgeVariants[t] as any}>{t}</Badge>
-      {/if}
+      {t === "ALL" ? "All" : t}
     </button>
   {/each}
 </div>
+
+<style>
+  .type-picker {
+    display: flex;
+    gap: 6px;
+    padding: 8px 16px;
+    overflow-x: auto;
+    background: var(--md-canvas);
+  }
+  .type-picker.compact { padding: 4px 8px; }
+  .type-chip {
+    padding: 6px 14px;
+    border: none;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: opacity var(--md-duration-fast) var(--md-ease-standard);
+  }
+  .type-chip:not(.active) { opacity: 0.5; }
+</style>

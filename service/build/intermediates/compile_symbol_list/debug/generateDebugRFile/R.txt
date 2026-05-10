@@ -17,7 +17,5 @@ int string reminder_channel_red_desc 0x0
 int string reminder_channel_red_name 0x0
 int string reminder_notification_body_fallback 0x0
 int string reminder_notification_title 0x0
-int string smart_sidebar_builtin_flash_slot_label 0x0
 int string tile_service_label 0x0
-int style Theme_MindDump_Overlay 0x0
 int xml volume_key_accessibility_service 0x0

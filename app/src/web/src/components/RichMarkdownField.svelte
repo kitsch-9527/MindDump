@@ -9,6 +9,7 @@
 
   const MD_SENT = "";
   const ZWSP = "​";
+  const PLAIN_TAIL_AFTER_LINE_BOLD = `\n\n${ZWSP}`;
 
   let rootEl: HTMLDivElement;
 
@@ -187,7 +188,7 @@
 
 <div
   bind:this={rootEl}
-  class="outline-none p-4 min-h-[120px] max-h-[60vh] overflow-y-auto text-sm leading-relaxed text-foreground bg-card rounded-lg border border-input focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring"
+  class="rich-markdown-field"
   contenteditable="true"
   role="textbox"
   aria-multiline="true"
@@ -197,20 +198,36 @@
 />
 
 <style>
-  div[contenteditable]:empty::before {
-    content: attr(data-placeholder);
-    color: hsl(var(--muted-foreground));
+  .rich-markdown-field {
+    outline: none;
+    padding: 16px;
+    min-height: 120px;
+    max-height: 60vh;
+    overflow-y: auto;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--md-notepad-ink);
+    background: var(--md-paper);
+    border-radius: 12px;
+    border: 1px solid var(--md-divider);
   }
-  div[contenteditable] :global(ul), div[contenteditable] :global(ol) {
+  .rich-markdown-field:focus {
+    border-color: var(--md-accent);
+  }
+  .rich-markdown-field:empty::before {
+    content: attr(data-placeholder);
+    color: var(--md-notepad-hint);
+  }
+  .rich-markdown-field :global(ul), .rich-markdown-field :global(ol) {
     padding-left: 24px;
   }
-  div[contenteditable] :global(li) {
+  .rich-markdown-field :global(li) {
     margin-bottom: 4px;
   }
-  div[contenteditable] :global(p) {
+  .rich-markdown-field :global(p) {
     margin-bottom: 8px;
   }
-  div[contenteditable] :global(strong) {
+  .rich-markdown-field :global(strong) {
     font-weight: 600;
   }
 </style>

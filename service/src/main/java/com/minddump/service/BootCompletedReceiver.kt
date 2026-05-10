@@ -6,7 +6,6 @@ import android.content.Intent
 import android.util.Log
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.ReminderStatusValues
-import com.minddump.service.a11y.recovery.BootRecoveryCoordinator
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +21,6 @@ import javax.inject.Inject
 class BootCompletedReceiver : BroadcastReceiver() {
 
     @Inject lateinit var reminderDao: ReminderDao
-    @Inject lateinit var bootRecoveryCoordinator: BootRecoveryCoordinator
 
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
@@ -40,8 +38,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
                         scheduler.schedule(r.id, r.remindAtMillis)
                     }
                 }
-                // Check A11y service health on boot; only sends notification if unhealthy
-                bootRecoveryCoordinator.onBootCompleted(app)
+                // Show boot recovery notification so the user knows the service is active
+                TriggerNotificationEntry.showBootRecovery(app)
             } catch (t: Throwable) {
                 Log.e(TAG, "boot_restore_failed", t)
             } finally {

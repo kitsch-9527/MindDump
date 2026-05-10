@@ -7,18 +7,70 @@
   const dispatch = createEventDispatcher();
 </script>
 
-<div class="flex gap-2 p-3 overflow-x-auto border-t border-border">
+<div class="tray">
   {#each items as item, idx}
-    <div class="relative shrink-0">
+    <div class="thumb-wrapper">
       {#if item.mimeType.startsWith("image/")}
-        <img src={item.uri} alt="" class="w-14 h-14 rounded-lg object-cover border border-border" />
+        <img src={item.uri} alt="" class="thumb" />
       {:else if item.isVoice}
-        <div class="w-14 h-14 rounded-lg border border-border bg-muted flex items-center justify-center text-2xl">🎤</div>
+        <div class="thumb voice">🎤</div>
       {:else}
-        <div class="w-14 h-14 rounded-lg border border-border bg-muted flex items-center justify-center text-2xl">📄</div>
+        <div class="thumb file">📄</div>
       {/if}
-      <button class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-destructive text-destructive-foreground border-none text-[10px] cursor-pointer flex items-center justify-center" on:click={() => dispatch("remove", idx)} aria-label="Remove">×</button>
+      <button class="thumb-remove" on:click={() => dispatch("remove", idx)} aria-label="Remove">×</button>
     </div>
   {/each}
-  <button class="w-14 h-14 rounded-lg border-2 border-dashed border-border bg-transparent text-muted-foreground text-2xl cursor-pointer shrink-0 hover:bg-muted/50 flex items-center justify-center" on:click={() => dispatch("add")}>+</button>
+  <button class="add-btn" on:click={() => dispatch("add")}>+</button>
 </div>
+
+<style>
+  .tray {
+    display: flex;
+    gap: 8px;
+    padding: 12px 16px;
+    overflow-x: auto;
+    border-top: 1px solid var(--md-divider);
+  }
+  .thumb-wrapper { position: relative; flex-shrink: 0; }
+  .thumb {
+    width: 56px;
+    height: 56px;
+    border-radius: 8px;
+    object-fit: cover;
+    border: 1px solid var(--md-divider);
+  }
+  .thumb.voice, .thumb.file {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--md-meta-bar);
+    font-size: 24px;
+  }
+  .thumb-remove {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--md-error);
+    color: #fff;
+    border: none;
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .add-btn {
+    width: 56px;
+    height: 56px;
+    border-radius: 8px;
+    border: 2px dashed var(--md-divider);
+    background: none;
+    color: var(--md-secondary);
+    font-size: 24px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+</style>

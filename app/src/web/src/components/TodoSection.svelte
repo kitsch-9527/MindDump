@@ -22,28 +22,79 @@
   }
 </script>
 
-<div class="p-3 border-t border-border bg-muted/50 rounded-b-lg">
-  <h3 class="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wide">任务</h3>
-  <ul class="list-none">
+<div class="todo-section">
+  <h3 class="todo-header">Tasks</h3>
+  <ul class="todo-list">
     {#each items as item, idx (idx)}
       <li
-        class="flex items-center gap-2 py-1.5 border-b border-border/50 {item.completed ? 'opacity-60' : ''}"
+        class="todo-row"
+        class:completed={item.completed}
         draggable="true"
         on:dragstart={() => dragStart(idx)}
         on:dragover={dragOver}
         on:drop={() => drop(idx)}
       >
-        <input type="checkbox" checked={item.completed} on:change={() => toggle(idx)} class="accent-[var(--md-orange)] h-5 w-5 shrink-0" />
-        <input type="text" value={item.text}
-          on:input={(e) => textChange(idx, e)}
-          on:blur={(e) => {
-            const target = e.target;
-            dispatch("blur", { idx, text: target.value });
-          }}
-          class="flex-1 border-none bg-transparent text-sm text-foreground outline-none {item.completed ? 'line-through text-muted-foreground' : ''}" placeholder="新建任务..." />
-        <button class="bg-transparent border-none text-muted-foreground hover:text-destructive text-lg cursor-pointer px-1" on:click={() => remove(idx)} aria-label="删除">×</button>
+        <input type="checkbox" checked={item.completed} on:change={() => toggle(idx)} class="todo-checkbox" />
+        <input type="text" value={item.text} on:input={(e) => textChange(idx, e)} class="todo-text" placeholder="New task..." />
+        <button class="todo-delete" on:click={() => remove(idx)} aria-label="Delete">×</button>
       </li>
     {/each}
   </ul>
-  <button class="w-full text-center text-xs text-muted-foreground bg-transparent border border-dashed border-border rounded-lg py-2 mt-2 cursor-pointer hover:bg-muted" on:click={() => dispatch("add")}>+ 添加任务</button>
+  <button class="todo-add" on:click={() => dispatch("add")}>+ Add task</button>
 </div>
+
+<style>
+  .todo-section {
+    padding: 12px 16px;
+    border-top: 1px solid var(--md-divider);
+    background: var(--md-meta-bar);
+  }
+  .todo-header {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--md-secondary);
+    margin-bottom: 8px;
+  }
+  .todo-list { list-style: none; }
+  .todo-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--md-divider-hairline);
+  }
+  .todo-row.completed .todo-text {
+    text-decoration: line-through;
+    color: var(--md-secondary);
+  }
+  .todo-checkbox { width: 20px; height: 20px; accent-color: var(--md-orange); }
+  .todo-text {
+    flex: 1;
+    border: none;
+    background: none;
+    font-size: 14px;
+    color: var(--md-primary);
+    outline: none;
+    padding: 4px;
+  }
+  .todo-delete {
+    background: none;
+    border: none;
+    color: var(--md-secondary);
+    font-size: 18px;
+    cursor: pointer;
+    padding: 0 4px;
+  }
+  .todo-add {
+    background: none;
+    border: 1px dashed var(--md-divider);
+    color: var(--md-secondary);
+    font-size: 13px;
+    cursor: pointer;
+    padding: 8px;
+    width: 100%;
+    text-align: center;
+    border-radius: 8px;
+    margin-top: 8px;
+  }
+</style>

@@ -102,14 +102,6 @@ export const Native = {
     return call<any[]>("getCapsulesByDate", date, filter || "");
   },
 
-  getArchivedCapsuleDates(): string[] {
-    return call<string[]>("getArchivedCapsuleDates");
-  },
-
-  getArchivedCapsulesByDate(date: string): any[] {
-    return call<any[]>("getArchivedCapsulesByDate", date);
-  },
-
   getCapsule(id: string): any {
     return call<any>("getCapsule", id);
   },
@@ -130,28 +122,24 @@ export const Native = {
     call<void>("permanentlyDeleteCapsule", id);
   },
 
-  permanentlyDeleteAllArchived(): void {
-    call<void>("permanentlyDeleteAllArchived");
-  },
-
   addTodoItem(capsuleId: string, text: string): any {
     return call<any>("addTodoItem", capsuleId, text);
   },
 
-  updateTodoItem(capsuleId: string, index: number, text: string): any {
-    return call<any>("updateTodoItem", capsuleId, index, text);
+  updateTodoItem(capsuleId: string, index: number, text: string): void {
+    call<void>("updateTodoItem", capsuleId, index, text);
   },
 
-  toggleTodoItem(capsuleId: string, index: number): any {
-    return call<any>("toggleTodoItem", capsuleId, index);
+  toggleTodoItem(capsuleId: string, index: number): void {
+    call<void>("toggleTodoItem", capsuleId, index);
   },
 
-  deleteTodoItem(capsuleId: string, index: number): any {
-    return call<any>("deleteTodoItem", capsuleId, index);
+  deleteTodoItem(capsuleId: string, index: number): void {
+    call<void>("deleteTodoItem", capsuleId, index);
   },
 
-  reorderTodoItems(capsuleId: string, fromIndex: number, toIndex: number): any {
-    return call<any>("reorderTodoItems", capsuleId, fromIndex, toIndex);
+  reorderTodoItems(capsuleId: string, fromIndex: number, toIndex: number): void {
+    call<void>("reorderTodoItems", capsuleId, fromIndex, toIndex);
   },
 
   pickMedia(): any[] {

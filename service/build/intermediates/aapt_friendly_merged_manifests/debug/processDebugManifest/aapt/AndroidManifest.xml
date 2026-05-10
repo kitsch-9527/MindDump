@@ -47,18 +47,6 @@
         <receiver
             android:name="com.minddump.service.CapsuleReminderReceiver"
             android:exported="false" />
-
-        <activity
-            android:name="com.minddump.service.overlay.FlashNoteOverlayActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
-            android:theme="@style/Theme.MindDump.Overlay" />
-        <activity
-            android:name="com.minddump.service.sidebar.AddSmartSidebarSlotActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 
 </manifest>

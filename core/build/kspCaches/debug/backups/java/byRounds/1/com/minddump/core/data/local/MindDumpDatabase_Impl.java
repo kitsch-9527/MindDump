@@ -52,7 +52,7 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_todo_items_capsuleId` ON `capsule_todo_items` (`capsuleId`)");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_todo_items_capsuleId_sortOrder` ON `capsule_todo_items` (`capsuleId`, `sortOrder`)");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_todo_items_capsuleId_isDone` ON `capsule_todo_items` (`capsuleId`, `isDone`)");
-        db.execSQL("CREATE TABLE IF NOT EXISTS `capsule_media_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `capsuleId` TEXT NOT NULL, `uri` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `width` INTEGER, `height` INTEGER, `sizeBytes` INTEGER, `sortOrder` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `remotePath` TEXT, `type` TEXT NOT NULL, `deletedAt` INTEGER, FOREIGN KEY(`capsuleId`) REFERENCES `flash_capsules`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
+        db.execSQL("CREATE TABLE IF NOT EXISTS `capsule_media_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `capsuleId` TEXT NOT NULL, `uri` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `width` INTEGER, `height` INTEGER, `sizeBytes` INTEGER, `sortOrder` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `remotePath` TEXT, FOREIGN KEY(`capsuleId`) REFERENCES `flash_capsules`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_media_items_capsuleId` ON `capsule_media_items` (`capsuleId`)");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_media_items_capsuleId_sortOrder` ON `capsule_media_items` (`capsuleId`, `sortOrder`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS `pending_remote_deletions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `remotePath` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)");
@@ -62,7 +62,7 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_reminders_status` ON `capsule_reminders` (`status`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS `trigger_settings` (`id` INTEGER NOT NULL, `isVolumeTriggerEnabled` INTEGER NOT NULL, `longPressThresholdMs` INTEGER NOT NULL, `volumeTriggerKey` TEXT NOT NULL, `volumeHoldAutorecordArmMs` INTEGER NOT NULL, `autoCleanupImages` INTEGER NOT NULL, `showSmartSidebarHandle` INTEGER NOT NULL, `enableFnsSync` INTEGER NOT NULL, `fnsServerUrl` TEXT NOT NULL, `fnsVault` TEXT NOT NULL, `fnsToken` TEXT NOT NULL, `syncMode` TEXT NOT NULL, `notePathPrefix` TEXT NOT NULL, `fnsClientDeviceName` TEXT NOT NULL, `fnsAutoSyncOnHomeOpen` INTEGER NOT NULL, `fnsAutoSyncOnEditorOpen` INTEGER NOT NULL, `fnsPeriodicPullIntervalMinutes` INTEGER NOT NULL, `multiFileFormat` TEXT NOT NULL, `enableTagsInFrontmatter` INTEGER NOT NULL, `useFixedTag` INTEGER NOT NULL, `fixedTag` TEXT NOT NULL, PRIMARY KEY(`id`))");
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)");
-        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5dbaebb8101f0072b56c93ccd36b661c')");
+        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5a02e65b308fa1e43181f5f83a651974')");
       }
 
       @Override
@@ -166,7 +166,7 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
                   + " Expected:\n" + _infoCapsuleTodoItems + "\n"
                   + " Found:\n" + _existingCapsuleTodoItems);
         }
-        final HashMap<String, TableInfo.Column> _columnsCapsuleMediaItems = new HashMap<String, TableInfo.Column>(13);
+        final HashMap<String, TableInfo.Column> _columnsCapsuleMediaItems = new HashMap<String, TableInfo.Column>(11);
         _columnsCapsuleMediaItems.put("id", new TableInfo.Column("id", "INTEGER", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsCapsuleMediaItems.put("capsuleId", new TableInfo.Column("capsuleId", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsCapsuleMediaItems.put("uri", new TableInfo.Column("uri", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
@@ -178,8 +178,6 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
         _columnsCapsuleMediaItems.put("createdAt", new TableInfo.Column("createdAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsCapsuleMediaItems.put("updatedAt", new TableInfo.Column("updatedAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsCapsuleMediaItems.put("remotePath", new TableInfo.Column("remotePath", "TEXT", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsCapsuleMediaItems.put("type", new TableInfo.Column("type", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsCapsuleMediaItems.put("deletedAt", new TableInfo.Column("deletedAt", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
         final HashSet<TableInfo.ForeignKey> _foreignKeysCapsuleMediaItems = new HashSet<TableInfo.ForeignKey>(1);
         _foreignKeysCapsuleMediaItems.add(new TableInfo.ForeignKey("flash_capsules", "CASCADE", "NO ACTION", Arrays.asList("capsuleId"), Arrays.asList("id")));
         final HashSet<TableInfo.Index> _indicesCapsuleMediaItems = new HashSet<TableInfo.Index>(2);
@@ -259,7 +257,7 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
         }
         return new RoomOpenHelper.ValidationResult(true, null);
       }
-    }, "5dbaebb8101f0072b56c93ccd36b661c", "5293151530aba8f619e65f4352c1e2d4");
+    }, "5a02e65b308fa1e43181f5f83a651974", "e0caba525573975e87e673fd0192665d");
     final SupportSQLiteOpenHelper.Configuration _sqliteConfig = SupportSQLiteOpenHelper.Configuration.builder(config.context).name(config.name).callback(_openCallback).build();
     final SupportSQLiteOpenHelper _helper = config.sqliteOpenHelperFactory.create(_sqliteConfig);
     return _helper;

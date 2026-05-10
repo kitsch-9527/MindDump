@@ -47,11 +47,6 @@
             android:name=".CapsuleReminderReceiver"
             android:exported="false" />
 
-        <activity
-            android:name=".sidebar.AddSmartSidebarSlotActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-
     </application>
 
 </manifest>

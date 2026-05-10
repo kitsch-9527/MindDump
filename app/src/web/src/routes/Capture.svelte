@@ -40,13 +40,40 @@
   }
 </script>
 
-<div class="flex flex-col h-full bg-background">
-  <header class="flex items-center gap-3 px-4 pt-safe pb-4 bg-primary text-primary-foreground">
-    <button class="bg-transparent border-none text-primary-foreground text-xl cursor-pointer p-1" on:click={() => location.hash = "#/home"} aria-label="Back">←</button>
-    <h1 class="text-lg font-semibold">Quick Capture</h1>
+<div class="capture">
+  <header class="top-bar">
+    <button class="back-btn" on:click={() => location.hash = "#/home"} aria-label="Back">←</button>
+    <h1 class="title">Quick Capture</h1>
   </header>
-  <div class="flex-1 pt-4">
+  <div class="capture-body">
     <CapsuleTypePicker compact selected={capsuleTypeValue} on:change={(e) => capsuleTypeValue = e.detail} />
     <QuickInputBar on:submit={handleSubmit} />
   </div>
 </div>
+
+<style>
+  .capture {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--md-canvas);
+  }
+  .top-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    padding-top: max(16px, env(safe-area-inset-top));
+    background: var(--md-top-bar-bg);
+    color: var(--md-top-bar-fg);
+  }
+  .back-btn {
+    background: none;
+    border: none;
+    color: var(--md-top-bar-fg);
+    font-size: 20px;
+    cursor: pointer;
+  }
+  .title { font-size: 18px; font-weight: 600; }
+  .capture-body { flex: 1; padding-top: 16px; }
+</style>

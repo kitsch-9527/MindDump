@@ -4,6 +4,7 @@
   import Capture from './routes/Capture.svelte'
   import Settings from './routes/Settings.svelte'
   import { Native } from './bridge/native'
+  import './styles/global.css'
 
   let page: string = 'home'
   let editorId: string | null = null
@@ -20,6 +21,7 @@
     onHashChange()
   }
 
+  // Listen for native navigation events
   Native.on('navigate', (data: any) => {
     window.location.hash = `#/${data.page}${data.id ? '/' + data.id : ''}`
   })

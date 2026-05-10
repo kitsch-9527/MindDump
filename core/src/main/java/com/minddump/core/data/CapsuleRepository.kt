@@ -542,8 +542,7 @@ class CapsuleRepository @Inject constructor(
         if (!isKnownCapsuleType(newCapsuleType) || newCapsuleType == CapsuleType.ALL) {
             return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$newCapsuleType"))
         }
-        val persistedCapsuleType =
-            if (newCapsuleType == CapsuleTypeValues.ORANGE) CapsuleTypeValues.BLUE else newCapsuleType
+        val persistedCapsuleType = newCapsuleType
         val todoItems = todoItemDao.listByCapsuleIdSync(capsuleId)
         val merged = todoItems.joinToString("\n") { it.content }.ifBlank { existing.content }
         val now = System.currentTimeMillis()

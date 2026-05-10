@@ -18,7 +18,5 @@ string reminder_channel_red_desc
 string reminder_channel_red_name
 string reminder_notification_body_fallback
 string reminder_notification_title
-string smart_sidebar_builtin_flash_slot_label
 string tile_service_label
-style Theme_MindDump_Overlay
 xml volume_key_accessibility_service

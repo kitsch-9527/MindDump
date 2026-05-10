@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.minddump.app-mergeDebugResources-66:/values-v30/values-v30.xml",
+            "outputFile": "com.minddump.app-mergeDebugResources-61:/values-v30/values-v30.xml",
             "map": [
                 {
-                    "source": "/Users/kitsch/.gradle/caches/9.3.1/transforms/134ce4e583b0c5e38f2c938576c0b824/transformed/material3-release/res/values-v30/values-v30.xml",
+                    "source": "/Users/kitsch/.gradle/caches/9.3.1/transforms/a7bdc8b111593d97b2d80b296df219c8/transformed/material3-release/res/values-v30/values-v30.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",

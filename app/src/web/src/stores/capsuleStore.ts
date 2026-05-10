@@ -4,7 +4,7 @@ import { Native } from "../bridge/native";
 export interface CapsuleItem {
   id: string;
   content: string;
-  capsuleType: "IMPORTANT" | "TODO" | "FLASH" | "CHAT" | "INSPIRATION";
+  capsuleType: "RED" | "ORANGE" | "YELLOW" | "GREEN" | "BLUE";
   tags: string[];
   source: string;
   attributionSource: string | null;
@@ -15,11 +15,9 @@ export interface CapsuleItem {
 }
 
 export interface TodoItemJson {
-  id: number;
   text: string;
   completed: boolean;
   order: number;
-  doneAt: number | null;
 }
 
 export interface MediaItemJson {
@@ -36,8 +34,7 @@ interface DateGroup {
 
 export const dateGroups = writable<DateGroup[]>([]);
 export const loading = writable(false);
-// Valid values: "ALL" | "IMPORTANT" | "TODO" | "FLASH" | "CHAT" | "INSPIRATION"
-export const typeFilter = writable<"ALL" | "IMPORTANT" | "TODO" | "FLASH" | "CHAT" | "INSPIRATION">("ALL");
+export const typeFilter = writable<string>("ALL");
 export const searchQuery = writable("");
 
 export const filteredGroups = derived(
@@ -56,8 +53,7 @@ export const filteredGroups = derived(
         ...g,
         capsules: g.capsules.filter(c =>
           c.content.toLowerCase().includes(q) ||
-          c.tags.some(t => t.toLowerCase().includes(q)) ||
-          (c.attributionSource && c.attributionSource.toLowerCase().includes(q))
+          c.tags.some(t => t.toLowerCase().includes(q))
         ),
       })).filter(g => g.capsules.length > 0);
     }
@@ -69,55 +65,19 @@ export async function loadDates() {
   loading.set(true);
   try {
     const dates = await Native.getCapsuleDates();
-    const populated = await Promise.all(
-      dates.map(async (date: string) => {
-        const capsules = await Native.getCapsulesByDate(date);
-        return { date, capsules } as DateGroup;
-      })
-    );
-    dateGroups.set(populated);
-  } catch (e) {
-    console.error("loadDates: ERROR:", e);
+    dateGroups.set(dates.map((d: string) => ({ date: d, capsules: [] })));
   } finally {
     loading.set(false);
   }
 }
 
-export const archivedDateGroups = writable<DateGroup[]>([]);
-
-export async function loadArchivedDates() {
-    try {
-        const dates = await Native.getArchivedCapsuleDates();
-        const populated = await Promise.all(
-            dates.map(async (date: string) => {
-                const capsules = await Native.getArchivedCapsulesByDate(date);
-                return { date, capsules } as DateGroup;
-            })
-        );
-        archivedDateGroups.set(populated);
-    } catch (e) {
-        console.error("loadArchivedDates: ERROR:", e);
-    }
-}
-
-export function removeCapsuleFromGroups(id: string) {
+export async function loadCapsulesForDate(date: string) {
+  try {
+    const capsules = await Native.getCapsulesByDate(date);
     dateGroups.update(groups =>
-        groups
-            .map(g => ({
-                ...g,
-                capsules: g.capsules.filter(c => c.id !== id),
-            }))
-            .filter(g => g.capsules.length > 0)
+      groups.map(g => (g.date === date ? { ...g, capsules } : g))
     );
-}
-
-export function removeArchivedCapsuleFromGroups(id: string) {
-    archivedDateGroups.update(groups =>
-        groups
-            .map(g => ({
-                ...g,
-                capsules: g.capsules.filter(c => c.id !== id),
-            }))
-            .filter(g => g.capsules.length > 0)
-    );
+  } catch (e) {
+    console.error("Failed to load capsules for date", date, e);
+  }
 }

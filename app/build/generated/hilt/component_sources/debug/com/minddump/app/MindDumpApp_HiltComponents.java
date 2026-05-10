@@ -1,9 +1,7 @@
 package com.minddump.app;
 
-import androidx.hilt.work.HiltWrapper_WorkerFactoryModule;
 import com.minddump.app.di.AppModule;
 import com.minddump.app.share.ShareIngressActivity_GeneratedInjector;
-import com.minddump.app.worker.CapsulePurgeWorker;
 import com.minddump.core.di.DatabaseModule;
 import com.minddump.core.di.RepositoryModule;
 import com.minddump.core.di.SettingsModule;
@@ -140,7 +138,6 @@ public final class MindDumpApp_HiltComponents {
           ApplicationContextModule.class,
           DatabaseModule.class,
           HiltWrapper_FragmentGetContextFix_FragmentGetContextFixModule.class,
-          HiltWrapper_WorkerFactoryModule.class,
           ActivityRetainedCBuilderModule.class,
           ServiceCBuilderModule.class,
           RepositoryModule.class,
@@ -150,7 +147,6 @@ public final class MindDumpApp_HiltComponents {
   )
   @Singleton
   public abstract static class SingletonC implements MindDumpApp_GeneratedInjector,
-      CapsulePurgeWorker.CapsulePurgeWorkerEntryPoint,
       BootCompletedReceiver_GeneratedInjector,
       CapsuleReminderReceiver_GeneratedInjector,
       FragmentGetContextFix.FragmentGetContextFixEntryPoint,

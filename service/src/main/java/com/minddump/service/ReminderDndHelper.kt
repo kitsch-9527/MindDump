@@ -3,7 +3,7 @@ package com.minddump.service
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
-import com.minddump.core.data.local.CapsuleType
+import com.minddump.core.data.local.CapsuleTypeValues
 
 /**
  * Red capsule reminders may use a higher-importance channel when policy access is granted,
@@ -12,7 +12,7 @@ import com.minddump.core.data.local.CapsuleType
 object ReminderDndHelper {
 
     fun shouldUseRedPriorityChannel(context: Context, capsuleType: String): Boolean {
-        if (capsuleType != CapsuleType.TODO.name) return false
+        if (capsuleType != CapsuleTypeValues.RED) return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.isNotificationPolicyAccessGranted) return false
