@@ -188,9 +188,7 @@ class CapsuleOverlayController(
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            x = -marginPx
-            y = 0
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             @Suppress("DEPRECATION")
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }

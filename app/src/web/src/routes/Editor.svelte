@@ -100,7 +100,7 @@
       />
       <AttachmentTray items={$mediaItems} on:remove={handleRemoveMedia} on:add={handleAttach} />
 
-      {#if $capsuleType === "ORANGE"}
+      {#if $capsuleType === "TODO"}
         <TodoSection
           items={$capsule?.todoItems || []}
           on:add={handleAddTodo}

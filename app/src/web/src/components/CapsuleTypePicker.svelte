@@ -1,34 +1,39 @@
 <script lang="ts">
-  import { createEventDispatcher } from "svelte";
+  import Badge from "$lib/components/ui/badge/badge.svelte";
 
-  export let compact: boolean = false;
-  export let selected: string = "ALL";
+  let { compact = false, selected = "ALL", onchange }: {
+    compact?: boolean;
+    selected?: string;
+    onchange?: (t: string) => void;
+  } = $props();
 
-  const dispatch = createEventDispatcher();
-  const types = ["ALL", "RED", "ORANGE", "BLUE", "GREEN", "YELLOW"];
+  const types = ["ALL", "IMPORTANT", "TODO", "FLASH", "CHAT", "INSPIRATION"];
 
-  type ColorMap = Record<string, string>;
-  const chipColors: ColorMap = {
-    ALL: "bg-secondary text-secondary-foreground",
-    RED: "bg-[var(--md-red)] text-white",
-    ORANGE: "bg-[var(--md-orange)] text-white",
-    BLUE: "bg-[var(--md-blue)] text-white",
-    GREEN: "bg-[var(--md-green)] text-white",
-    YELLOW: "bg-[var(--md-yellow)] text-white",
+  const badgeVariants: Record<string, string> = {
+    ALL: "secondary",
+    IMPORTANT: "important",
+    TODO: "todo",
+    FLASH: "flash",
+    CHAT: "chat",
+    INSPIRATION: "inspiration",
   };
 
   function select(t: string) {
-    dispatch("change", t);
+    onchange?.(t);
   }
 </script>
 
 <div class="flex gap-1.5 px-4 py-2 overflow-x-auto {compact ? 'px-2 py-1' : ''}">
   {#each types as t}
     <button
-      class="inline-flex items-center rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap border-none cursor-pointer transition-all {chipColors[t]} {selected === t ? 'opacity-100 ring-2 ring-ring ring-offset-1' : 'opacity-60 hover:opacity-85'}"
-      on:click={() => select(t)}
+      class="inline-flex items-center rounded-full px-3 py-1.5 text-xs font-semibold whitespace-nowrap border-none cursor-pointer transition-all {selected === t ? 'opacity-100 ring-2 ring-ring ring-offset-1' : 'opacity-60 hover:opacity-85'}"
+      onclick={() => select(t)}
     >
-      {t === "ALL" ? "All" : t}
+      {#if t === "ALL"}
+        全部
+      {:else}
+        <Badge variant={badgeVariants[t] as any}>{t}</Badge>
+      {/if}
     </button>
   {/each}
 </div>

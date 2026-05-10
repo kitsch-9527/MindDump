@@ -39,11 +39,11 @@ export default {
           foreground: "hsl(var(--card-foreground) / <alpha-value>)",
         },
         md: {
-          red: "#FF5C5C",
-          orange: "#FF9A3C",
-          yellow: "#9D7CF7",
-          green: "#52C49A",
-          blue: "#4A8CFF",
+          important: "var(--md-important)",
+          todo: "var(--md-todo)",
+          flash: "var(--md-flash)",
+          chat: "var(--md-chat)",
+          inspiration: "var(--md-inspiration)",
         },
       },
       borderRadius: {

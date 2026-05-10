@@ -138,7 +138,7 @@
         <div class="mt-2 space-y-1">
           <div class="flex items-center gap-2">
             <div class="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
-              <div class="h-full bg-[var(--md-orange)] rounded-full transition-all" style="width: {todoProgressPct}%"></div>
+              <div class="h-full bg-[var(--md-todo)] rounded-full transition-all" style="width: {todoProgressPct}%"></div>
             </div>
             <span class="text-[10px] text-muted-foreground font-medium">{completedTodos}/{totalTodos}</span>
           </div>

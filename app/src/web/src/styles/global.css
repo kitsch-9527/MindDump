@@ -25,11 +25,11 @@
     --ring: 23 16% 31%;
     --radius: 0.5rem;
 
-    --md-red: #FF5C5C;
-    --md-orange: #FF9A3C;
-    --md-yellow: #9D7CF7;
-    --md-green: #52C49A;
-    --md-blue: #4A8CFF;
+    --md-important: #E74C3C;
+    --md-todo: #E67E22;
+    --md-flash: #2D6DB5;
+    --md-chat: #00B894;
+    --md-inspiration: #9B59B6;
     --md-stripe-width: 4px;
   }
 }
@@ -65,8 +65,8 @@
 }
 
 /* Capsule type color classes */
-.md-stripe-red { border-left-color: var(--md-red); }
-.md-stripe-orange { border-left-color: var(--md-orange); }
-.md-stripe-yellow { border-left-color: var(--md-yellow); }
-.md-stripe-green { border-left-color: var(--md-green); }
-.md-stripe-blue { border-left-color: var(--md-blue); }
+.md-stripe-important { border-left-color: var(--md-important); }
+.md-stripe-todo { border-left-color: var(--md-todo); }
+.md-stripe-flash { border-left-color: var(--md-flash); }
+.md-stripe-chat { border-left-color: var(--md-chat); }
+.md-stripe-inspiration { border-left-color: var(--md-inspiration); }

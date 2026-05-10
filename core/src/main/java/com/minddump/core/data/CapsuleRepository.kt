@@ -3,7 +3,7 @@ package com.minddump.core.data
 import android.net.Uri
 import com.minddump.core.data.local.CapsuleMediaItemDao
 import com.minddump.core.data.local.CapsuleMediaItemEntity
-import com.minddump.core.data.local.CapsuleTypeValues
+import com.minddump.core.data.local.CapsuleType
 import com.minddump.core.data.local.ContentModeValues
 import com.minddump.core.data.local.FlashCapsuleDao
 import com.minddump.core.data.local.FlashCapsuleEntity
@@ -539,7 +539,7 @@ class CapsuleRepository @Inject constructor(
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val existing = capsuleDao.getById(capsuleId)
             ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
-        if (!isKnownCapsuleType(newCapsuleType) || newCapsuleType == CapsuleTypeValues.ALL) {
+        if (!isKnownCapsuleType(newCapsuleType) || newCapsuleType == CapsuleType.ALL) {
             return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$newCapsuleType"))
         }
         val persistedCapsuleType =
@@ -795,7 +795,7 @@ class CapsuleRepository @Inject constructor(
                 val newEntity = FlashCapsuleEntity(
                     id = capsuleId,
                     content = block.content,
-                    capsuleType = CapsuleTypeValues.BLUE,
+                    capsuleType = CapsuleType.FLASH.name,
                     inputMethod = InputMethodValues.MANUAL,
                     triggerSource = "fns_sync",
                     createdAt = ctime ?: now,
@@ -1037,12 +1037,7 @@ private fun trimmedNonBlankContent(raw: String): String? {
 private fun parseTodoLines(raw: String): List<String> =
     raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
 
-private fun isKnownCapsuleType(value: String): Boolean =
-    value == CapsuleTypeValues.RED ||
-        value == CapsuleTypeValues.ORANGE ||
-        value == CapsuleTypeValues.YELLOW ||
-        value == CapsuleTypeValues.GREEN ||
-        value == CapsuleTypeValues.BLUE
+private fun isKnownCapsuleType(value: String): Boolean = CapsuleType.isValid(value)
 
 private fun isKnownInputMethod(value: String): Boolean =
     value == InputMethodValues.VOICE ||

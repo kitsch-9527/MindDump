@@ -5,7 +5,7 @@ import android.net.Uri
 import android.util.Log
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
-import com.minddump.core.data.local.CapsuleTypeValues
+import com.minddump.core.data.local.CapsuleType
 import com.minddump.core.data.local.ContentModeValues
 import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.voice.SherpaOfflineVoiceCapture
@@ -59,7 +59,7 @@ class FlashNoteSessionManager(
     private val _noteMediaItems = MutableStateFlow<List<FlashMediaEditorItem>>(emptyList())
     val noteMediaItems: StateFlow<List<FlashMediaEditorItem>> = _noteMediaItems.asStateFlow()
 
-    private val _selectedCapsuleType = MutableStateFlow(CapsuleTypeValues.BLUE)
+    private val _selectedCapsuleType = MutableStateFlow(CapsuleType.FLASH.name)
     val selectedCapsuleType: StateFlow<String> = _selectedCapsuleType.asStateFlow()
 
     private val _editorMode = MutableStateFlow(ContentModeValues.NOTE)
@@ -164,7 +164,7 @@ class FlashNoteSessionManager(
 
     fun onSelectedCapsuleTypeChange(type: String) {
         if (!isKnownCapsuleTypeForUi(type)) return
-        if (type == CapsuleTypeValues.ORANGE && _editorMode.value == ContentModeValues.NOTE) {
+        if (type == CapsuleType.TODO.name && _editorMode.value == ContentModeValues.NOTE) {
             if (_noteMediaItems.value.isNotEmpty()) {
                 _pendingCapsuleTypeToConfirm.value = type
                 _errorMessage.value = null
@@ -177,7 +177,7 @@ class FlashNoteSessionManager(
 
     fun confirmSwitchNoteToTodoAndClearMedia() {
         val p = _pendingCapsuleTypeToConfirm.value ?: return
-        if (p != CapsuleTypeValues.ORANGE) return
+        if (p != CapsuleType.TODO.name) return
         _pendingCapsuleTypeToConfirm.value = null
         _noteMediaItems.value = emptyList()
         applyCapsuleTypeChange(p)
@@ -188,22 +188,22 @@ class FlashNoteSessionManager(
     }
 
     val requiresNoteToTodoMediaConfirm: Boolean
-        get() = _pendingCapsuleTypeToConfirm.value == CapsuleTypeValues.ORANGE &&
+        get() = _pendingCapsuleTypeToConfirm.value == CapsuleType.TODO.name &&
             _noteMediaItems.value.isNotEmpty()
 
     private fun applyCapsuleTypeChange(type: String) {
         val prev = _selectedCapsuleType.value
         val prevMode = _editorMode.value
-        if (prev == CapsuleTypeValues.ORANGE && type != CapsuleTypeValues.ORANGE) {
+        if (prev == CapsuleType.TODO.name && type != CapsuleType.TODO.name) {
             val merged = _todoRows.value.joinToString("\n") { it.text }.trimEnd()
             if (merged.isNotEmpty()) _draft.value = merged
             _todoRows.value = emptyList()
         }
         _selectedCapsuleType.value = type
-        _editorMode.value = if (type == CapsuleTypeValues.ORANGE)
+        _editorMode.value = if (type == CapsuleType.TODO.name)
             ContentModeValues.TODO else ContentModeValues.NOTE
         _errorMessage.value = null
-        if (type == CapsuleTypeValues.ORANGE && prev != CapsuleTypeValues.ORANGE) {
+        if (type == CapsuleType.TODO.name && prev != CapsuleType.TODO.name) {
             ensureTodoRowsFromDraftOrBlank()
         }
         scheduleOverlayAutoSave()
@@ -629,7 +629,7 @@ class FlashNoteSessionManager(
             activeNoteId = null; draftNoteIdCreatedThisSession = null
             lastOverlayCapsulesFingerprint = null
             _draft.value = ""; _todoRows.value = emptyList(); _noteMediaItems.value = emptyList()
-            _errorMessage.value = null; _selectedCapsuleType.value = CapsuleTypeValues.BLUE
+            _errorMessage.value = null; _selectedCapsuleType.value = CapsuleType.FLASH.name
             _editorMode.value = ContentModeValues.NOTE; _pendingCapsuleTypeToConfirm.value = null
         }
         pendingVoiceWavPath = null
@@ -733,6 +733,4 @@ private fun trimmedNonBlank(raw: String): String? {
     return t.takeIf { it.isNotEmpty() }
 }
 
-private fun isKnownCapsuleTypeForUi(value: String): Boolean =
-    value == CapsuleTypeValues.RED || value == CapsuleTypeValues.ORANGE ||
-        value == CapsuleTypeValues.YELLOW || value == CapsuleTypeValues.GREEN || value == CapsuleTypeValues.BLUE
+private fun isKnownCapsuleTypeForUi(value: String): Boolean = CapsuleType.isValid(value)

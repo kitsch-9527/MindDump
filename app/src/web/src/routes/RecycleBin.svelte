@@ -70,7 +70,7 @@
               <p class="text-sm text-foreground leading-relaxed line-clamp-2">{capsule.content.replace(/[*#\-\d.]/g, "").trim().slice(0, 120)}</p>
               <div class="flex items-center gap-2 mt-1.5 text-xs text-muted-foreground">
                 <span>{new Date(capsule.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold {`md-chip-${capsule.capsuleType.toLowerCase()}`}">{capsule.capsuleType}</span>
+                <span class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold text-white" style="background-color: var(--md-{capsule.capsuleType.toLowerCase()})">{capsule.capsuleType}</span>
               </div>
               <div class="flex gap-2 mt-2">
                 <button

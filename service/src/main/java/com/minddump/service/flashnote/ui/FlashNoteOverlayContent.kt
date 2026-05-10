@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,22 +20,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.FormatBold
-import androidx.compose.material.icons.filled.FormatListNumbered
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,19 +38,34 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
-import com.minddump.core.data.local.CapsuleTypeValues
-import com.minddump.core.editor.TodoRow
+import com.minddump.core.data.local.CapsuleType
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Color
 
 private val CAPSULE_TYPE_OPTIONS = listOf(
-    CapsuleTypeValues.BLUE to "闪念",
-    CapsuleTypeValues.RED to "待办",
-    CapsuleTypeValues.YELLOW to "灵感",
-    CapsuleTypeValues.GREEN to "聊天",
-    CapsuleTypeValues.ORANGE to "笔记",
+    CapsuleType.IMPORTANT.name to "重要",
+    CapsuleType.TODO.name to "待办",
+    CapsuleType.FLASH.name to "闪念",
+    CapsuleType.CHAT.name to "聊天",
+    CapsuleType.INSPIRATION.name to "灵感",
+)
+
+private val CAPSULE_DOT_COLORS = mapOf(
+    CapsuleType.IMPORTANT.name to Color(CapsuleType.IMPORTANT.colorArgb),
+    CapsuleType.TODO.name to Color(CapsuleType.TODO.colorArgb),
+    CapsuleType.FLASH.name to Color(CapsuleType.FLASH.colorArgb),
+    CapsuleType.CHAT.name to Color(CapsuleType.CHAT.colorArgb),
+    CapsuleType.INSPIRATION.name to Color(CapsuleType.INSPIRATION.colorArgb),
 )
 
 @Composable
@@ -87,22 +90,21 @@ fun FlashNoteOverlayContent(
     onSave: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val isTodoMode = selectedCapsuleType == CapsuleTypeValues.ORANGE
+    val isTodoMode = selectedCapsuleType == CapsuleType.TODO.name
     val sheetMaxHeight = with(LocalConfiguration.current) {
         (screenHeightDp * 0.6f).dp
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
         shadowElevation = 8.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)
                 .heightIn(max = sheetMaxHeight),
         ) {
             Column(
@@ -125,7 +127,14 @@ fun FlashNoteOverlayContent(
                     onValueChange = onNoteChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 100.dp, max = if (isCompact) 160.dp else 200.dp),
+                        .heightIn(min = 72.dp, max = if (isCompact) 160.dp else 200.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                    ),
                     enabled = true,
                     placeholder = { Text("输入内容...") },
                     isError = errorMessage != null,
@@ -156,16 +165,6 @@ fun FlashNoteOverlayContent(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Formatting toolbar
-            FormattingToolbarRow(
-                onBold = { /* TextFieldValue not used; bold handled by TextView */ },
-                onUnorderedList = { /* placeholder */ },
-                onOrderedList = { /* placeholder */ },
-                enabled = true,
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
             // Action buttons
             ActionButtonsRow(
                 hasMedia = onMediaPick != null,
@@ -185,58 +184,46 @@ fun FlashNoteOverlayContent(
 // ===== Sub-composables =====
 
 @Composable
-private fun FormattingToolbarRow(
-    onBold: () -> Unit,
-    onUnorderedList: () -> Unit,
-    onOrderedList: () -> Unit,
-    enabled: Boolean,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBold, enabled = enabled, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Filled.FormatBold, contentDescription = "粗体",
-                tint = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-        }
-        IconButton(onClick = onUnorderedList, enabled = enabled, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "无序列表",
-                tint = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-        }
-        IconButton(onClick = onOrderedList, enabled = enabled, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Filled.FormatListNumbered, contentDescription = "有序列表",
-                tint = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-        }
-    }
-}
-
-@Composable
 private fun TypePickerRow(
     options: List<Pair<String, String>>,
     selected: String,
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
+    val selectedLabel = options.find { it.first == selected }?.second ?: ""
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        options.forEach { (type, label) ->
-            FilterChip(
-                selected = selected == type,
-                onClick = { onSelect(type) },
-                label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelSmall) },
-                enabled = enabled,
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-            )
+        options.forEach { (type, _) ->
+            val dotColor = CAPSULE_DOT_COLORS[type] ?: Color.Gray
+            val isSelected = type == selected
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clickable(enabled = enabled) { onSelect(type) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                        .border(
+                            width = if (isSelected) 3.dp else 2.dp,
+                            color = dotColor.copy(alpha = if (isSelected) 1f else 0.3f),
+                            shape = CircleShape,
+                        ),
+                )
+            }
         }
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = selectedLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -329,27 +316,96 @@ private fun ActionButtonsRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Image pick
         if (hasMedia) {
-            IconButton(onClick = onMediaPick, enabled = true) {
-                Icon(Icons.Default.Image, contentDescription = "图片")
-            }
-            IconButton(onClick = onMediaCamera, enabled = true) {
-                Icon(Icons.Default.CameraAlt, contentDescription = "拍照")
+            IconButton(
+                onClick = onMediaPick,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Icon(
+                    Icons.Outlined.Image,
+                    contentDescription = "相册",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
+
+        // Camera
+        if (hasMedia) {
+            IconButton(
+                onClick = onMediaCamera,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Icon(
+                    Icons.Outlined.CameraAlt,
+                    contentDescription = "拍照",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Voice
         if (isVoiceAvailable) {
-            IconButton(onClick = onVoice, enabled = true) {
-                Icon(Icons.Default.Mic, contentDescription = if (isVoiceRecording) "停止录音" else "录音",
+            IconButton(
+                onClick = onVoice,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isVoiceRecording) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    ),
+            ) {
+                Icon(
+                    Icons.Outlined.Mic,
+                    contentDescription = if (isVoiceRecording) "停止录音" else "录音",
+                    modifier = Modifier.size(18.dp),
                     tint = if (isVoiceRecording) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurface)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
+
         Spacer(modifier = Modifier.weight(1f))
-        OutlinedButton(onClick = onCancel, enabled = true) { Text("取消") }
-        Button(onClick = onSave, enabled = hasContent,
-            modifier = Modifier.widthIn(min = 80.dp)) { Text("保存") }
+
+        // Cancel (text only)
+        TextButton(onClick = onCancel) {
+            Text(
+                "取消",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // Save (paper plane)
+        val saveEnabled = hasContent
+        IconButton(
+            onClick = onSave,
+            enabled = saveEnabled,
+            modifier = Modifier
+                .size(40.dp)
+                .background(
+                    if (saveEnabled) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                    CircleShape,
+                ),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.Send,
+                contentDescription = "保存",
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
     }
 }
