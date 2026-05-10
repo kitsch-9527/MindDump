@@ -5,6 +5,7 @@ import com.minddump.core.model.TriggerEvent
 import com.minddump.core.settings.DEFAULT_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.trigger.domain.TriggerManager
 import java.util.UUID
+import kotlin.jvm.Volatile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -16,9 +17,9 @@ class VolumeKeyTriggerManager(
     override val events: Flow<TriggerEvent> = eventFlow.asSharedFlow()
     private var longPressThresholdMs: Long = normalizeThreshold(longPressThresholdMs)
 
-    private var state: PressState = PressState.Idle
-    private var pressStartedAtMs: Long? = null
-    private var alreadyTriggered: Boolean = false
+    @Volatile private var state: PressState = PressState.Idle
+    @Volatile private var pressStartedAtMs: Long? = null
+    @Volatile private var alreadyTriggered: Boolean = false
 
     override fun onPressStart(timestampMs: Long) {
         val start = pressStartedAtMs

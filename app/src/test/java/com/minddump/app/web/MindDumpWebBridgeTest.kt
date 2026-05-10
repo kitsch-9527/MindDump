@@ -1,0 +1,607 @@
+package com.minddump.app.web
+
+import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.TodoLineDraft
+import com.minddump.core.domain.CapsuleMediaItem
+import com.minddump.core.domain.FlashCapsule
+import com.minddump.core.domain.TodoItem
+import com.minddump.core.settings.TriggerSettings
+import com.minddump.core.settings.TriggerSettingsStore
+import com.minddump.core.settings.VolumeTriggerKey
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.unmockkAll
+import kotlinx.coroutines.flow.flowOf
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+class MindDumpWebBridgeTest {
+
+    private lateinit var capsuleRepository: CapsuleRepository
+    private lateinit var settingsStore: TriggerSettingsStore
+    private lateinit var bridge: MindDumpWebBridge
+
+    // 2024-06-15T12:00:00Z — high noon in UTC, safe from TZ date-boundary issues
+    private val fixedNow: Long = 1718452800000L
+
+    @Before
+    fun setup() {
+        capsuleRepository = mockk(relaxUnitFun = true)
+        settingsStore = mockk(relaxUnitFun = true)
+        bridge = MindDumpWebBridge(capsuleRepository, settingsStore)
+    }
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    private fun capsule(
+        id: String = "c1",
+        content: String = "Test note",
+        capsuleType: String = "FLASH",
+        createdAt: Long = fixedNow,
+        triggerSource: String = "web",
+    ): FlashCapsule = FlashCapsule(
+        id = id,
+        content = content,
+        capsuleType = capsuleType,
+        inputMethod = "MANUAL",
+        triggerSource = triggerSource,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+        deletedAt = null,
+        syncStatus = "LOCAL_ONLY",
+        contentMode = "NOTE",
+        tags = null,
+        attributionSource = null,
+    )
+
+    /** Mocks the per-capsule flows that [MindDumpWebBridge.capsuleToJson] calls internally. */
+    private fun mockCapsuleToJsonFlows(
+        todos: List<TodoItem> = emptyList(),
+        media: List<CapsuleMediaItem> = emptyList(),
+    ) {
+        every { capsuleRepository.observeTodoItems(any()) } returns flowOf(todos)
+        every { capsuleRepository.observeMediaItems(any()) } returns flowOf(media)
+    }
+
+    private val dateFormat: SimpleDateFormat =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getDefault() }
+
+    private fun formatDate(millis: Long): String = dateFormat.format(Date(millis))
+
+    // ======================================================================
+    // Capsule CRUD — listing & reading
+    // ======================================================================
+
+    @Test
+    fun `getCapsuleDates returns sorted descending date strings`() {
+        val today = fixedNow
+        val yesterday = fixedNow - 24 * 60 * 60 * 1000
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(capsule(id = "1", createdAt = today), capsule(id = "2", createdAt = yesterday)),
+        )
+
+        val arr = JSONArray(bridge.getCapsuleDates(""))
+
+        assertEquals(2, arr.length())
+        assertEquals(formatDate(today), arr.getString(0))
+        assertEquals(formatDate(yesterday), arr.getString(1))
+    }
+
+    @Test
+    fun `getCapsuleDates respects type filter`() {
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(
+                capsule(id = "1", capsuleType = "FLASH"),
+                capsule(id = "2", capsuleType = "IMPORTANT", createdAt = fixedNow - 48 * 60 * 60 * 1000L),
+            ),
+        )
+
+        val flashOnly = JSONArray(bridge.getCapsuleDates("""{"type":"FLASH"}"""))
+        assertEquals(1, flashOnly.length())
+        // The returned date should correspond to the FLASH capsule's date
+        assertEquals(formatDate(fixedNow), flashOnly.getString(0))
+    }
+
+    @Test
+    fun `getCapsuleDates returns empty array on repository error`() {
+        every { capsuleRepository.observeActiveDesc() } throws RuntimeException("db error")
+        assertEquals("[]", bridge.getCapsuleDates(""))
+    }
+
+    @Test
+    fun `getCapsuleDates treats invalid filter JSON as no filter`() {
+        val today2 = fixedNow + 2 * 24 * 60 * 60 * 1000L
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(capsule(id = "1", createdAt = fixedNow), capsule(id = "2", createdAt = today2)),
+        )
+
+        val arr = JSONArray(bridge.getCapsuleDates("not even json"))
+        // Both capsules have different dates, so both dates should appear
+        assertEquals(2, arr.length())
+    }
+
+    @Test
+    fun `getCapsulesByDate returns capsules for the matching day`() {
+        val today = formatDate(fixedNow)
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(capsule(id = "1", createdAt = fixedNow)),
+        )
+        mockCapsuleToJsonFlows()
+
+        val arr = JSONArray(bridge.getCapsulesByDate(today, ""))
+        assertEquals(1, arr.length())
+        assertEquals("1", arr.getJSONObject(0).getString("id"))
+        assertEquals("Test note", arr.getJSONObject(0).getString("content"))
+    }
+
+    @Test
+    fun `getCapsulesByDate returns empty for day with no capsules`() {
+        val today = formatDate(fixedNow)
+        val tomorrow = fixedNow + 2 * 24 * 60 * 60 * 1000L
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(capsule(id = "1", createdAt = tomorrow)),
+        )
+
+        val arr = JSONArray(bridge.getCapsulesByDate(today, ""))
+        assertEquals(0, arr.length())
+    }
+
+    @Test
+    fun `getCapsulesByDate returns empty array on error`() {
+        every { capsuleRepository.observeActiveDesc() } throws RuntimeException("fail")
+        assertEquals("[]", bridge.getCapsulesByDate("2024-06-15", ""))
+    }
+
+    @Test
+    fun `getCapsulesByDate includes capsule JSON fields`() {
+        val today = formatDate(fixedNow)
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(capsule(id = "c1", content = "Hello", capsuleType = "FLASH")),
+        )
+        mockCapsuleToJsonFlows()
+
+        val json = JSONArray(bridge.getCapsulesByDate(today, "")).getJSONObject(0)
+
+        assertEquals("c1", json.getString("id"))
+        assertEquals("Hello", json.getString("content"))
+        assertEquals("FLASH", json.getString("capsuleType"))
+        assertEquals("web", json.getString("source"))
+        assertTrue(json.getLong("createdAt") > 0)
+        assertTrue(json.has("todoItems"))
+        assertTrue(json.has("mediaItems"))
+    }
+
+    @Test
+    fun `getCapsule returns JSON for existing capsule`() {
+        coEvery { capsuleRepository.getById("c1") } returns capsule()
+        mockCapsuleToJsonFlows()
+
+        val json = JSONObject(bridge.getCapsule("c1"))
+        assertEquals("c1", json.getString("id"))
+        assertEquals("FLASH", json.getString("capsuleType"))
+    }
+
+    @Test
+    fun `capsuleToJson roundtrip preserves capsuleType`() {
+        val cap = FlashCapsule(
+            id = "rt1", content = "rt", capsuleType = "FLASH",
+            inputMethod = "MANUAL", triggerSource = "web",
+            createdAt = fixedNow, updatedAt = fixedNow,
+            deletedAt = null, syncStatus = "LOCAL_ONLY", contentMode = "NOTE",
+        )
+        coEvery { capsuleRepository.getById("rt1") } returns cap
+        every { capsuleRepository.observeTodoItems("rt1") } returns flowOf(emptyList())
+        every { capsuleRepository.observeMediaItems("rt1") } returns flowOf(emptyList())
+
+        val result = bridge.getCapsule("rt1")
+        // Step 1: raw check
+        assertTrue("Raw result should contain FLASH: $result", result.contains("FLASH"))
+        val json = JSONObject(result)
+        assertEquals("FLASH", json.getString("capsuleType"))
+        assertEquals("rt1", json.getString("id"))
+    }
+
+    @Test
+    fun `getCapsule returns null literal for missing capsule`() {
+        coEvery { capsuleRepository.getById("missing") } returns null
+        assertEquals("null", bridge.getCapsule("missing"))
+    }
+
+    @Test
+    fun `getCapsule returns null on error`() {
+        coEvery { capsuleRepository.getById("err") } throws RuntimeException("fail")
+        assertEquals("null", bridge.getCapsule("err"))
+    }
+
+    // ======================================================================
+    // Save / Delete / Restore
+    // ======================================================================
+
+    @Test
+    fun `saveCapsule inserts new capsule when id is empty`() {
+        val newId = "new-capsule-id"
+        coEvery {
+            capsuleRepository.insertNew(
+                rawContent = "Hello world",
+                capsuleType = "FLASH",
+                inputMethod = "MANUAL",
+                source = "web",
+            )
+        } returns Result.success(newId)
+
+        val json = JSONObject(bridge.saveCapsule("""{"content":"Hello world","capsuleType":"FLASH"}"""))
+        assertEquals(newId, json.getString("id"))
+    }
+
+    @Test
+    fun `saveCapsule inserts with provided source when given`() {
+        val newId = "provided-id"
+        coEvery {
+            capsuleRepository.insertNew(
+                rawContent = "From share",
+                capsuleType = "FLASH",
+                inputMethod = "MANUAL",
+                source = "share_extension",
+            )
+        } returns Result.success(newId)
+
+        val json = JSONObject(
+            bridge.saveCapsule(
+                """{"content":"From share","capsuleType":"FLASH","source":"share_extension"}""",
+            ),
+        )
+        assertEquals(newId, json.getString("id"))
+    }
+
+    @Test
+    fun `saveCapsule updates existing capsule when id is present`() {
+        coEvery {
+            capsuleRepository.updateExisting(
+                id = "c1",
+                rawContent = "Updated",
+                capsuleType = "TODO",
+            )
+        } returns Result.success(Unit)
+
+        val json = JSONObject(bridge.saveCapsule("""{"id":"c1","content":"Updated","capsuleType":"TODO"}"""))
+        assertEquals("c1", json.getString("id"))
+    }
+
+    @Test
+    fun `saveCapsule returns error JSON on repository failure`() {
+        coEvery { capsuleRepository.insertNew(any(), any(), any(), any()) } returns
+            Result.failure(Exception("disk full"))
+
+        val json = JSONObject(bridge.saveCapsule("""{"content":"Oops"}"""))
+        assertTrue(json.has("error"))
+    }
+
+    @Test
+    fun `saveCapsule returns error JSON on JSON parse failure`() {
+        val result = bridge.saveCapsule("not json at all")
+        assertTrue(result.startsWith("""{"error"""))
+    }
+
+    @Test
+    fun `deleteCapsule calls softDelete and returns empty JSON`() {
+        coEvery { capsuleRepository.softDeleteById("c1") } returns Result.success(Unit)
+        assertEquals("{}", bridge.deleteCapsule("c1"))
+        coVerify { capsuleRepository.softDeleteById("c1") }
+    }
+
+    @Test
+    fun `permanentlyDeleteCapsule calls deleteHardById and returns empty JSON`() {
+        assertEquals("{}", bridge.permanentlyDeleteCapsule("c1"))
+        coVerify { capsuleRepository.deleteHardById("c1") }
+    }
+
+    @Test
+    fun `restoreCapsule calls restoreById and returns empty JSON`() {
+        coEvery { capsuleRepository.restoreById("c1") } returns Result.success(Unit)
+        assertEquals("{}", bridge.restoreCapsule("c1"))
+        coVerify { capsuleRepository.restoreById("c1") }
+    }
+
+    // ======================================================================
+    // Settings
+    // ======================================================================
+
+    @Test
+    fun `getSettings returns JSON from settingsStore`() {
+        val settings = TriggerSettings(
+            isVolumeTriggerEnabled = true,
+            longPressThresholdMs = 500L,
+            volumeTriggerKey = VolumeTriggerKey.VOLUME_UP,
+            enableFnsSync = true,
+            showSmartSidebarHandle = true,
+        )
+        every { settingsStore.settingsFlow } returns flowOf(settings)
+
+        val json = JSONObject(bridge.getSettings())
+
+        assertTrue(json.getBoolean("isVolumeTriggerEnabled"))
+        assertEquals(500L, json.getLong("longPressThresholdMs"))
+        assertEquals("volume_up", json.getString("volumeTriggerKey"))
+        assertTrue(json.getBoolean("enableFnsSync"))
+        assertTrue(json.getBoolean("showSmartSidebarHandle"))
+    }
+
+    @Test
+    fun `getSettings returns empty JSON on error`() {
+        every { settingsStore.settingsFlow } throws RuntimeException("fail")
+        assertEquals("{}", bridge.getSettings())
+    }
+
+    @Test
+    fun `updateSettings calls settingsStore and returns empty JSON`() {
+        val payload = """{"isVolumeTriggerEnabled":true,"longPressThresholdMs":800}"""
+        assertEquals("{}", bridge.updateSettings(payload))
+        coVerify { settingsStore.updateSettings(payload) }
+    }
+
+    @Test
+    fun `updateSettings returns error JSON on failure`() {
+        coEvery { settingsStore.updateSettings(any()) } throws RuntimeException("fail")
+        assertEquals("""{"error":"update_failed"}""", bridge.updateSettings("{}"))
+    }
+
+    @Test
+    fun `getAppSettings returns hardcoded values`() {
+        val json = JSONObject(bridge.getAppSettings())
+        assertEquals("light", json.getString("theme"))
+        assertEquals("BLUE", json.getString("defaultCapsuleType"))
+        assertTrue(json.getBoolean("markdownEnabled"))
+    }
+
+    // ======================================================================
+    // Todo items
+    // ======================================================================
+
+    @Test
+    fun `addTodoItem adds line to existing capsule`() {
+        coEvery { capsuleRepository.getById("c1") } returns capsule()
+        every { capsuleRepository.observeTodoItems("c1") } returns flowOf(
+            listOf(TodoItem(id = 1L, capsuleId = "c1", content = "Existing", sortOrder = 0, isDone = false, doneAt = null)),
+        )
+        coEvery { capsuleRepository.replaceTodoItems(eq("c1"), any<List<TodoLineDraft>>(), eq("FLASH")) } returns
+            Result.success(Unit)
+
+        val json = JSONObject(bridge.addTodoItem("c1", "New item"))
+
+        assertEquals("New item", json.getString("text"))
+        assertFalse(json.getBoolean("completed"))
+        assertEquals(1, json.getInt("order"))
+    }
+
+    @Test
+    fun `addTodoItem returns null for missing capsule`() {
+        coEvery { capsuleRepository.getById("missing") } returns null
+        assertEquals("null", bridge.addTodoItem("missing", "text"))
+    }
+
+    @Test
+    fun `addTodoItem returns null on error`() {
+        coEvery { capsuleRepository.getById("c1") } throws RuntimeException("fail")
+        assertEquals("null", bridge.addTodoItem("c1", "text"))
+    }
+
+    @Test
+    fun `toggleTodoItem flips done state at index`() {
+        every { capsuleRepository.observeTodoItems("c1") } returns flowOf(
+            listOf(
+                TodoItem(id = 10L, capsuleId = "c1", content = "A", sortOrder = 0, isDone = false, doneAt = null),
+                TodoItem(id = 11L, capsuleId = "c1", content = "B", sortOrder = 1, isDone = true, doneAt = null),
+            ),
+        )
+        coEvery { capsuleRepository.toggleTodoItemDone(itemId = 10L, isDone = true) } returns Result.success(Unit)
+
+        assertEquals("{}", bridge.toggleTodoItem("c1", 0))
+        coVerify { capsuleRepository.toggleTodoItemDone(itemId = 10L, isDone = true) }
+    }
+
+    @Test
+    fun `toggleTodoItem out-of-range index does nothing`() {
+        every { capsuleRepository.observeTodoItems("c1") } returns flowOf(emptyList())
+        assertEquals("{}", bridge.toggleTodoItem("c1", 99))
+    }
+
+    @Test
+    fun `updateTodoItem replaces text at given index`() {
+        every { capsuleRepository.observeTodoItems("c1") } returns flowOf(
+            listOf(TodoItem(id = 1L, capsuleId = "c1", content = "Old", sortOrder = 0, isDone = false, doneAt = null)),
+        )
+        // CapsuleTypeValues.ORANGE == "TODO", which is what the bridge passes
+        coEvery { capsuleRepository.replaceTodoItems(eq("c1"), any<List<TodoLineDraft>>(), eq("TODO")) } returns
+            Result.success(Unit)
+
+        assertEquals("{}", bridge.updateTodoItem("c1", 0, "New text"))
+    }
+
+    @Test
+    fun `deleteTodoItem removes item at index`() {
+        every { capsuleRepository.observeTodoItems("c1") } returns flowOf(
+            listOf(
+                TodoItem(id = 1L, capsuleId = "c1", content = "Keep", sortOrder = 0, isDone = false, doneAt = null),
+                TodoItem(id = 2L, capsuleId = "c1", content = "Remove", sortOrder = 1, isDone = false, doneAt = null),
+            ),
+        )
+        // CapsuleTypeValues.ORANGE == "TODO"
+        coEvery { capsuleRepository.replaceTodoItems(eq("c1"), any<List<TodoLineDraft>>(), eq("TODO")) } returns
+            Result.success(Unit)
+
+        assertEquals("{}", bridge.deleteTodoItem("c1", 1))
+    }
+
+    @Test
+    fun `reorderTodoItems moves item from index A to B`() {
+        every { capsuleRepository.observeTodoItems("c1") } returns flowOf(
+            listOf(
+                TodoItem(id = 1L, capsuleId = "c1", content = "A", sortOrder = 0, isDone = false, doneAt = null),
+                TodoItem(id = 2L, capsuleId = "c1", content = "B", sortOrder = 1, isDone = false, doneAt = null),
+                TodoItem(id = 3L, capsuleId = "c1", content = "C", sortOrder = 2, isDone = false, doneAt = null),
+            ),
+        )
+        // CapsuleTypeValues.ORANGE == "TODO"
+        coEvery { capsuleRepository.replaceTodoItems(eq("c1"), any<List<TodoLineDraft>>(), eq("TODO")) } returns
+            Result.success(Unit)
+
+        assertEquals("{}", bridge.reorderTodoItems("c1", 0, 2))
+    }
+
+    @Test
+    fun `reorderTodoItems out-of-range indices does nothing`() {
+        every { capsuleRepository.observeTodoItems("c1") } returns flowOf(
+            listOf(TodoItem(id = 1L, capsuleId = "c1", content = "A", sortOrder = 0, isDone = false, doneAt = null)),
+        )
+
+        assertEquals("{}", bridge.reorderTodoItems("c1", 5, 0))
+        assertEquals("{}", bridge.reorderTodoItems("c1", 0, 5))
+    }
+
+    // ======================================================================
+    // Media
+    // ======================================================================
+
+    @Test
+    fun `deleteMedia removes media item by index`() {
+        every { capsuleRepository.observeMediaItems("c1") } returns flowOf(
+            listOf(
+                CapsuleMediaItem(id = 100L, capsuleId = "c1", uri = "file:///a.jpg", mimeType = "image/jpeg",
+                    width = null, height = null, sizeBytes = null, sortOrder = 0),
+                CapsuleMediaItem(id = 101L, capsuleId = "c1", uri = "file:///b.jpg", mimeType = "image/jpeg",
+                    width = null, height = null, sizeBytes = null, sortOrder = 1),
+            ),
+        )
+        coEvery { capsuleRepository.removeMediaItem(101L) } returns Result.success(Unit)
+
+        assertEquals("{}", bridge.deleteMedia("c1", 1))
+        coVerify { capsuleRepository.removeMediaItem(101L) }
+    }
+
+    @Test
+    fun `deleteMedia out-of-range index does nothing`() {
+        every { capsuleRepository.observeMediaItems("c1") } returns flowOf(emptyList())
+        assertEquals("{}", bridge.deleteMedia("c1", 99))
+    }
+
+    @Test
+    fun `deleteMedia returns empty JSON on error`() {
+        every { capsuleRepository.observeMediaItems("c1") } throws RuntimeException("fail")
+        assertEquals("{}", bridge.deleteMedia("c1", 0))
+    }
+
+    @Test
+    fun `pickMedia returns empty array`() {
+        assertEquals("[]", bridge.pickMedia())
+    }
+
+    @Test
+    fun `uploadMedia returns JSON with uri`() {
+        val json = JSONObject(bridge.uploadMedia("/path/file.jpg", "image/jpeg"))
+        assertEquals("/path/file.jpg", json.getString("uri"))
+    }
+
+    // ======================================================================
+    // Archived (deleted) capsules
+    // ======================================================================
+
+    @Test
+    fun `getArchivedCapsuleDates returns sorted dates`() {
+        val today = fixedNow
+        val yesterday = fixedNow - 24 * 60 * 60 * 1000
+        every { capsuleRepository.observeDeletedDesc() } returns flowOf(
+            listOf(capsule(id = "1", createdAt = today), capsule(id = "2", createdAt = yesterday)),
+        )
+
+        val arr = JSONArray(bridge.getArchivedCapsuleDates())
+        assertEquals(2, arr.length())
+        assertEquals(formatDate(today), arr.getString(0))
+        assertEquals(formatDate(yesterday), arr.getString(1))
+    }
+
+    @Test
+    fun `getArchivedCapsuleDates returns empty array on error`() {
+        every { capsuleRepository.observeDeletedDesc() } throws RuntimeException("fail")
+        assertEquals("[]", bridge.getArchivedCapsuleDates())
+    }
+
+    @Test
+    fun `getArchivedCapsulesByDate returns deleted capsules for date`() {
+        val today = formatDate(fixedNow)
+        every { capsuleRepository.observeDeletedDesc() } returns flowOf(
+            listOf(capsule(id = "1", createdAt = fixedNow)),
+        )
+        mockCapsuleToJsonFlows()
+
+        val arr = JSONArray(bridge.getArchivedCapsulesByDate(today))
+        assertEquals(1, arr.length())
+        assertEquals("1", arr.getJSONObject(0).getString("id"))
+    }
+
+    @Test
+    fun `getArchivedCapsulesByDate returns empty array on error`() {
+        every { capsuleRepository.observeDeletedDesc() } throws RuntimeException("fail")
+        assertEquals("[]", bridge.getArchivedCapsulesByDate("2024-06-15"))
+    }
+
+    // ======================================================================
+    // Voice capture (stubs)
+    // ======================================================================
+
+    @Test
+    fun `startVoiceCapture returns init_failed error`() {
+        val json = JSONObject(bridge.startVoiceCapture())
+        assertEquals("init_failed", json.getString("error"))
+    }
+
+    @Test
+    fun `stopVoiceCapture returns empty JSON`() {
+        assertEquals("{}", bridge.stopVoiceCapture())
+    }
+
+    // ======================================================================
+    // Event emission
+    // ======================================================================
+
+    @Test
+    fun `emit dispatches event via eventDispatcher`() {
+        var capturedEvent: String? = null
+        var capturedPayload: String? = null
+        bridge.eventDispatcher = { event, payload ->
+            capturedEvent = event
+            capturedPayload = payload
+        }
+
+        bridge.emit("dataChanged", """{"reason":"test"}""")
+        assertEquals("dataChanged", capturedEvent)
+        assertEquals("""{"reason":"test"}""", capturedPayload)
+    }
+
+    @Test
+    fun `emit with default payload`() {
+        var capturedPayload: String? = null
+        bridge.eventDispatcher = { _, payload -> capturedPayload = payload }
+
+        bridge.emit("ping")
+        assertEquals("{}", capturedPayload)
+    }
+}

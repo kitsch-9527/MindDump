@@ -42,35 +42,27 @@ import com.minddump.service.EXTRA_TRIGGER_SOURCE
 import com.minddump.service.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.minddump.service.EXTRA_VOLUME_HOLD_SESSION_ID
 import com.minddump.service.EXTRA_VOLUME_HOLD_VOICE
-import com.minddump.service.ServiceDependencies
 import com.minddump.service.TRIGGER_SOURCE_VOLUME_KEY
 import com.minddump.service.flashnote.FlashNoteViewModel
-import com.minddump.service.flashnote.FlashNoteViewModelFactory
 import com.minddump.service.flashnote.ui.FlashNoteOverlayContent
+import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
+@AndroidEntryPoint
 class FlashNoteOverlayActivity : ComponentActivity() {
 
     private var cameraOutputUri: Uri? = null
     private var cameraOutputFile: File? = null
 
-    private val vm: FlashNoteViewModel by viewModels {
-        FlashNoteViewModelFactory(
-            application,
-            initialEditNoteId = null,
-            newNoteSource = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE)
-                ?: TRIGGER_SOURCE_VOLUME_KEY,
-            enableOverlayAutoSave = true,
-        )
-    }
+    private val vm: FlashNoteViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ServiceDependencies.init(applicationContext)
 
+        vm.setSource(intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: TRIGGER_SOURCE_VOLUME_KEY)
         vm.setVolumeHoldAutoRecordArmMs(
             intent?.getLongExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L) ?: 0L,
         )

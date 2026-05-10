@@ -4,10 +4,12 @@ import com.minddump.core.data.local.FlashCapsuleDao
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.ReminderEntity
 import com.minddump.core.data.local.ReminderStatusValues
+import com.minddump.core.domain.Reminder
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -15,15 +17,15 @@ class ReminderRepository @Inject constructor(
     private val reminderDao: ReminderDao,
     private val flashCapsuleDao: FlashCapsuleDao,
 ) {
-    fun observeByCapsule(capsuleId: String): Flow<List<ReminderEntity>> =
-        reminderDao.observeByCapsuleId(capsuleId)
+    fun observeByCapsule(capsuleId: String): Flow<List<Reminder>> =
+        reminderDao.observeByCapsuleId(capsuleId).map { list -> list.map { it.toDomain() } }
 
-    fun observeActiveUpcoming(nowMillis: Long): Flow<List<ReminderEntity>> =
-        reminderDao.observeActiveUpcoming(ReminderStatusValues.ACTIVE, nowMillis)
+    fun observeActiveUpcoming(nowMillis: Long): Flow<List<Reminder>> =
+        reminderDao.observeActiveUpcoming(ReminderStatusValues.ACTIVE, nowMillis).map { list -> list.map { it.toDomain() } }
 
-    suspend fun listByCapsuleSync(capsuleId: String): List<ReminderEntity> =
+    suspend fun listByCapsuleSync(capsuleId: String): List<Reminder> =
         withContext(Dispatchers.IO) {
-            reminderDao.listByCapsuleIdSync(capsuleId)
+            reminderDao.listByCapsuleIdSync(capsuleId).map { it.toDomain() }
         }
 
     suspend fun scheduleReminder(
@@ -64,8 +66,17 @@ class ReminderRepository @Inject constructor(
         reminderDao.updateStatus(reminderId, ReminderStatusValues.INACTIVE, System.currentTimeMillis())
     }
 
-    suspend fun listByStatusSync(status: String): List<ReminderEntity> = withContext(Dispatchers.IO) {
-        reminderDao.listByStatusSync(status)
+    private fun ReminderEntity.toDomain(): Reminder = Reminder(
+        id = id,
+        capsuleId = capsuleId,
+        remindAt = remindAtMillis,
+        remindStatus = status,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+    )
+
+    suspend fun listByStatusSync(status: String): List<Reminder> = withContext(Dispatchers.IO) {
+        reminderDao.listByStatusSync(status).map { it.toDomain() }
     }
 
     suspend fun updateRemindTimeAndStatus(

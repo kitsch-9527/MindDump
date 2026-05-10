@@ -67,6 +67,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
+    implementation("minddump.local:sherpa-onnx-aar:1.12.36")
     implementation("org.apache.commons:commons-compress:1.27.1")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

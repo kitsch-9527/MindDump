@@ -874,9 +874,8 @@ class CapsuleRepository @Inject constructor(
     }
 
     /** Looks up a media item by remote path for a specific capsule. */
-    fun getMediaByRemotePath(capsuleId: String, remotePath: String): CapsuleMediaItem? {
-        val row = mediaItemDao.getByRemotePath(capsuleId, remotePath) ?: return null
-        return row.toDomain()
+    suspend fun getMediaByRemotePath(capsuleId: String, remotePath: String): CapsuleMediaItem? = withContext(Dispatchers.IO) {
+        mediaItemDao.getByRemotePath(capsuleId, remotePath)?.toDomain()
     }
 
     /** Inserts a placeholder media item for a pending download. */

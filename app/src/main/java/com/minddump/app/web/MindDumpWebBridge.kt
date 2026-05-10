@@ -4,7 +4,9 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
+import com.minddump.core.data.local.CapsuleType
 import com.minddump.core.data.local.CapsuleTypeValues
+import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
@@ -121,11 +123,12 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun saveCapsule(json: String): String {
+        Log.d(TAG, "saveCapsule called with: $json")
         return try {
             val obj = JSONObject(json)
             val id = obj.optString("id", "")
             val content = obj.optString("content", "")
-            val type = obj.optString("capsuleType", CapsuleTypeValues.BLUE)
+            val type = mapCapsuleType(obj.optString("capsuleType", CapsuleTypeValues.BLUE))
             val source = obj.optString("source", "web")
 
             val result = if (id.isEmpty()) {
@@ -133,7 +136,7 @@ class MindDumpWebBridge @Inject constructor(
                     capsuleRepository.insertNew(
                         rawContent = content,
                         capsuleType = type,
-                        inputMethod = "MANUAL",
+                        inputMethod = InputMethodValues.MANUAL,
                         source = source.ifBlank { "web" },
                     )
                 }
@@ -420,10 +423,37 @@ class MindDumpWebBridge @Inject constructor(
     // Private helpers
     // =========================================================================
 
+    /**
+     * Maps legacy color-based capsule type names to the current [CapsuleType] enum names.
+     * The SPA was built with the old color scheme (BLUE, RED, ORANGE, GREEN, YELLOW);
+     * the core layer now uses semantic names (FLASH, IMPORTANT, TODO, CHAT, INSPIRATION).
+     */
+    private fun mapCapsuleType(type: String): String = when (type) {
+        "BLUE" -> CapsuleType.FLASH.name
+        "RED" -> CapsuleType.IMPORTANT.name
+        "ORANGE" -> CapsuleType.TODO.name
+        "GREEN" -> CapsuleType.CHAT.name
+        "YELLOW" -> CapsuleType.INSPIRATION.name
+        "FLASH", "IMPORTANT", "TODO", "CHAT", "INSPIRATION" -> type
+        else -> type
+    }
+
+    /**
+     * Maps current [CapsuleType] semantic names back to legacy color names for the SPA.
+     */
+    private fun mapCapsuleTypeReverse(type: String): String = when (type) {
+        "FLASH" -> "BLUE"
+        "IMPORTANT" -> "RED"
+        "TODO" -> "ORANGE"
+        "CHAT" -> "GREEN"
+        "INSPIRATION" -> "YELLOW"
+        else -> type
+    }
+
     private fun parseFilter(json: String): String? {
         if (json.isBlank()) return null
         return try {
-            JSONObject(json).optString("type", "").takeIf { it.isNotEmpty() }
+            JSONObject(json).optString("type", "").takeIf { it.isNotEmpty() }?.let { mapCapsuleType(it) }
         } catch (_: Exception) {
             null
         }
@@ -433,12 +463,26 @@ class MindDumpWebBridge @Inject constructor(
         return JSONObject().apply {
             put("id", c.id)
             put("content", c.content)
-            put("capsuleType", c.capsuleType)
+            put("capsuleType", mapCapsuleTypeReverse(c.capsuleType))
             put("tags", JSONArray(c.tags ?: "[]"))
             put("source", c.triggerSource)
             put("attributionSource", c.attributionSource ?: JSONObject.NULL)
-            put("todoItems", JSONArray())
-            put("mediaItems", JSONArray())
+            put("todoItems", runBlocking {
+                val todos = capsuleRepository.observeTodoItems(c.id).first()
+                JSONArray(todos.map { JSONObject().apply {
+                    put("text", it.content)
+                    put("completed", it.isDone)
+                    put("order", it.sortOrder)
+                }})
+            })
+            put("mediaItems", runBlocking {
+                val media = capsuleRepository.observeMediaItems(c.id).first()
+                JSONArray(media.map { JSONObject().apply {
+                    put("uri", it.uri)
+                    put("mimeType", it.mimeType)
+                    put("isVoice", false)
+                }})
+            })
             put("createdAt", c.createdAt)
             put("updatedAt", c.updatedAt)
         }

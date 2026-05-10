@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import com.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
+import com.minddump.service.EXTRA_OPEN_CAPSULE_DETAIL_ID
 import com.minddump.app.navigation.EXTRA_TRIGGER_TRACE_ID
 import com.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
 import com.minddump.app.navigation.TRIGGER_SOURCE_TILE
@@ -107,12 +108,6 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
             )
         }
-    }
-
-    companion object {
-        const val EXTRA_OPEN_CAPSULE_DETAIL_ID = "com.minddump.app.extra.OPEN_CAPSULE_DETAIL_ID"
-        const val EXTRA_OPEN_CAPSULE_DETAIL_PREVIEW =
-            "com.minddump.app.extra.OPEN_CAPSULE_DETAIL_PREVIEW"
     }
 
     private data class OpenCapsuleDetailArgs(val id: String)

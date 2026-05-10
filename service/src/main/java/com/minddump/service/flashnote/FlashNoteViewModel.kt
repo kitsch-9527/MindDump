@@ -1,39 +1,42 @@
 package com.minddump.service.flashnote
 
-import android.app.Application
+import android.content.Context
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.voice.SherpaOfflineVoiceCapture
-import com.minddump.service.ServiceDependencies
 import com.minddump.service.flashnote.ui.FlashMediaEditorItem
 import com.minddump.service.flashnote.ui.FlashTodoEditorRow
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import javax.inject.Inject
 
-class FlashNoteViewModel(
-    application: Application,
-    initialEditNoteId: String? = null,
-    newNoteSource: String? = null,
-    private val enableOverlayAutoSave: Boolean = false,
-) : AndroidViewModel(application) {
+@HiltViewModel
+class FlashNoteViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val capsuleRepository: CapsuleRepository,
+    private val savedStateHandle: SavedStateHandle,
+) : ViewModel() {
 
-    private val capsuleRepository: CapsuleRepository = ServiceDependencies.capsuleRepository
     private val sherpaVoice: SherpaOfflineVoiceCapture? =
         if (SherpaOfflineVoiceCapture::class.java.name.isNotEmpty()) {
-            SherpaOfflineVoiceCapture(application)
+            SherpaOfflineVoiceCapture(context)
         } else null
 
     private val manager = FlashNoteSessionManager(
-        appContext = application,
+        appContext = context,
         capsuleRepository = capsuleRepository,
         sherpaVoice = sherpaVoice,
-        initialEditNoteId = initialEditNoteId,
-        sourceLabel = newNoteSource ?: "",
-        enableOverlayAutoSave = enableOverlayAutoSave,
+        initialEditNoteId = null,
+        enableOverlayAutoSave = true,
     )
+
+    fun setSource(source: String) {
+        manager.setSourceLabel(source)
+    }
 
     val draft: StateFlow<String> = manager.draft
     val todoRows: StateFlow<List<FlashTodoEditorRow>> = manager.todoRows
@@ -75,20 +78,5 @@ class FlashNoteViewModel(
     override fun onCleared() {
         manager.dispose()
         super.onCleared()
-    }
-}
-
-class FlashNoteViewModelFactory(
-    private val application: Application,
-    private val initialEditNoteId: String? = null,
-    private val newNoteSource: String? = null,
-    private val enableOverlayAutoSave: Boolean = false,
-) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-        require(modelClass.isAssignableFrom(FlashNoteViewModel::class.java))
-        return FlashNoteViewModel(
-            application, initialEditNoteId, newNoteSource, enableOverlayAutoSave,
-        ) as T
     }
 }

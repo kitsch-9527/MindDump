@@ -39,9 +39,14 @@ class FlashNoteSessionManager(
     private val capsuleRepository: CapsuleRepository,
     private val sherpaVoice: SherpaOfflineVoiceCapture?,
     initialEditNoteId: String? = null,
-    private val sourceLabel: String = "",
     private val enableOverlayAutoSave: Boolean = false,
 ) {
+    private var sourceLabel: String = ""
+
+    fun setSourceLabel(source: String) {
+        sourceLabel = source
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val store = AttachmentLocalStore(appContext)
 

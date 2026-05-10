@@ -10,8 +10,7 @@
 |------|------|
 | 查看状态 | `jj log` / `jj status` |
 | 查看当前变更 | `jj diff` |
-| 暂存所有变更 | `jj new` |
-| 创建新变更 | `jj new` / `jj new -m "描述"` |
+| 创建新变更 | `jj commit` / `jj commit -m "描述"` |
 | 编辑 commit message | `jj describe` |
 | 废弃当前变更 | `jj abandon` |
 | 合并变更 | `jj new <rev1> <rev2>` |
@@ -30,6 +29,7 @@
 
 ### 工作流
 
-- 不要直接修改已推送的变更，使用 `jj new` 创建新变更
+- **优先维护单一时间线**：每次提交后使用 `jj commit` 创建下一个变更，保持线性历史。避免并行分支和 `jj new <rev1> <rev2>` 合并
+- 不要直接修改已推送的变更，使用 `jj commit` 创建新变更
 - 定期 `jj git fetch` + `jj rebase` 保持同步
 - `jj describe` 更新变更描述，`--reset-author` 可重置作者
