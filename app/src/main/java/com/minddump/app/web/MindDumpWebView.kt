@@ -18,9 +18,12 @@ fun MindDumpWebView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
             WebView(ctx).apply {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.KITKAT) {
+                    android.webkit.WebView.setWebContentsDebuggingEnabled(true)
+                }
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.allowFileAccess = false
+                settings.allowFileAccess = true
                 settings.allowContentAccess = false
                 addJavascriptInterface(bridge, "__mdBridge")
 
@@ -36,7 +39,9 @@ fun MindDumpWebView(
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        view?.loadUrl("javascript:window.location.hash = '$initialHash'")
+                        // NOTE: mount() in bundle.js already defaults to /home when no hash is present.
+                        // DO NOT set hash here — it can cause a second page navigation that
+                        // clears the DOM and shows a stale white page with "#/home" as text.
                     }
                 }
 

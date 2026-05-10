@@ -54,25 +54,17 @@
     --input: 20 14% 20%;
     --ring: 35 25% 80%;
   }
-}
 
-@layer base {
   * {
     @apply border-border;
   }
-  html, body {
-    @apply h-full overflow-hidden;
-    scroll-behavior: smooth;
-  }
-  body {
-    @apply bg-background text-foreground;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -webkit-tap-highlight-color: transparent;
-  }
-  #app {
-    @apply h-full overflow-hidden;
-  }
+  /*
+   * html, body, #app base styles are defined in capsule-types.css
+   * using --md-* variables. DO NOT duplicate them here with Tailwind
+   * classes — that creates a CSS cascade conflict where Tailwind's
+   * hsl(var(--background)) overrides var(--md-canvas), causing the
+   * app to show a white/incorrect background on first load.
+   */
 }
 
 /* Scrollbar styling for WebView */

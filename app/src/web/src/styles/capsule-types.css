@@ -54,6 +54,12 @@
 .md-stripe-blue { border-left-color: var(--md-blue); }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/*
+ * IMPORTANT: DO NOT add min-height: 100vh or similar as fallbacks.
+ * This WebView (Chromium 148) maps 100vh → stretch → 0px,
+ * collapsing html/body/#app to zero height.
+ * Use plain height: 100% + overflow: hidden on both html and body.
+ */
 html, body { height: 100%; overflow: hidden; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
