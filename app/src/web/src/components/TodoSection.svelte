@@ -23,7 +23,7 @@
 </script>
 
 <div class="p-3 border-t border-border bg-muted/50 rounded-b-lg">
-  <h3 class="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wide">Tasks</h3>
+  <h3 class="text-xs font-semibold text-muted-foreground mb-2 uppercase tracking-wide">任务</h3>
   <ul class="list-none">
     {#each items as item, idx (idx)}
       <li
@@ -34,10 +34,16 @@
         on:drop={() => drop(idx)}
       >
         <input type="checkbox" checked={item.completed} on:change={() => toggle(idx)} class="accent-[var(--md-orange)] h-5 w-5 shrink-0" />
-        <input type="text" value={item.text} on:input={(e) => textChange(idx, e)} class="flex-1 border-none bg-transparent text-sm text-foreground outline-none {item.completed ? 'line-through text-muted-foreground' : ''}" placeholder="New task..." />
-        <button class="bg-transparent border-none text-muted-foreground hover:text-destructive text-lg cursor-pointer px-1" on:click={() => remove(idx)} aria-label="Delete">×</button>
+        <input type="text" value={item.text}
+          on:input={(e) => textChange(idx, e)}
+          on:blur={(e) => {
+            const target = e.target;
+            dispatch("blur", { idx, text: target.value });
+          }}
+          class="flex-1 border-none bg-transparent text-sm text-foreground outline-none {item.completed ? 'line-through text-muted-foreground' : ''}" placeholder="新建任务..." />
+        <button class="bg-transparent border-none text-muted-foreground hover:text-destructive text-lg cursor-pointer px-1" on:click={() => remove(idx)} aria-label="删除">×</button>
       </li>
     {/each}
   </ul>
-  <button class="w-full text-center text-xs text-muted-foreground bg-transparent border border-dashed border-border rounded-lg py-2 mt-2 cursor-pointer hover:bg-muted" on:click={() => dispatch("add")}>+ Add task</button>
+  <button class="w-full text-center text-xs text-muted-foreground bg-transparent border border-dashed border-border rounded-lg py-2 mt-2 cursor-pointer hover:bg-muted" on:click={() => dispatch("add")}>+ 添加任务</button>
 </div>

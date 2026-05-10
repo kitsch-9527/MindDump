@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { filteredGroups } from "../stores/capsuleStore";
+  import { filteredGroups, removeCapsuleFromGroups } from "../stores/capsuleStore";
+  import { Native } from "../bridge/native";
   import CapsuleCard from "./CapsuleCard.svelte";
+
+  let swipedId: string | null = null;
 
   function formatDateLabel(dateStr: string): string {
     const d = new Date(dateStr);
@@ -13,7 +16,22 @@
   }
 
   function navToEditor(id: string) {
+    if (swipedId) return;
     location.hash = `#/editor/${id}`;
+  }
+
+  function handleSwipeOpen(id: string) {
+    swipedId = id;
+  }
+
+  function handleSwipeClose() {
+    swipedId = null;
+  }
+
+  function handleDelete(id: string) {
+    Native.deleteCapsule(id);
+    removeCapsuleFromGroups(id);
+    swipedId = null;
   }
 </script>
 
@@ -21,7 +39,14 @@
   <div class="mb-4">
     <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 pb-1">{formatDateLabel(group.date)}</h3>
     {#each group.capsules as capsule (capsule.id)}
-      <CapsuleCard {capsule} on:open={() => navToEditor(capsule.id)} />
+      <CapsuleCard
+        {capsule}
+        {swipedId}
+        on:open={() => navToEditor(capsule.id)}
+        on:swipeOpen={(e) => handleSwipeOpen(e.detail)}
+        on:swipeClose={handleSwipeClose}
+        on:delete={(e) => handleDelete(e.detail)}
+      />
     {/each}
   </div>
 {:else}

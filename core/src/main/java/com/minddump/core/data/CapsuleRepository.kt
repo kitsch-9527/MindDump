@@ -29,6 +29,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -311,6 +312,22 @@ class CapsuleRepository @Inject constructor(
         capsuleDao.deleteById(id)
         for (uri in mediaRows.map { it.uri }.distinct()) {
             deleteAppLocalAttachmentFileIfUnreferenced(uri)
+        }
+    }
+
+    suspend fun deleteHardAllArchived(): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val archivedEntities = capsuleDao.observeDeletedDesc().first()
+            archivedEntities.forEach { entity ->
+                val mediaRows = mediaItemDao.listByCapsuleIdSync(entity.id)
+                for (uri in mediaRows.map { it.uri }.distinct()) {
+                    deleteAppLocalAttachmentFileIfUnreferenced(uri)
+                }
+                entity.voiceRecordingPath?.let { path ->
+                    runCatching { File(path).delete() }
+                }
+                capsuleDao.deleteById(entity.id)
+            }
         }
     }
 

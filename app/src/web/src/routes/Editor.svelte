@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { loadCapsule, capsule, markdown, todoItems, mediaItems, capsuleType, loading } from "../stores/editorStore";
+  import { loadCapsule, capsule, markdown, mediaItems, capsuleType, loading, flushPendingSave } from "../stores/editorStore";
   import { Native } from "../bridge/native";
   import EditorToolbar from "../components/EditorToolbar.svelte";
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
@@ -14,7 +14,10 @@
     loadCapsule(capsuleId);
   });
 
-  function goBack() { location.hash = "#/home"; }
+  async function goBack() {
+    await flushPendingSave();
+    location.hash = "#/home";
+  }
 
   async function handleAttach() {
     try {
@@ -28,42 +31,43 @@
   }
 
   function handleAddTodo() {
-    todoItems.update(items => [...items, { text: "", completed: false, order: items.length }]);
+    const updatedCapsule = Native.addTodoItem(capsuleId, "");
+    if (updatedCapsule) capsule.set(updatedCapsule);
   }
 
   function handleToggleTodo(e: CustomEvent<number>) {
     const idx = e.detail;
-    todoItems.update(items => {
-      items[idx] = { ...items[idx], completed: !items[idx].completed };
-      return items;
-    });
-    Native.toggleTodoItem(capsuleId, idx);
+    const updatedCapsule = Native.toggleTodoItem(capsuleId, idx);
+    if (updatedCapsule) capsule.set(updatedCapsule);
   }
 
   function handleRemoveTodo(e: CustomEvent<number>) {
     const idx = e.detail;
-    todoItems.update(items => items.filter((_, i) => i !== idx));
-    Native.deleteTodoItem(capsuleId, idx);
+    const updatedCapsule = Native.deleteTodoItem(capsuleId, idx);
+    if (updatedCapsule) capsule.set(updatedCapsule);
   }
 
+  function handleReorderTodo(e: CustomEvent<{ from: number; to: number }>) {
+    const { from, to } = e.detail;
+    const updatedCapsule = Native.reorderTodoItems(capsuleId, from, to);
+    if (updatedCapsule) capsule.set(updatedCapsule);
+  }
+
+  // Text change: optimistic UI update, sync on blur
   function handleTodoTextChange(e: CustomEvent<{ idx: number; text: string }>) {
     const { idx, text } = e.detail;
-    todoItems.update(items => {
-      items[idx] = { ...items[idx], text };
-      return items;
+    capsule.update(c => {
+      if (!c) return c;
+      const items = [...c.todoItems];
+      if (items[idx]) items[idx] = { ...items[idx], text };
+      return { ...c, todoItems: items };
     });
-    Native.updateTodoItem(capsuleId, idx, text);
   }
 
-  async function handleReorderTodo(e: CustomEvent<{ from: number; to: number }>) {
-    const { from, to } = e.detail;
-    todoItems.update(items => {
-      const copy = [...items];
-      const [moved] = copy.splice(from, 1);
-      copy.splice(to, 0, moved);
-      return copy;
-    });
-    Native.reorderTodoItems(capsuleId, from, to);
+  function handleTodoBlur(e: CustomEvent<{ idx: number; text: string }>) {
+    const { idx, text } = e.detail;
+    const updatedCapsule = Native.updateTodoItem(capsuleId, idx, text);
+    if (updatedCapsule) capsule.set(updatedCapsule);
   }
 
   function handleRemoveMedia(e: CustomEvent<number>) {
@@ -85,24 +89,25 @@
   <EditorToolbar on:back={goBack} on:attach={handleAttach} on:done={goBack} />
 
   {#if $loading}
-    <div class="flex-1 flex items-center justify-center text-muted-foreground text-sm">Loading...</div>
+    <div class="flex-1 flex items-center justify-center text-muted-foreground text-sm">加载中...</div>
   {:else}
     <div class="flex-1 overflow-y-auto px-4 py-4 space-y-4">
       <CapsuleTypePicker compact selected={$capsuleType} on:change={handleTypeChange} />
       <RichMarkdownField
         initialMarkdown={$markdown}
-        placeholder="Start writing..."
+        placeholder="开始写作..."
         on:change={handleMarkdownChange}
       />
       <AttachmentTray items={$mediaItems} on:remove={handleRemoveMedia} on:add={handleAttach} />
 
       {#if $capsuleType === "ORANGE"}
         <TodoSection
-          items={$todoItems}
+          items={$capsule?.todoItems || []}
           on:add={handleAddTodo}
           on:toggle={handleToggleTodo}
           on:remove={handleRemoveTodo}
           on:textChange={handleTodoTextChange}
+          on:blur={handleTodoBlur}
           on:reorder={handleReorderTodo}
         />
       {/if}

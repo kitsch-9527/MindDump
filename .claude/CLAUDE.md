@@ -27,6 +27,18 @@ cd app/src/web && npm ci && npm run build
 ./gradlew :app:assembleDebug
 ```
 
+## Web SPA
+- **Framework:** Svelte 4 (`^4.2.0`), single-page app, no SvelteKit
+- **Build:** Vite 5 + `@sveltejs/vite-plugin-svelte`, output to `app/src/main/assets/web/` (single `bundle.js` + `bundle.css`)
+- **Languages:** TypeScript (bundler moduleResolution), PostCSS
+- **Styling:** Tailwind CSS 3 + `tailwindcss-animate` + `@tailwindcss/typography`, dark mode via `class`, custom HSL CSS variable theme with brand colors (`md-red`, `md-orange` etc.)
+- **Icons:** lucide-svelte (`^1.0.1`)
+- **Utilities:** clsx + tailwind-merge (`cn()` in `src/lib/utils.ts`)
+- **State:** Svelte stores (`src/stores/`)
+- **Routing:** Manual component-based routing (`src/routes/Home.svelte`, `Editor.svelte`), no router library
+- **JSBridge:** `src/bridge/native.ts` — wraps `window.__mdBridge` (Android `addJavascriptInterface`) as `Native.xxx()` promises
+- **No external UI library** (no shadcn-svelte, no TanStack, no Superforms)
+
 ## JSBridge
 - Native bridge injected as `window.__mdBridge` via `addJavascriptInterface`
 - SPA wrapper: `app/src/web/src/bridge/native.ts` exposes `Native.xxx()` promises
