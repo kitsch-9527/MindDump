@@ -217,7 +217,7 @@ class MindDumpWebBridgeTest {
             "IMPORTANT" to "RED",
             "TODO" to "ORANGE",
             "CHAT" to "GREEN",
-            "INSPIRATION" to "YELLOW",
+            "INSPIRATION" to "PURPLE",
             "CUSTOM" to "CUSTOM",
         )
 

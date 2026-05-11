@@ -1,5 +1,10 @@
 package com.minddump.core.domain
 
+/**
+ * @property uri 本地文件 URI（content:// 或 file://）。
+ * @property remotePath 远端 vault 相对路径，格式为 `MindDump/attachments/{uuid}.{ext}`。
+ *   同步到 JotBlock 时直接写入 [JotBlock.attachments]，Obsidian 端渲染为 `![[{remotePath}]]`。
+ */
 data class CapsuleMediaItem(
     val id: Long,
     val capsuleId: String,
@@ -10,6 +15,8 @@ data class CapsuleMediaItem(
     val sizeBytes: Long?,
     val sortOrder: Int,
     val remotePath: String? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
 ) {
     val syncState: MediaSyncState get() = deriveMediaSyncState(uri, remotePath)
 }

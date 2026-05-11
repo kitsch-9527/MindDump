@@ -1,10 +1,17 @@
 import { writable, derived } from "svelte/store";
 import { Native } from "../bridge/native";
 
+/**
+ * @property content 用户正文纯文本，不含附件路径。
+ *   附件通过 [mediaItems] 独立管理。
+ * @property capsuleType Web 端颜色名。桥接层（MindDumpWebBridge）自动映射为核心语义值：
+ *   `RED→IMPORTANT` `ORANGE→TODO` `PURPLE→INSPIRATION` `GREEN→CHAT` `BLUE→FLASH`
+ * @property mediaItems 附件列表，参考 [CapsuleMediaItem]。
+ */
 export interface CapsuleItem {
   id: string;
   content: string;
-  capsuleType: "RED" | "ORANGE" | "YELLOW" | "GREEN" | "BLUE";
+  capsuleType: "RED" | "ORANGE" | "PURPLE" | "GREEN" | "BLUE";
   tags: string[];
   source: string;
   attributionSource: string | null;
@@ -12,6 +19,20 @@ export interface CapsuleItem {
   mediaItems: MediaItemJson[];
   createdAt: number;
   updatedAt: number;
+}
+
+/** Web 颜色名 → 显示用语义标签 */
+const CAPSULE_TYPE_LABEL: Record<string, string> = {
+  RED: "重要",
+  ORANGE: "待办",
+  BLUE: "闪念",
+  GREEN: "聊天",
+  PURPLE: "灵感",
+};
+
+/** 根据 Web 颜色名获取显示标签 */
+export function capsuleDisplayLabel(type: string): string {
+  return CAPSULE_TYPE_LABEL[type] || type;
 }
 
 export interface TodoItemJson {

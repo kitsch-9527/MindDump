@@ -38,7 +38,7 @@ data class TriggerSettingsEntity(
     @ColumnInfo(name = "fnsPeriodicPullIntervalMinutes")
     val fnsPeriodicSyncIntervalSeconds: Int = 0,
     /** Filename format template for multi-file Jot day files. "{date}" is replaced with YYYYMMDD. */
-    val multiFileFormat: String = "jot-{date}.md",
+    val multiFileFormat: String = "mindump-{date}.md",
     /** When true, write user tags into YAML frontmatter of day files. */
     val enableTagsInFrontmatter: Boolean = false,
     /** When true, append [fixedTag] to the tags frontmatter (ignored unless [enableTagsInFrontmatter]). */

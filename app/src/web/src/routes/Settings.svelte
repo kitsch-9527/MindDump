@@ -68,38 +68,31 @@
       </label>
       <div class="space-y-1">
         <label for="longPress" class="text-sm text-muted-foreground">Long press: {settings.longPressThresholdMs}ms</label>
-        <input id="longPress" type="range" bind:value={settings.longPressThresholdMs} min="200" max="2000" class="w-full" />
+        <input id="longPress" type="range" bind:value={settings.longPressThresholdMs} min="50" max="2000" class="w-full" />
       </div>
     </section>
 
     <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">
-      <h2 class="text-lg font-semibold">Smart Sidebar</h2>
+      <h2 class="text-lg font-semibold">捕获设置</h2>
       <label class="flex items-center gap-3 text-sm">
         <input type="checkbox" bind:checked={settings.showSmartSidebarHandle} class="accent-primary h-4 w-4" />
-        Show sidebar handle
+        显示侧栏边缘句柄
       </label>
     </section>
 
-    <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">
-      <h2 class="text-lg font-semibold">FNS Sync</h2>
-      <div class="space-y-2">
-        <div>
-          <label for="fnsUrl" class="text-sm text-muted-foreground block mb-1">Server URL</label>
-          <input id="fnsUrl" type="text" bind:value={settings.fnsServerUrl} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
+    <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4">
+      <button class="flex items-center justify-between w-full bg-transparent border-none cursor-pointer text-left" on:click={() => location.hash = '#/settings/sync'}>
+        <div class="space-y-1">
+          <h2 class="text-lg font-semibold">FNS 同步设置</h2>
+          <p class="text-sm text-muted-foreground">
+            {settings.enableFnsSync ? '已启用' : '已关闭'}
+            {#if settings.enableFnsSync && settings.fnsServerUrl}
+              · {settings.fnsServerUrl}
+            {/if}
+          </p>
         </div>
-        <div>
-          <label for="fnsVault" class="text-sm text-muted-foreground block mb-1">Vault</label>
-          <input id="fnsVault" type="text" bind:value={settings.fnsVault} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        </div>
-        <div>
-          <label for="fnsToken" class="text-sm text-muted-foreground block mb-1">Token</label>
-          <input id="fnsToken" type="password" bind:value={settings.fnsToken} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2" />
-        </div>
-        <label class="flex items-center gap-3 text-sm pt-1">
-          <input type="checkbox" bind:checked={settings.enableFnsSync} class="accent-primary h-4 w-4" />
-          Enable sync
-        </label>
-      </div>
+        <span class="text-muted-foreground text-xl">&gt;</span>
+      </button>
     </section>
 
     <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">

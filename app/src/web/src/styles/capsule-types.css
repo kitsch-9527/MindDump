@@ -16,11 +16,12 @@
   --md-divider: #E4DDD2;
   --md-divider-hairline: rgba(158, 158, 158, 0.32);
   --md-error: #C06052;
-  --md-red: #FF5C5C;
-  --md-orange: #FF9A3C;
-  --md-yellow: #9D7CF7;
-  --md-green: #52C49A;
-  --md-blue: #4A8CFF;
+  --md-red: #E74C3C;
+  --md-orange: #E67E22;
+  --md-purple: #9B59B6;
+  --md-green: #00B894;
+  --md-blue: #2D6DB5;
+  /* Web→Core: RED→IMPORTANT ORANGE→TODO PURPLE→INSPIRATION GREEN→CHAT BLUE→FLASH */
   --md-recording: #E53935;
   --md-processing: #1E88E5;
   --md-error-state: #D32F2F;
@@ -42,14 +43,14 @@
 
 .md-chip-red { background: var(--md-red); color: #fff; }
 .md-chip-orange { background: var(--md-orange); color: #fff; }
-.md-chip-yellow { background: var(--md-yellow); color: #fff; }
+.md-chip-purple { background: var(--md-purple); color: #fff; }
 .md-chip-green { background: var(--md-green); color: #fff; }
 .md-chip-blue { background: var(--md-blue); color: #fff; }
 .md-chip-all { background: var(--md-secondary); color: #fff; }
 
 .md-stripe-red { border-left-color: var(--md-red); }
 .md-stripe-orange { border-left-color: var(--md-orange); }
-.md-stripe-yellow { border-left-color: var(--md-yellow); }
+.md-stripe-purple { border-left-color: var(--md-purple); }
 .md-stripe-green { border-left-color: var(--md-green); }
 .md-stripe-blue { border-left-color: var(--md-blue); }
 

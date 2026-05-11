@@ -1,6 +1,7 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
   import type { CapsuleItem } from "../stores/capsuleStore";
+  import { capsuleDisplayLabel } from "../stores/capsuleStore";
 
   export let capsule: CapsuleItem;
 
@@ -30,7 +31,7 @@
       {#if todoProgress}
         <span class="card-todo-progress">{todoProgress}</span>
       {/if}
-      <span class="card-type-chip {typeClass}">{capsule.capsuleType}</span>
+      <span class="card-type-chip {typeClass}">{capsuleDisplayLabel(capsule.capsuleType)}</span>
     </div>
   </div>
   {#if capsule.mediaItems?.length}

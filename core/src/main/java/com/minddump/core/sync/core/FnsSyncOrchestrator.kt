@@ -1562,7 +1562,7 @@ class FnsSyncOrchestrator(
     private companion object {
         private const val PULL_NOTE_SYNC_WAIT_END_TIMEOUT_MS = 45_000L
         private const val FILE_SYNC_UPLOAD_WAIT_MS = 20_000L
-        private const val DEFAULT_JOT_FILENAME_FORMAT = "jot-{date}.md"
+        private const val DEFAULT_JOT_FILENAME_FORMAT = "mindump-{date}.md"
 
         private val FILE_SYNC_CURSOR_FIELD_ORDER =
             arrayOf("lastFileSyncTime", "lastTime")

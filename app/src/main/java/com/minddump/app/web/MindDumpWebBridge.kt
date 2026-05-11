@@ -425,7 +425,7 @@ class MindDumpWebBridge @Inject constructor(
 
     /**
      * Maps legacy color-based capsule type names to the current [CapsuleType] enum names.
-     * The SPA was built with the old color scheme (BLUE, RED, ORANGE, GREEN, YELLOW);
+     * The SPA was built with the old color scheme (BLUE, RED, ORANGE, GREEN, PURPLE);
      * the core layer now uses semantic names (FLASH, IMPORTANT, TODO, CHAT, INSPIRATION).
      */
     private fun mapCapsuleType(type: String): String = when (type) {
@@ -433,7 +433,7 @@ class MindDumpWebBridge @Inject constructor(
         "RED" -> CapsuleType.IMPORTANT.name
         "ORANGE" -> CapsuleType.TODO.name
         "GREEN" -> CapsuleType.CHAT.name
-        "YELLOW" -> CapsuleType.INSPIRATION.name
+        "PURPLE" -> CapsuleType.INSPIRATION.name
         "FLASH", "IMPORTANT", "TODO", "CHAT", "INSPIRATION" -> type
         else -> type
     }
@@ -446,7 +446,7 @@ class MindDumpWebBridge @Inject constructor(
         "IMPORTANT" -> "RED"
         "TODO" -> "ORANGE"
         "CHAT" -> "GREEN"
-        "INSPIRATION" -> "YELLOW"
+        "INSPIRATION" -> "PURPLE"
         else -> type
     }
 

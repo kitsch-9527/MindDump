@@ -683,7 +683,14 @@ class CapsuleRepository @Inject constructor(
     private val jotTimestampFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-    /** Builds a [JotBlock] from a capsule entity for outbound sync. */
+    /**
+     * Builds a [JotBlock] from a capsule entity for outbound sync.
+     *
+     * **Attachment format:**
+     * - `attachments` = `CapsuleMediaItem.remotePath`，格式 `MindDump/attachments/{uuid}.{ext}`
+     * - `attachmentTypes` = 由 MIME 类型判定，`"image"` 或 `"file"`
+     * - `content` = 纯用户正文，不含附件路径（附件通过独立字段传递）
+     */
     suspend fun buildJotBlockForOutbound(
         entity: FlashCapsuleEntity,
         path: String,
@@ -749,7 +756,7 @@ class CapsuleRepository @Inject constructor(
     }
 
     private fun jotDayFile(dateStrYYYYMMDD: String): File {
-        return File(File(File(appFilesDir, "vault"), "Jots"), "jot-$dateStrYYYYMMDD.md")
+        return File(File(File(appFilesDir, "vault"), "MindDump"), "mindump-$dateStrYYYYMMDD.md")
     }
 
     /**
@@ -941,7 +948,7 @@ class CapsuleRepository @Inject constructor(
     ): String? {
         val p = path.trim().replace('\\', '/')
         val prefix = notePathPrefix.trim().replace('\\', '/').trim('/')
-        val format = filenameFormat.ifBlank { "jot-{date}.md" }
+        val format = filenameFormat.ifBlank { "mindump-{date}.md" }
         val escapedPrefix = Regex.escape(prefix)
         val escapedFormat = Regex.escape(format).replace(Regex.escape("{date}"), "(\\d{8})")
         val regex = Regex("^$escapedPrefix/$escapedFormat$", RegexOption.IGNORE_CASE)
