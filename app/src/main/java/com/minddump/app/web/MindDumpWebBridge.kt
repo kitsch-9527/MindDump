@@ -122,13 +122,27 @@ class MindDumpWebBridge @Inject constructor(
     }
 
     @JavascriptInterface
+    fun listActiveCapsules(): String {
+        return try {
+            val result = runBlocking {
+                capsuleRepository.observeActiveDesc().first()
+                    .map { capsuleToJson(it) }
+            }
+            JSONArray(result).toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "listActiveCapsules failed", e)
+            "[]"
+        }
+    }
+
+    @JavascriptInterface
     fun saveCapsule(json: String): String {
         Log.d(TAG, "saveCapsule called with: $json")
         return try {
             val obj = JSONObject(json)
             val id = obj.optString("id", "")
             val content = obj.optString("content", "")
-            val type = mapCapsuleType(obj.optString("capsuleType", CapsuleTypeValues.BLUE))
+            val type = webColorToCoreType(obj.optString("capsuleType", CapsuleTypeValues.BLUE))
             val source = obj.optString("source", "web")
 
             val result = if (id.isEmpty()) {
@@ -428,7 +442,7 @@ class MindDumpWebBridge @Inject constructor(
      * The SPA was built with the old color scheme (BLUE, RED, ORANGE, GREEN, PURPLE);
      * the core layer now uses semantic names (FLASH, IMPORTANT, TODO, CHAT, INSPIRATION).
      */
-    private fun mapCapsuleType(type: String): String = when (type) {
+    private fun webColorToCoreType(type: String): String = when (type) {
         "BLUE" -> CapsuleType.FLASH.name
         "RED" -> CapsuleType.IMPORTANT.name
         "ORANGE" -> CapsuleType.TODO.name
@@ -441,7 +455,7 @@ class MindDumpWebBridge @Inject constructor(
     /**
      * Maps current [CapsuleType] semantic names back to legacy color names for the SPA.
      */
-    private fun mapCapsuleTypeReverse(type: String): String = when (type) {
+    private fun coreTypeToWebColor(type: String): String = when (type) {
         "FLASH" -> "BLUE"
         "IMPORTANT" -> "RED"
         "TODO" -> "ORANGE"
@@ -450,10 +464,24 @@ class MindDumpWebBridge @Inject constructor(
         else -> type
     }
 
+    /**
+     * Bidirectional capsuleType mapping exposed to JavaScript.
+     * - Web color name (RED, ORANGE, BLUE, GREEN, PURPLE) → Core semantic name
+     * - Core semantic name (FLASH, IMPORTANT, TODO, CHAT, INSPIRATION) → Web color name
+     */
+    @JavascriptInterface
+    fun mapCapsuleType(type: String): String {
+        val forward = webColorToCoreType(type)
+        if (forward != type) return forward
+        val reverse = coreTypeToWebColor(type)
+        if (reverse != type) return reverse
+        return type
+    }
+
     private fun parseFilter(json: String): String? {
         if (json.isBlank()) return null
         return try {
-            JSONObject(json).optString("type", "").takeIf { it.isNotEmpty() }?.let { mapCapsuleType(it) }
+            JSONObject(json).optString("type", "").takeIf { it.isNotEmpty() }?.let { webColorToCoreType(it) }
         } catch (_: Exception) {
             null
         }
@@ -463,7 +491,7 @@ class MindDumpWebBridge @Inject constructor(
         return JSONObject().apply {
             put("id", c.id)
             put("content", c.content)
-            put("capsuleType", mapCapsuleTypeReverse(c.capsuleType))
+            put("capsuleType", coreTypeToWebColor(c.capsuleType))
             put("tags", JSONArray(c.tags ?: "[]"))
             put("source", c.triggerSource)
             put("attributionSource", c.attributionSource ?: JSONObject.NULL)

@@ -256,6 +256,37 @@ class MindDumpWebBridgeTest {
     }
 
     // ======================================================================
+    // listActiveCapsules
+    // ======================================================================
+
+    @Test
+    fun `listActiveCapsules returns all active capsules as JSON array`() {
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(capsule(id = "c1", content = "Note 1"), capsule(id = "c2", content = "Note 2")),
+        )
+        mockCapsuleToJsonFlows()
+
+        val arr = JSONArray(bridge.listActiveCapsules())
+        assertEquals(2, arr.length())
+        assertEquals("c1", arr.getJSONObject(0).getString("id"))
+        assertEquals("Note 1", arr.getJSONObject(0).getString("content"))
+        assertEquals("c2", arr.getJSONObject(1).getString("id"))
+    }
+
+    @Test
+    fun `listActiveCapsules returns empty array when no active capsules`() {
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(emptyList())
+
+        assertEquals("[]", bridge.listActiveCapsules())
+    }
+
+    @Test
+    fun `listActiveCapsules returns empty array on error`() {
+        every { capsuleRepository.observeActiveDesc() } throws RuntimeException("fail")
+        assertEquals("[]", bridge.listActiveCapsules())
+    }
+
+    // ======================================================================
     // Save / Delete / Restore
     // ======================================================================
 
@@ -441,6 +472,30 @@ class MindDumpWebBridgeTest {
         )
         val arr = JSONArray(bridge.getCapsuleDates("""{"type":"RED"}"""))
         assertEquals(1, arr.length())
+    }
+
+    @Test
+    fun `mapCapsuleType maps web color to core semantic`() {
+        assertEquals("IMPORTANT", bridge.mapCapsuleType("RED"))
+        assertEquals("TODO", bridge.mapCapsuleType("ORANGE"))
+        assertEquals("FLASH", bridge.mapCapsuleType("BLUE"))
+        assertEquals("CHAT", bridge.mapCapsuleType("GREEN"))
+        assertEquals("INSPIRATION", bridge.mapCapsuleType("PURPLE"))
+    }
+
+    @Test
+    fun `mapCapsuleType maps core semantic to web color`() {
+        assertEquals("RED", bridge.mapCapsuleType("IMPORTANT"))
+        assertEquals("ORANGE", bridge.mapCapsuleType("TODO"))
+        assertEquals("BLUE", bridge.mapCapsuleType("FLASH"))
+        assertEquals("GREEN", bridge.mapCapsuleType("CHAT"))
+        assertEquals("PURPLE", bridge.mapCapsuleType("INSPIRATION"))
+    }
+
+    @Test
+    fun `mapCapsuleType returns unknown type as-is`() {
+        assertEquals("CUSTOM", bridge.mapCapsuleType("CUSTOM"))
+        assertEquals("", bridge.mapCapsuleType(""))
     }
 
     // ======================================================================
