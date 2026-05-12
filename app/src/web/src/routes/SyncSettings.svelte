@@ -31,6 +31,8 @@
     return v || 'mindump-{date}.md'
   }
 
+  const datePlaceholder = 'mindump-{date}.md'
+
   $: pathPreview = `${notePathPrefixFallback(settings.notePathPrefix)}${multiFileFormatFallback(settings.multiFileFormat).replace('{date}', new Date().toISOString().slice(0, 10).replace(/-/g, ''))}`
 
   function periodicSyncLabel(v: number): string {
@@ -39,7 +41,7 @@
 </script>
 
 <div class="flex flex-col h-full bg-background">
-  <header class="flex items-center gap-3 px-4 pt-safe pb-4 bg-primary text-primary-foreground">
+  <header class="flex items-center gap-3 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-4 bg-primary text-primary-foreground">
     <button class="bg-transparent border-none text-primary-foreground text-xl cursor-pointer p-1" on:click={goBack} aria-label="Back">←</button>
     <h1 class="text-lg font-semibold">同步设置</h1>
   </header>
@@ -53,7 +55,7 @@
         <input type="checkbox" bind:checked={settings.enableFnsSync} class="accent-primary h-4 w-4" />
         启用同步
       </label>
-      <div class="space-y-2" class:opacity-50 pointer-events-none={!settings.enableFnsSync}>
+      <div class="space-y-2">
         <div>
           <label for="fnsUrl" class="text-sm text-muted-foreground block mb-1">服务器 URL</label>
           <input id="fnsUrl" type="text" bind:value={settings.fnsServerUrl} disabled={!settings.enableFnsSync} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50" />
@@ -84,14 +86,14 @@
     <!-- 路径与格式 -->
     <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">
       <h2 class="text-lg font-semibold">路径与格式</h2>
-      <div class="space-y-2" class:opacity-50 pointer-events-none={!settings.enableFnsSync}>
+      <div class="space-y-2">
         <div>
           <label for="notePathPrefix" class="text-sm text-muted-foreground block mb-1">笔记路径前缀</label>
           <input id="notePathPrefix" type="text" bind:value={settings.notePathPrefix} disabled={!settings.enableFnsSync} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50" placeholder="MindDump/" />
         </div>
         <div>
           <label for="multiFileFormat" class="text-sm text-muted-foreground block mb-1">Jot 文件格式</label>
-          <input id="multiFileFormat" type="text" bind:value={settings.multiFileFormat} disabled={!settings.enableFnsSync} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50" placeholder="mindump-{date}.md" />
+          <input id="multiFileFormat" type="text" bind:value={settings.multiFileFormat} disabled={!settings.enableFnsSync} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50" placeholder={datePlaceholder} />
         </div>
         <p class="text-xs text-muted-foreground">路径预览: <code class="bg-muted px-1 rounded text-foreground">{pathPreview}</code></p>
       </div>
@@ -100,7 +102,7 @@
     <!-- 标签设置 -->
     <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">
       <h2 class="text-lg font-semibold">标签设置</h2>
-      <label class="flex items-center gap-3 text-sm" class:opacity-50 pointer-events-none={!settings.enableFnsSync}>
+      <label class="flex items-center gap-3 text-sm">
         <input type="checkbox" bind:checked={settings.useFixedTag} disabled={!settings.enableFnsSync} class="accent-primary h-4 w-4" />
         使用固定标签
       </label>
@@ -112,7 +114,7 @@
           </div>
         </div>
       {/if}
-      <label class="flex items-center gap-3 text-sm" class:opacity-50 pointer-events-none={!settings.enableFnsSync}>
+      <label class="flex items-center gap-3 text-sm">
         <input type="checkbox" bind:checked={settings.enableTagsInFrontmatter} disabled={!settings.enableFnsSync} class="accent-primary h-4 w-4" />
         Frontmatter 标签
       </label>
@@ -121,7 +123,7 @@
     <!-- 自动同步 -->
     <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">
       <h2 class="text-lg font-semibold">自动同步</h2>
-      <div class="space-y-2" class:opacity-50 pointer-events-none={!settings.enableFnsSync}>
+      <div class="space-y-2">
         <label class="flex items-center gap-3 text-sm">
           <input type="checkbox" bind:checked={settings.fnsAutoSyncOnHomeOpen} disabled={!settings.enableFnsSync} class="accent-primary h-4 w-4" />
           主页打开时同步

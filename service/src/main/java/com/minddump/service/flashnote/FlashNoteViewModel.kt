@@ -65,6 +65,7 @@ class FlashNoteViewModel @Inject constructor(
     fun onRemoveMedia(item: FlashMediaEditorItem) = manager.onRemoveMedia(item)
     fun onReorderMedia(fromIndex: Int, toIndex: Int) = manager.onReorderMedia(fromIndex, toIndex)
     fun onVoiceToggle() = manager.onVoiceToggle()
+    fun setSpeechRecognizerHost(context: android.content.Context?) = manager.setSpeechRecognizerHost(context)
     fun setVolumeHoldAutoRecordArmMs(ms: Long) = manager.setVolumeHoldAutoRecordArmMs(ms)
     fun bindVolumeHoldSession(requested: Boolean, sessionId: Long) =
         manager.bindVolumeHoldSession(requested, sessionId)

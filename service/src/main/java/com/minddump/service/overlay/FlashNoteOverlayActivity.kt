@@ -63,6 +63,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         vm.setSource(intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: TRIGGER_SOURCE_VOLUME_KEY)
+        vm.setSpeechRecognizerHost(this)
         vm.setVolumeHoldAutoRecordArmMs(
             intent?.getLongExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L) ?: 0L,
         )
@@ -207,6 +208,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        vm.setSpeechRecognizerHost(null)
         discardPendingCameraOutput()
         super.onDestroy()
     }

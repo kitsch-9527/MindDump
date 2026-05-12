@@ -102,3 +102,41 @@ export async function loadCapsulesForDate(date: string) {
     console.error("Failed to load capsules for date", date, e);
   }
 }
+
+// Archived (deleted) capsules
+export const archivedDateGroups = writable<DateGroup[]>([]);
+
+export async function loadArchivedDates() {
+  try {
+    const dates = await Native.getArchivedCapsuleDates();
+    archivedDateGroups.set(dates.map((d: string) => ({ date: d, capsules: [] })));
+    // Load capsules for each date
+    for (const date of dates) {
+      await loadArchivedCapsulesForDate(date);
+    }
+  } catch (e) {
+    console.error("Failed to load archived dates", e);
+  }
+}
+
+export async function loadArchivedCapsulesForDate(date: string) {
+  try {
+    const capsules = await Native.getArchivedCapsulesByDate(date);
+    archivedDateGroups.update(groups =>
+      groups.map(g => (g.date === date ? { ...g, capsules } : g))
+    );
+  } catch (e) {
+    console.error("Failed to load archived capsules for date", date, e);
+  }
+}
+
+export function removeArchivedCapsuleFromGroups(id: string) {
+  archivedDateGroups.update(groups =>
+    groups
+      .map(g => ({
+        ...g,
+        capsules: g.capsules.filter(c => c.id !== id),
+      }))
+      .filter(g => g.capsules.length > 0)
+  );
+}

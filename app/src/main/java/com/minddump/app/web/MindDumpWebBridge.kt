@@ -66,6 +66,26 @@ class MindDumpWebBridge @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    // Auto-install model from bundled assets on first launch
+    init {
+        Log.d(TAG, "WebBridge init: installed=${modelInstaller.isInstalled()}, hasBundled=${modelInstaller.hasBundledModel()}")
+        if (!modelInstaller.isInstalled() && modelInstaller.hasBundledModel()) {
+            Log.d(TAG, "Starting auto model install from assets ...")
+            scope.launch(Dispatchers.IO) {
+                modelInstaller.installBlocking { progress ->
+                    Log.d(TAG, "Model install progress: $progress")
+                    emit("modelInstallProgress", """{"progress":$progress}""")
+                }.onFailure { e ->
+                    Log.e(TAG, "Auto model install failed", e)
+                    emit("modelInstallProgress", """{"progress":-1,"error":"${e.message}"}""")
+                }.onSuccess {
+                    Log.d(TAG, "Auto model install completed successfully")
+                    emit("modelInstallProgress", """{"progress":1.0}""")
+                }
+            }
+        }
+    }
+
     // =========================================================================
     // Capsule CRUD
     // =========================================================================

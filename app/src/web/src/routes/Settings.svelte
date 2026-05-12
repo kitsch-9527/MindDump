@@ -70,7 +70,7 @@
 </script>
 
 <div class="flex flex-col h-full bg-background">
-  <header class="flex items-center gap-3 px-4 pt-safe pb-4 bg-primary text-primary-foreground">
+  <header class="flex items-center gap-3 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-4 bg-primary text-primary-foreground">
     <button class="bg-transparent border-none text-primary-foreground text-xl cursor-pointer p-1" on:click={goHome} aria-label="Back">←</button>
     <h1 class="text-lg font-semibold">Settings</h1>
   </header>
@@ -118,7 +118,7 @@
         <input type="checkbox" bind:checked={settings.isVolumeTriggerEnabled} class="accent-primary h-4 w-4" />
         启用音量键
       </label>
-      <div class="space-y-3" class:pointer-events-none opacity-50={!settings.isVolumeTriggerEnabled}>
+      <div class="space-y-3 {!settings.isVolumeTriggerEnabled ? 'opacity-50 pointer-events-none' : ''}">
         <div>
           <label for="volKey" class="text-sm text-muted-foreground block mb-1">触发键: {volKeyLabel(settings.volumeTriggerKey)}</label>
           <select id="volKey" bind:value={settings.volumeTriggerKey} disabled={!settings.isVolumeTriggerEnabled} class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50">

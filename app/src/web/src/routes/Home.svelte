@@ -24,6 +24,10 @@
 <div class="home">
   <header class="top-bar">
     <h1 class="title">MindDump</h1>
+    <div class="top-actions">
+      <button class="top-btn" on:click={() => location.hash = '#/trash'}>回收站</button>
+      <button class="top-btn" on:click={() => location.hash = '#/settings'}>设置</button>
+    </div>
   </header>
   <SearchBar />
   <CapsuleTypePicker selected={$typeFilter} on:change={handleTypeChange} />
@@ -45,7 +49,26 @@
     color: var(--md-top-bar-fg);
     padding: 16px;
     padding-top: max(16px, env(safe-area-inset-top));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
   }
+  .top-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .top-btn {
+    background: transparent;
+    border: 1px solid var(--md-top-bar-fg);
+    color: var(--md-top-bar-fg);
+    padding: 4px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    opacity: 0.85;
+    white-space: nowrap;
+  }
+  .top-btn:active { opacity: 0.6; }
   .title { font-size: 20px; font-weight: 700; }
   .list-container {
     flex: 1;

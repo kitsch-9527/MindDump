@@ -10,6 +10,7 @@ import Editor from "./routes/Editor.svelte";
 import Capture from "./routes/Capture.svelte";
 import Settings from "./routes/Settings.svelte";
 import SyncSettings from "./routes/SyncSettings.svelte";
+import RecycleBin from "./routes/RecycleBin.svelte";
 
 console.log("[MindDump] main.ts loaded, hash:", location.hash);
 
@@ -35,6 +36,8 @@ function mount() {
     current = new Home({ target: app });
   } else if (route === "/settings") {
     current = new Settings({ target: app });
+  } else if (route === "/trash") {
+    current = new RecycleBin({ target: app });
   } else if (route === "/settings/sync") {
     current = new SyncSettings({ target: app });
   } else if (route.startsWith("/editor/")) {

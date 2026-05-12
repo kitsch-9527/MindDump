@@ -134,6 +134,22 @@ export const Native = {
     call<void>("permanentlyDeleteCapsule", id);
   },
 
+  permanentlyDeleteAllArchived(): void {
+    call<void>("deleteHardAllArchived");
+  },
+
+  getArchivedCapsuleDates(): string[] {
+    return call<string[]>("getArchivedCapsuleDates");
+  },
+
+  getArchivedCapsulesByDate(date: string): any[] {
+    return call<any[]>("getArchivedCapsulesByDate", date);
+  },
+
+  listDeletedCapsules(): any[] {
+    return call<any[]>("listDeletedCapsules");
+  },
+
   addTodoItem(capsuleId: string, text: string): any {
     return call<any>("addTodoItem", capsuleId, text);
   },

@@ -9,20 +9,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
-// ============================================================================
-// Sherpa-ONNX Model Installer
-// ============================================================================
-// Handles detection, extraction from APK assets, and fallback detection for
-// the SenseVoice ONNX model used by SherpaOfflineVoiceCapture.
-//
-// The model is bundled as:
-//   assets/models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
-//
-// When extracted, the tarball produces a top-level directory of the same name,
-// so this installer creates a temporary staging directory and moves files into
-// the model directory (sherpa_onnx_models/<model-dir>/).
-// ============================================================================
-
 /**
  * Installs the Sherpa-ONNX SenseVoice model from the APK's bundled asset.
  *
@@ -31,8 +17,6 @@ import java.io.IOException
  *
  * Extraction target:
  *   `context.filesDir/sherpa_onnx_models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/`
- *
- * @property context Android context (application context is used internally).
  */
 class SherpaOnnxModelInstaller(
     context: Context,
@@ -43,123 +27,123 @@ class SherpaOnnxModelInstaller(
     companion object {
         private const val ASSET_PATH =
             "models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
-        private const val TAG = "SherpaOnnxModelInst"
+        private const val IO_BUFFER_SIZE = 64 * 1024
     }
-
-    // ------------------------------------------------------------------
-    // Public API
-    // ------------------------------------------------------------------
 
     /** Returns true if the model is already installed. */
     fun isInstalled(): Boolean = SherpaVoiceModelHelper.isModelInstalled(appContext)
 
     /**
+     * Checks whether the bundled model archive exists in APK assets.
+     */
+    fun hasBundledModel(): Boolean =
+        runCatching { appContext.assets.open(ASSET_PATH).use { true } }.getOrDefault(false)
+
+    /**
      * Extracts the bundled model from APK assets to the filesystem.
-     *
      * This method is synchronous and should be called on a background thread.
      *
      * @param onProgress Called with progress [0.0..1.0] during extraction.
-     * @return Result.success if installed or already installed; Result.failure otherwise.
+     * @return Result.success if installed; Result.failure otherwise.
      */
     fun installBlocking(onProgress: (Float) -> Unit = {}): Result<Unit> = runCatching {
         if (isInstalled()) {
             onProgress(1f)
             return@runCatching
         }
+        onProgress(0f)
 
-        modelDir.mkdirs()
         val stageDir = File(appContext.filesDir, "sherpa_onnx_models/.install_staging")
         stageDir.mkdirs()
 
-        // Open the bundled tar.bz2 asset and extract to staging
-        onProgress(0f)
+        // First pass: count non-directory entries for progress estimation
+        var totalEntries = 0
         appContext.assets.open(ASSET_PATH).use { assetStream ->
             BufferedInputStream(assetStream).use { bis ->
                 BZip2CompressorInputStream(bis).use { bz2 ->
                     TarArchiveInputStream(bz2).use { tar ->
-                        var entry: TarArchiveEntry? = tar.nextEntry
-                        var entryCount = 0
-                        // Count total entries first for progress estimation
-                        val total = countTarEntries(tar)
-                        tar.close()
-                        // Re-open for actual extraction
-                        appContext.assets.open(ASSET_PATH).use { retry ->
-                            BufferedInputStream(retry).use { bis2 ->
-                                BZip2CompressorInputStream(bis2).use { bz2_2 ->
-                                    TarArchiveInputStream(bz2_2).use { tar2 ->
-                                        var e: TarArchiveEntry? = tar2.nextEntry
-                                        while (e != null) {
-                                            if (!e.isDirectory) {
-                                                val relativeName = stripTopLevelDir(e.name)
-                                                if (relativeName != null) {
-                                                    val outFile = File(stageDir, relativeName)
-                                                    outFile.parentFile?.mkdirs()
-                                                    FileOutputStream(outFile).use { fos ->
-                                                        tar2.transferTo(fos)
-                                                    }
-                                                }
-                                            }
-                                            entryCount++
-                                            if (total > 0 && entryCount % 5 == 0) {
-                                                onProgress((entryCount.toFloat() / total).coerceIn(0f, 0.95f))
-                                            }
-                                            e = tar2.nextEntry
-                                        }
-                                    }
-                                }
-                            }
+                        var e: TarArchiveEntry? = tar.nextEntry
+                        while (e != null) {
+                            if (!e.isDirectory) totalEntries++
+                            e = tar.nextEntry
                         }
                     }
                 }
             }
         }
 
-        // Move files from staging to target model directory
+        // Second pass: actual extraction
+        val entryTotal = totalEntries.coerceAtLeast(1)
+        var processedEntries = 0
+        appContext.assets.open(ASSET_PATH).use { assetStream ->
+            BufferedInputStream(assetStream).use { bis ->
+                BZip2CompressorInputStream(bis).use { bz2 ->
+                    TarArchiveInputStream(bz2).use { tar ->
+                        var entry: TarArchiveEntry? = tar.nextEntry
+                        while (entry != null) {
+                            if (!entry.isDirectory) {
+                                val relativeName = stripTopLevelDir(entry.name)
+                                if (relativeName != null) {
+                                    val outFile = File(stageDir, relativeName)
+                                    outFile.parentFile?.mkdirs()
+                                    extractEntry(tar, entry, outFile)
+                                }
+                                processedEntries++
+                                if (processedEntries % 3 == 0) {
+                                    onProgress((processedEntries.toFloat() / entryTotal).coerceIn(0f, 0.95f))
+                                }
+                            }
+                            entry = tar.nextEntry
+                        }
+                    }
+                }
+            }
+        }
+
+        // Move files from staging to target
         val stagedFiles = stageDir.listFiles()
         if (stagedFiles != null) {
             for (f in stagedFiles) {
                 val target = File(modelDir, f.name)
                 if (f.isDirectory) {
                     f.copyRecursively(target, overwrite = true)
+                    f.deleteRecursively()
                 } else {
                     f.copyTo(target, overwrite = true)
+                    f.delete()
                 }
-                f.delete()
             }
         }
         stageDir.delete()
 
         if (!isInstalled()) {
-            throw IOException("Model extraction completed but verification failed: missing required files")
+            throw IOException("Model extraction completed but verification failed: files missing or incomplete")
         }
 
         onProgress(1f)
     }
 
-    // ------------------------------------------------------------------
-    // Internal helpers
-    // ------------------------------------------------------------------
-
-    /**
-     * Strips the top-level directory name from a tarball entry path.
-     * e.g. "sherpa-onnx-sense-voice-.../tokens.txt" -> "tokens.txt"
-     */
+    /** Strips the top-level directory name from a tarball entry path. */
     private fun stripTopLevelDir(path: String): String? {
         val idx = path.indexOf('/')
         return if (idx >= 0 && idx + 1 < path.length) path.substring(idx + 1) else null
     }
 
-    /**
-     * Counts the number of entries (non-directory files) in a tar archive.
-     * Resets the stream position by re-opening the asset.
-     */
-    private fun countTarEntries(tar: TarArchiveInputStream): Int {
-        var count = 0
-        var e: TarArchiveEntry? = tar.nextEntry
-        while (e != null) {
-            count++
-            e = tar.nextEntry
+    /** Extracts a single tar entry, reading exactly [entry.size] bytes. */
+    private fun extractEntry(tar: TarArchiveInputStream, entry: TarArchiveEntry, dest: File) {
+        FileOutputStream(dest).use { fos ->
+            val size = entry.size
+            if (size > 0) {
+                var remaining = size
+                val buf = ByteArray(IO_BUFFER_SIZE)
+                while (remaining > 0) {
+                    val toRead = minOf(buf.size.toLong(), remaining).toInt()
+                    val r = tar.read(buf, 0, toRead)
+                    if (r <= 0) throw IOException("Unexpected EOF in tar entry ${entry.name}")
+                    fos.write(buf, 0, r)
+                    remaining -= r
+                }
+            }
         }
-        return count
     }
 }

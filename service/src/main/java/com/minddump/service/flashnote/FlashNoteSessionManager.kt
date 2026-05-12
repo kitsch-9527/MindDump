@@ -12,6 +12,7 @@ import com.minddump.core.voice.SherpaOfflineVoiceCapture
 import com.minddump.service.flashnote.data.AttachmentLocalStore
 import com.minddump.service.flashnote.ui.FlashMediaEditorItem
 import com.minddump.service.flashnote.ui.FlashTodoEditorRow
+import com.minddump.service.flashnote.voice.VoiceRecognitionManager
 import com.minddump.service.flashnote.voice.VoiceRecordingPcmToWav
 import com.minddump.service.flashnote.voice.VoiceRecordingWaveformDecoder
 import com.minddump.service.VolumeHoldVoiceNotifier
@@ -108,6 +109,54 @@ class FlashNoteSessionManager(
     private var draftNoteIdCreatedThisSession: String? = null
     private var lastOverlayCapsulesFingerprint: String? = null
     private var overlaySessionDiscarded: Boolean = false
+
+    // System ASR fallback
+    private var voiceManager: VoiceRecognitionManager? = null
+    private var speechRecognizerHostContext: android.content.Context? = null
+
+    fun setSpeechRecognizerHost(context: android.content.Context?) {
+        speechRecognizerHostContext = context
+    }
+
+    private fun ensureVoiceManager(): VoiceRecognitionManager? {
+        if (voiceManager != null) return voiceManager
+        voiceManager = VoiceRecognitionManager(
+            context = appContext,
+            onPartialText = { },
+            onFinalText = { text ->
+                appendVoiceFinal(text)
+                voiceManager?.stopListening()
+                endVoiceListeningState()
+            },
+            onError = {
+                voiceManager?.stopListening()
+                endVoiceListeningState()
+                _errorMessage.value = "语音识别错误"
+            },
+            onRmsDecibel = { db ->
+                if (_isVoiceListening.value) {
+                    val v = ((db + 4f) / 10f).coerceIn(0f, 1f)
+                    pushVoiceInputLevel(v)
+                }
+            },
+        )
+        return voiceManager
+    }
+
+    private fun pushVoiceInputLevel(level: Float) {
+        if (!_isVoiceListening.value) return
+        val v = level.coerceIn(0f, 1f)
+        if (v <= 0f) return
+        val samples = FloatArray(32)
+        var phase = rmsSynthPhase
+        val amp = (0.05f + 0.95f * v).coerceIn(0f, 1f)
+        for (i in samples.indices) {
+            phase += (0.22f + 0.58f * v)
+            samples[i] = (kotlin.math.sin(phase.toDouble()).toFloat() * amp).coerceIn(-1f, 1f)
+        }
+        rmsSynthPhase = phase
+        pushVoicePcmSamples(samples)
+    }
 
     // Volume hold voice
     private var volumeHoldVoiceRequested: Boolean = false
@@ -311,8 +360,13 @@ class FlashNoteSessionManager(
 
     fun onVoiceToggle() {
         if (_isVoiceListening.value) {
-            sherpaVoice?.stopRecording()
-            endVoiceListeningState()
+            if (volumeHoldCaptureActive()) {
+                onVolumeHoldKeyReleased()
+            } else {
+                sherpaVoice?.stopRecording()
+                voiceManager?.stopListening()
+                endVoiceListeningState()
+            }
             return
         }
         _errorMessage.value = null
@@ -320,7 +374,7 @@ class FlashNoteSessionManager(
         if (sv != null) {
             scope.launch {
                 if (!sv.ensureEngineLoaded()) {
-                    _errorMessage.value = "语音识别无法使用"
+                    startSystemVoiceRecognizer()
                     return@launch
                 }
                 val pcmTap = File(voiceCapturesDir(), "tap_${System.currentTimeMillis()}.pcm")
@@ -343,11 +397,28 @@ class FlashNoteSessionManager(
                     pcmOutputFile = pcmTap,
                 )
                 if (started) beginVoiceListeningState()
-                else { pcmTap.delete(); _errorMessage.value = "语音识别无法使用" }
+                else { pcmTap.delete(); startSystemVoiceRecognizer() }
             }
             return
         }
-        _errorMessage.value = "语音识别无法使用"
+        startSystemVoiceRecognizer()
+    }
+
+    private fun startSystemVoiceRecognizer() {
+        val manager = ensureVoiceManager() ?: run {
+            _errorMessage.value = "语音识别无法使用"
+            return
+        }
+        if (!manager.isAvailable()) {
+            _errorMessage.value = "语音识别不可用"
+            return
+        }
+        val host = speechRecognizerHostContext ?: appContext
+        if (!manager.startListening(host)) {
+            _errorMessage.value = "语音识别无法启动"
+            return
+        }
+        beginVoiceListeningState()
     }
 
     // ===== Volume Hold Voice =====
@@ -720,6 +791,8 @@ class FlashNoteSessionManager(
         volumeHoldReleaseCollectJob = null
         stopVolumeHoldForReset()
         sherpaVoice?.stopRecording()
+        voiceManager?.stopListening()
+        voiceManager = null
         scope.cancel()
     }
 
