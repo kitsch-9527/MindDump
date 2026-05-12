@@ -16,6 +16,7 @@ import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.voice.SherpaOfflineVoiceCapture
+import com.minddump.core.voice.SherpaOnnxModelInstaller
 import com.minddump.service.settings.AccessibilityStatusChecker
 import com.minddump.service.settings.AutostartPermissionHelper
 import com.minddump.service.settings.OverlayPermissionHelper
@@ -49,14 +50,10 @@ class MindDumpWebBridge @Inject constructor(
     private val settingsStore: TriggerSettingsStore,
     @ApplicationContext private val context: Context,
     private val accessibilityStatusChecker: AccessibilityStatusChecker,
+    private val sherpaVoiceCapture: SherpaOfflineVoiceCapture? = null,
 ) {
-    /**
-     * Sherpa voice capture engine. Null until the Sherpa AAR is added (Task 12).
-     * Set externally when the Sherpa module initializes.
-     */
-    @Volatile
-    var sherpaVoiceCapture: SherpaOfflineVoiceCapture? = null
-        private set
+    private val modelInstaller = SherpaOnnxModelInstaller(context)
+
     companion object {
         private const val TAG = "MindDumpWebBridge"
     }
@@ -558,19 +555,123 @@ class MindDumpWebBridge @Inject constructor(
     }
 
     // =========================================================================
-    // NEW: Voice capture (stub until Task 12)
+    // Voice capture
     // =========================================================================
 
+    @Volatile
+    private var voiceCaptureActive = false
+
     @JavascriptInterface
-    fun startVoiceCapture(): String {
-        // TODO: Implement with Sherpa AAR in Task 12
-        return """{"error":"init_failed"}"""
+    fun startVoiceCapture(mode: String): String {
+        val sv = sherpaVoiceCapture ?: return """{"error":"voice_unavailable"}"""
+        if (voiceCaptureActive) return """{"error":"already_recording"}"""
+        if (!sv.isModelInstalled()) return """{"error":"model_not_installed"}"""
+        voiceCaptureActive = true
+        val pcmTap = File(context.cacheDir, "web_voice_${System.currentTimeMillis()}.pcm")
+
+        val isContinuous = mode == "continuous"
+        val started = if (isContinuous) {
+            sv.startContinuousRecording(
+                pcmOutputFile = pcmTap,
+                onPartialText = { text ->
+                    val escaped = JSONObject.quote(text)
+                    emit("voicePartial", """{"text":$escaped}""")
+                },
+                onError = {
+                    voiceCaptureActive = false
+                    emit("voiceError", """{"reason":"decode_failed"}""")
+                },
+                onInputLevel = { level ->
+                    emit("voiceLevel", """{"level":$level}""")
+                },
+                allowStartBeforeEngineReady = true,
+            )
+        } else {
+            sv.startRecording(
+                onPartialText = { },
+                onFinalText = { text ->
+                    voiceCaptureActive = false
+                    val escaped = JSONObject.quote(text)
+                    emit("voiceFinal", """{"text":$escaped}""")
+                    finalizeWebVoicePcmToWav(pcmTap)
+                },
+                onError = {
+                    voiceCaptureActive = false
+                    pcmTap.delete()
+                    emit("voiceError", """{"reason":"decode_failed"}""")
+                },
+                onInputLevel = { level ->
+                    emit("voiceLevel", """{"level":$level}""")
+                },
+                pcmOutputFile = pcmTap,
+            )
+        }
+        if (!started) {
+            voiceCaptureActive = false
+            pcmTap.delete()
+            return """{"error":"start_failed"}"""
+        }
+        return """{"status":"started","mode":"$mode"}"""
     }
 
     @JavascriptInterface
     fun stopVoiceCapture(): String {
+        voiceCaptureActive = false
         sherpaVoiceCapture?.stopRecording()
         return "{}"
+    }
+
+    @JavascriptInterface
+    fun playVoiceRecording(capsuleId: String): String {
+        return try {
+            val capsule = runBlocking { capsuleRepository.getById(capsuleId) }
+                ?: return """{"error":"capsule_not_found"}"""
+            val path = capsule.voiceRecordingPath
+            if (path.isNullOrBlank()) return """{"error":"no_recording"}"""
+            val file = File(path)
+            if (!file.isFile) return """{"error":"file_not_found"}"""
+            JSONObject().apply {
+                put("path", path)
+                put("uri", file.toURI().toString())
+            }.toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "playVoiceRecording failed", e)
+            """{"error":"${e.message}"}"""
+        }
+    }
+
+    @JavascriptInterface
+    fun isModelInstalled(): String {
+        return JSONObject().apply {
+            put("installed", sherpaVoiceCapture?.isModelInstalled() ?: false)
+        }.toString()
+    }
+
+    @JavascriptInterface
+    fun startModelInstall(): String {
+        if (sherpaVoiceCapture?.isModelInstalled() == true) return """{"status":"already_installed"}"""
+        scope.launch(Dispatchers.IO) {
+            modelInstaller.installBlocking { progress ->
+                emit("modelInstallProgress", """{"progress":$progress}""")
+            }.onFailure { e ->
+                Log.e(TAG, "Model install failed", e)
+                emit("modelInstallProgress", """{"progress":-1,"error":"${e.message}"}""")
+            }
+        }
+        return """{"status":"started"}"""
+    }
+
+    private fun finalizeWebVoicePcmToWav(pcm: File) {
+        if (!pcm.isFile || pcm.length() < 1600L) { pcm.delete(); return }
+        scope.launch(Dispatchers.IO) {
+            try {
+                val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
+                com.minddump.service.flashnote.voice.VoiceRecordingPcmToWav
+                    .convertPcm16MonoToWav(pcm, wav, 16_000)
+                    .onFailure { pcm.delete(); return@launch }
+                emit("voiceRecordingReady", """{"path":"${wav.absolutePath}"}""")
+            } catch (_: Exception) { pcm.delete() }
+        }
     }
 
     // =========================================================================
@@ -704,6 +805,7 @@ class MindDumpWebBridge @Inject constructor(
             put("tags", JSONArray(c.tags ?: "[]"))
             put("source", c.triggerSource)
             put("attributionSource", c.attributionSource ?: JSONObject.NULL)
+            put("voiceRecordingPath", c.voiceRecordingPath ?: JSONObject.NULL)
             put("todoItems", runBlocking {
                 val todos = capsuleRepository.observeTodoItems(c.id).first()
                 JSONArray(todos.map { JSONObject().apply {
@@ -717,7 +819,7 @@ class MindDumpWebBridge @Inject constructor(
                 JSONArray(media.map { JSONObject().apply {
                     put("uri", it.uri)
                     put("mimeType", it.mimeType)
-                    put("isVoice", false)
+                    put("isVoice", it.mimeType.startsWith("audio/") || it.uri.endsWith(".wav"))
                 }})
             })
             put("createdAt", c.createdAt)

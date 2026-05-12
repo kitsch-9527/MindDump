@@ -87,6 +87,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 val errorMessage by vm.errorMessage.collectAsState()
                 val capsuleType by vm.selectedCapsuleType.collectAsState()
                 val isVoiceRecording by vm.isVoiceListening.collectAsState()
+                val voiceWaveform by vm.voiceWaveform.collectAsState()
                 val volumeHold by vm.volumeHoldParams.collectAsState()
 
                 val pickVisualMedia = rememberLauncherForActivityResult(
@@ -158,6 +159,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                             onRemoveMedia = vm::onRemoveMedia,
                             isVoiceAvailable = true,
                             isVoiceRecording = isVoiceRecording,
+                            voiceWaveform = voiceWaveform,
                             onVoiceToggle = {
                                 when {
                                     ContextCompat.checkSelfPermission(

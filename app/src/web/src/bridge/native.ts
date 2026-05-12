@@ -48,6 +48,11 @@ interface AndroidBridge {
   openAccessibilitySettings(): void;
   checkAutostartPermission(): string;
   requestAutostartPermission(): void;
+  startVoiceCapture(mode: string): string;
+  stopVoiceCapture(): string;
+  playVoiceRecording(capsuleId: string): string;
+  isModelInstalled(): string;
+  startModelInstall(): string;
 }
 
 type EventCallback = (payload: any) => void;
@@ -195,5 +200,25 @@ export const Native = {
 
   requestAutostartPermission(): void {
     call<void>("requestAutostartPermission");
+  },
+
+  startVoiceCapture(mode: string): { error?: string; status?: string; mode?: string } {
+    return call<{ error?: string; status?: string; mode?: string }>("startVoiceCapture", mode);
+  },
+
+  stopVoiceCapture(): void {
+    call<void>("stopVoiceCapture");
+  },
+
+  playVoiceRecording(capsuleId: string): { error?: string; path?: string; uri?: string } {
+    return call<{ error?: string; path?: string; uri?: string }>("playVoiceRecording", capsuleId);
+  },
+
+  isModelInstalled(): { installed: boolean } {
+    return call<{ installed: boolean }>("isModelInstalled");
+  },
+
+  startModelInstall(): { status: string } {
+    return call<{ status: string }>("startModelInstall");
   },
 };

@@ -55,8 +55,11 @@ class MindDumpWebBridgeTest {
         accessibilityStatusChecker = mockk(relaxUnitFun = true)
         every { context.contentResolver } returns contentResolver
         every { context.filesDir } returns File(System.getProperty("java.io.tmpdir") ?: "/tmp")
+        every { context.cacheDir } returns File(System.getProperty("java.io.tmpdir") ?: "/tmp")
         every { context.packageName } returns "com.minddump.app"
-        bridge = MindDumpWebBridge(capsuleRepository, settingsStore, context, accessibilityStatusChecker)
+        bridge = MindDumpWebBridge(
+            capsuleRepository, settingsStore, context, accessibilityStatusChecker,
+        )
     }
 
     @After
@@ -869,18 +872,54 @@ class MindDumpWebBridgeTest {
     }
 
     // ======================================================================
-    // Voice capture (stubs)
+    // Voice capture (requires Sherpa AAR runtime — voice_unavailable in tests)
     // ======================================================================
 
     @Test
-    fun `startVoiceCapture returns init_failed error`() {
-        val json = JSONObject(bridge.startVoiceCapture())
-        assertEquals("init_failed", json.getString("error"))
+    fun `startVoiceCapture returns voice_unavailable without Sherpa engine`() {
+        val json = JSONObject(bridge.startVoiceCapture("single"))
+        assertEquals("voice_unavailable", json.getString("error"))
     }
 
     @Test
-    fun `stopVoiceCapture returns empty JSON`() {
+    fun `stopVoiceCapture returns empty JSON even without voice engine`() {
         assertEquals("{}", bridge.stopVoiceCapture())
+    }
+
+    @Test
+    fun `playVoiceRecording returns error for missing capsule`() {
+        coEvery { capsuleRepository.getById("missing") } returns null
+        val json = JSONObject(bridge.playVoiceRecording("missing"))
+        assertEquals("capsule_not_found", json.getString("error"))
+    }
+
+    @Test
+    fun `playVoiceRecording returns no_recording when path is null`() {
+        val capsule = capsule().copy(voiceRecordingPath = null)
+        coEvery { capsuleRepository.getById("c1") } returns capsule
+        val json = JSONObject(bridge.playVoiceRecording("c1"))
+        assertEquals("no_recording", json.getString("error"))
+    }
+
+    @Test
+    fun `playVoiceRecording returns path for valid recording`() {
+        val capsule = capsule().copy(voiceRecordingPath = "/tmp/test.wav")
+        coEvery { capsuleRepository.getById("c1") } returns capsule
+        val json = JSONObject(bridge.playVoiceRecording("c1"))
+        assertTrue(json.has("path"))
+        assertEquals("/tmp/test.wav", json.getString("path"))
+    }
+
+    @Test
+    fun `isModelInstalled returns false when voice engine is null`() {
+        val json = JSONObject(bridge.isModelInstalled())
+        assertFalse(json.getBoolean("installed"))
+    }
+
+    @Test
+    fun `startModelInstall returns install started even without voice engine`() {
+        val json = JSONObject(bridge.startModelInstall())
+        assertEquals("started", json.getString("status"))
     }
 
     // ======================================================================

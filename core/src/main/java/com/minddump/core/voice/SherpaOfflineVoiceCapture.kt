@@ -7,6 +7,12 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.HomophoneReplacerConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -17,27 +23,6 @@ import kotlinx.coroutines.withContext
 
 // ============================================================================
 // Sherpa-ONNX Voice Capture
-// ============================================================================
-// NOTE: This class requires the `sherpa-onnx-aar` Android dependency for actual
-// ASR decoding. The dependency is added in the app module's build.gradle.kts
-// (see Task 12 in the project implementation plan).
-//
-// When the AAR is available:
-//   1. Add imports from `com.k2fsa.sherpa.onnx.*`:
-//      - OfflineRecognizer, OfflineRecognizerConfig, OfflineModelConfig
-//      - OfflineSenseVoiceModelConfig, HomophoneReplacerConfig, getFeatureConfig
-//   2. Replace the `// SHERPA-AAR` stub below with real Sherpa-ONNX code.
-//   3. Remove the suppress annotations on Sherpa-related stubs.
-//
-// Without the AAR, the class compiles and provides:
-//   - AudioRecord-based microphone capture (16 kHz, PCM16, mono)
-//   - Background thread for real-time audio accumulation
-//   - Volume level normalization (RMS + peak hybrid) for UI waveform
-//   - PCM preview downsampling for waveform display
-//   - Optional raw PCM file output
-//   - Full public API surface (startRecording, startContinuousRecording,
-//     stopRecording, release, ensureEngineLoaded, isModelInstalled)
-//   - Model directory resolution (SherpaVoiceModelHelper)
 // ============================================================================
 
 /**
@@ -53,10 +38,7 @@ class SherpaOfflineVoiceCapture(
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // SHERPA-AAR: Replace with: private var recognizer: OfflineRecognizer? = null
-    // SHERPA-AAR: Replace with: private val recognizerInitLock = Any()
-    @Volatile
-    private var recognizer: Any? = null
+    private var recognizer: OfflineRecognizer? = null
     private val recognizerInitLock = Any()
 
     private var audioRecord: AudioRecord? = null
@@ -72,9 +54,6 @@ class SherpaOfflineVoiceCapture(
 
     /**
      * Loads the Sherpa-ONNX engine on [Dispatchers.Default]. Returns true on success.
-     *
-     * SHERPA-AAR: Full implementation requires `com.k2fsa.sherpa.onnx.*` classes.
-     * Until the AAR is added this will return false.
      */
     suspend fun ensureEngineLoaded(): Boolean =
         withContext(Dispatchers.Default) {
@@ -82,35 +61,38 @@ class SherpaOfflineVoiceCapture(
                 if (recognizer != null) return@withContext true
             }
             if (!isModelInstalled()) return@withContext false
-            // SHERPA-AAR: Build OfflineRecognizer from model files.
-            //   val modelDir = SherpaVoiceModelHelper.modelDirectory(appContext)
-            //   val files = SherpaVoiceModelHelper.resolveAsrModelFiles(modelDir) ?: return@withContext false
-            //   val modelConfig = OfflineModelConfig(
-            //       senseVoice = OfflineSenseVoiceModelConfig(
-            //           model = files.model.absolutePath,
-            //           language = "zh",
-            //           useInverseTextNormalization = true,
-            //       ),
-            //       tokens = files.tokens.absolutePath,
-            //       numThreads = 2,
-            //       debug = false,
-            //       provider = "cpu",
-            //       modelType = "",
-            //   )
-            //   val config = OfflineRecognizerConfig(
-            //       featConfig = getFeatureConfig(sampleRate = 16_000, featureDim = 80),
-            //       modelConfig = modelConfig,
-            //       hr = HomophoneReplacerConfig(),
-            //       decodingMethod = "greedy_search",
-            //       maxActivePaths = 4,
-            //       hotwordsFile = "",
-            //       hotwordsScore = 1.5f,
-            //       ruleFsts = "",
-            //       ruleFars = "",
-            //       blankPenalty = 0.0f,
-            //   )
-            //   OfflineRecognizer(assetManager = null, config = config)
-            return@withContext false
+
+            val modelDir = SherpaVoiceModelHelper.modelDirectory(appContext)
+            val files = SherpaVoiceModelHelper.resolveAsrModelFiles(modelDir) ?: return@withContext false
+            val senseVoiceConfig = OfflineSenseVoiceModelConfig(
+                model = files.model.absolutePath,
+                language = "zh",
+                useInverseTextNormalization = true,
+            )
+            val modelConfig = OfflineModelConfig(
+                senseVoice = senseVoiceConfig,
+                tokens = files.tokens.absolutePath,
+                numThreads = 2,
+                debug = false,
+                provider = "cpu",
+                modelType = "",
+            )
+            val featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80, dither = 0f)
+            val config = OfflineRecognizerConfig(
+                featConfig = featConfig,
+                modelConfig = modelConfig,
+                hr = HomophoneReplacerConfig(),
+                decodingMethod = "greedy_search",
+                maxActivePaths = 4,
+                hotwordsFile = "",
+                hotwordsScore = 1.5f,
+                ruleFsts = "",
+                ruleFars = "",
+                blankPenalty = 0.0f,
+            )
+            val rec = OfflineRecognizer(assetManager = null, config = config)
+            synchronized(recognizerInitLock) { recognizer = rec }
+            true
         }
 
     /**
@@ -138,7 +120,7 @@ class SherpaOfflineVoiceCapture(
      */
     fun release() {
         stopRecording()
-        // SHERPA-AAR: recognizer?.release()
+        recognizer?.release()
         recognizer = null
     }
 
@@ -249,8 +231,6 @@ class SherpaOfflineVoiceCapture(
         ar.startRecording()
         val pcmOut = pcmOutputFile?.let { BufferedOutputStream(FileOutputStream(it)) }
 
-        // SHERPA-AAR: Replace the Any? cast usage with proper OfflineRecognizer types:
-        //   val recNonDeferred = if (!deferredEngine) recognizer as? OfflineRecognizer else null
         val recNonDeferred = if (!deferredEngine) recognizer else null
 
         recordThread = Thread({
@@ -270,7 +250,7 @@ class SherpaOfflineVoiceCapture(
                     val n = ar.read(buffer, 0, buffer.size)
                     if (n <= 0) continue
 
-                    // ---- Volume level normalization (fully implemented) ----
+                    // ---- Volume level normalization ----
                     val levelCb = onInputLevel
                     if ((levelCb != null || pcmCb != null) && n > 0) {
                         var sum = 0.0
@@ -282,7 +262,6 @@ class SherpaOfflineVoiceCapture(
                             if (a > peak) peak = a
                         }
                         val rms = kotlin.math.sqrt(sum / n).toFloat()
-                        // RMS of speech is often ~1e-3..3e-2 in [-1,1]; peak is more visible for UI.
                         val fromRms = (rms * 28f).toDouble().pow(0.62).toFloat().coerceIn(0f, 1f)
                         val fromPeak = (peak * 3.2f).coerceIn(0f, 1f)
                         val normalized = kotlin.math.max(fromRms, fromPeak).coerceIn(0f, 1f)
@@ -303,7 +282,7 @@ class SherpaOfflineVoiceCapture(
                         }
                     }
 
-                    // ---- Raw PCM file output (fully implemented) ----
+                    // ---- Raw PCM file output ----
                     pcmOut?.run {
                         for (i in 0 until n) {
                             val v = buffer[i].toInt()
@@ -323,43 +302,35 @@ class SherpaOfflineVoiceCapture(
                     }
                     accLen = w
 
-                    // ---- Live decode loop (SHERPA-AAR: requires real recognizer) ----
+                    // ---- Live decode loop ----
                     if (continuous) {
                         val now = SystemClock.uptimeMillis()
-                        // SHERPA-AAR: Replace with real OfflineRecognizer decode:
-                        //   val recLive = if (deferredEngine) recognizer as? OfflineRecognizer else recNonDeferred
-                        @Suppress("UNNECESSARY_SAFE_CALL")
-                        val recLive = if (deferredEngine) null else recNonDeferred
+                        val recLive = if (deferredEngine) recognizer else recNonDeferred
                         if (recLive != null &&
                             accLen >= MIN_SAMPLES_FOR_LIVE_DECODE &&
                             now - lastLiveDecodeUptimeMs >= LIVE_DECODE_INTERVAL_MS
                         ) {
                             lastLiveDecodeUptimeMs = now
-                            // SHERPA-AAR: val text = decodeSamples(recLive, acc, accLen, sampleRate)
-                            mainHandler.post { onPartialText("") }
+                            val text = decodeSamples(recLive, acc, accLen, sampleRate)
+                            mainHandler.post { onPartialText(text) }
                         }
                     }
                 }
 
                 // ---- Final decode ----
-                // SHERPA-AAR: Replace with real OfflineRecognizer decode:
-                //   val recFinal = if (deferredEngine) waitForRecognizerAfterStop(accLen) else recNonDeferred
-                @Suppress("UNNECESSARY_SAFE_CALL")
-                val recFinal = if (deferredEngine) null else recNonDeferred
+                val recFinal = if (deferredEngine) waitForRecognizerAfterStop(accLen) else recNonDeferred
                 when {
                     recFinal != null -> {
-                        // SHERPA-AAR: val finalText = decodeSamples(recFinal, acc, accLen, sampleRate)
-                        val finalText = if (accLen > 0) "" else ""
+                        val finalText = decodeSamples(recFinal, acc, accLen, sampleRate)
                         if (continuous) {
                             mainHandler.post { onPartialText(finalText) }
                         } else {
                             mainHandler.post { onFinalText(finalText) }
                         }
                     }
-                    // SHERPA-AAR: Engine-wait-after-stop logic
-                    // continuous && deferredEngine && accLen >= MIN_SAMPLES_FINAL_WITHOUT_ENGINE -> {
-                    //     mainHandler.post { onError() }
-                    // }
+                    continuous && deferredEngine && accLen >= MIN_SAMPLES_FINAL_WITHOUT_ENGINE -> {
+                        mainHandler.post { onError() }
+                    }
                 }
             } catch (_: Exception) {
                 mainHandler.post { onError() }
@@ -373,49 +344,42 @@ class SherpaOfflineVoiceCapture(
         return true
     }
 
-    // ========================================================================
-    // SHERPA-AAR: Reference implementations for Task 12
-    //
-    // Uncomment these methods when the sherpa-onnx-aar dependency is available.
-    // They require `com.k2fsa.sherpa.onnx.OfflineRecognizer` and related types.
-    // ========================================================================
+    /** After [isRecording] is cleared, blocks briefly so a final decode can run
+     * if the engine was still loading. */
+    private fun waitForRecognizerAfterStop(accLen: Int): OfflineRecognizer? {
+        var r = recognizer
+        if (r != null || accLen < MIN_SAMPLES_FINAL_WITHOUT_ENGINE) return r
+        val deadline = SystemClock.uptimeMillis() + ENGINE_WAIT_AFTER_STOP_MS
+        while (r == null && SystemClock.uptimeMillis() < deadline) {
+            try {
+                Thread.sleep(ENGINE_WAIT_POLL_MS)
+            } catch (_: InterruptedException) { break }
+            r = recognizer
+        }
+        return r
+    }
 
-    // /** After [isRecording] is cleared, blocks briefly so a final decode can run
-    //  * if the engine was still loading. */
-    // private fun waitForRecognizerAfterStop(accLen: Int): OfflineRecognizer? {
-    //     var r = recognizer as? OfflineRecognizer
-    //     if (r != null || accLen < MIN_SAMPLES_FINAL_WITHOUT_ENGINE) return r
-    //     val deadline = SystemClock.uptimeMillis() + ENGINE_WAIT_AFTER_STOP_MS
-    //     while (r == null && SystemClock.uptimeMillis() < deadline) {
-    //         try {
-    //             Thread.sleep(ENGINE_WAIT_POLL_MS)
-    //         } catch (_: InterruptedException) { break }
-    //         r = recognizer as? OfflineRecognizer
-    //     }
-    //     return r
-    // }
-    //
-    // private fun decodeSamples(
-    //     rec: OfflineRecognizer,
-    //     samples: FloatArray,
-    //     sampleCount: Int,
-    //     sampleRate: Int,
-    // ): String {
-    //     if (sampleCount <= 0) return ""
-    //     val chunk = samples.copyOf(sampleCount)
-    //     val stream = rec.createStream()
-    //     return try {
-    //         stream.acceptWaveform(chunk, sampleRate)
-    //         rec.decode(stream)
-    //         rec.getResult(stream).text.trim()
-    //     } finally {
-    //         stream.release()
-    //     }
-    // }
+    private fun decodeSamples(
+        rec: OfflineRecognizer,
+        samples: FloatArray,
+        sampleCount: Int,
+        sampleRate: Int,
+    ): String {
+        if (sampleCount <= 0) return ""
+        val chunk = samples.copyOf(sampleCount)
+        val stream = rec.createStream()
+        return try {
+            stream.acceptWaveform(chunk, sampleRate)
+            rec.decode(stream)
+            rec.getResult(stream).text.trim()
+        } finally {
+            stream.release()
+        }
+    }
 
     /**
      * Down-samples a [ShortArray] to a given number of [FloatArray] points in [-1, 1],
-     * using min/max peak detection per bucket. Fully implemented (no Sherpa dependency).
+     * using min/max peak detection per bucket.
      */
     private fun pcmPreviewSamples(buffer: ShortArray, count: Int, outPoints: Int): FloatArray {
         if (count <= 0 || outPoints <= 0) return FloatArray(0)

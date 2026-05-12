@@ -33,6 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -50,7 +54,8 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.PathEffect
 
 private val CAPSULE_TYPE_OPTIONS = listOf(
     CapsuleType.IMPORTANT.name to "重要",
@@ -83,6 +88,7 @@ fun FlashNoteOverlayContent(
     isVoiceAvailable: Boolean,
     isVoiceRecording: Boolean,
     onVoiceToggle: () -> Unit,
+    voiceWaveform: FloatArray = FloatArray(0),
     onMediaPick: (() -> Unit)?,
     onMediaCamera: (() -> Unit)?,
     errorMessage: String?,
@@ -161,6 +167,14 @@ fun FlashNoteOverlayContent(
                         onRemove = onRemoveMedia,
                     )
                 }
+            }
+
+            // Voice waveform bar (only when recording)
+            if (isVoiceRecording && voiceWaveform.isNotEmpty()) {
+                VoiceWaveformBar(
+                    samples = voiceWaveform,
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -299,6 +313,58 @@ private fun MediaPreviewRow(
                 }
             }
         }
+    }
+}
+
+// ===== Voice waveform bar =====
+
+/**
+ * Renders a waveform visualization using the provided PCM sample array.
+ * Samples are normalized to [-1, 1] and drawn as a filled waveform path.
+ */
+@Composable
+private fun VoiceWaveformBar(
+    samples: FloatArray,
+    modifier: Modifier = Modifier,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
+
+    Canvas(modifier = modifier.background(surfaceVariant, RoundedCornerShape(8.dp))) {
+        if (samples.isEmpty()) return@Canvas
+
+        val w = size.width
+        val h = size.height
+        val midY = h / 2f
+        val barCount = samples.size.coerceIn(1, (w / 3f).toInt())
+        val step = samples.size / barCount
+        val strokeWidth = (w / barCount) * 0.6f
+
+        val path = Path()
+        var first = true
+
+        for (i in 0 until barCount) {
+            val idx = (i * step).coerceAtMost(samples.size - 1)
+            val v = samples[idx].coerceIn(-1f, 1f)
+            val barHeight = (kotlin.math.abs(v) * (h * 0.8f)).coerceAtLeast(1f)
+            val x = i * (w / barCount) + strokeWidth / 2f
+            val topY = midY - barHeight / 2f
+            val bottomY = midY + barHeight / 2f
+
+            if (first) {
+                path.moveTo(x, topY)
+                first = false
+            } else {
+                path.lineTo(x, topY)
+            }
+            path.lineTo(x, bottomY)
+        }
+
+        drawPath(
+            path = path,
+            color = primary,
+            style = Stroke(width = strokeWidth.coerceAtLeast(1f), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+        )
     }
 }
 
