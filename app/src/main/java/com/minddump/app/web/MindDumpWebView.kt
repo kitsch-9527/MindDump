@@ -1,11 +1,19 @@
 package com.minddump.app.web
 
 import android.annotation.SuppressLint
+import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -14,6 +22,26 @@ fun MindDumpWebView(
     bridge: MindDumpWebBridge,
     initialHash: String = "#/home",
 ) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    val activity = LocalContext.current as ComponentActivity
+
+    BackHandler {
+        val wv = webView
+        Log.d("MindDumpWebView", "BackHandler triggered, webView=null? ${wv == null}")
+        if (wv == null) {
+            activity.finish()
+            return@BackHandler
+        }
+        wv.evaluateJavascript(
+            """(function(){var h=location.hash;if(h&&h!=='#/home'&&h!=='#/'){window.history.back();return'back'}return'home'})()""",
+        ) { result ->
+            Log.d("MindDumpWebView", "BackHandler callback result=$result")
+            if (result == null || result.trim('"').trim('\'') == "home") {
+                activity.finish()
+            }
+        }
+    }
+
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -46,6 +74,7 @@ fun MindDumpWebView(
                 }
 
                 loadUrl("file:///android_asset/web/index.html")
+                webView = this
             }
         },
     )
