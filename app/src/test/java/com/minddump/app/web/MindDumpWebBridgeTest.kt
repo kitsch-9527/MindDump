@@ -57,6 +57,7 @@ class MindDumpWebBridgeTest {
         every { context.filesDir } returns File(System.getProperty("java.io.tmpdir") ?: "/tmp")
         every { context.cacheDir } returns File(System.getProperty("java.io.tmpdir") ?: "/tmp")
         every { context.packageName } returns "com.minddump.app"
+        every { context.getApplicationContext() } returns context
         bridge = MindDumpWebBridge(
             capsuleRepository, settingsStore, context, accessibilityStatusChecker,
         )
@@ -903,11 +904,14 @@ class MindDumpWebBridgeTest {
 
     @Test
     fun `playVoiceRecording returns path for valid recording`() {
-        val capsule = capsule().copy(voiceRecordingPath = "/tmp/test.wav")
+        val recordingFile = File("/tmp/test_voice_recording.wav")
+        recordingFile.writeText("fake_wav_data")
+        val capsule = capsule().copy(voiceRecordingPath = recordingFile.absolutePath)
         coEvery { capsuleRepository.getById("c1") } returns capsule
         val json = JSONObject(bridge.playVoiceRecording("c1"))
         assertTrue(json.has("path"))
-        assertEquals("/tmp/test.wav", json.getString("path"))
+        assertEquals(recordingFile.absolutePath, json.getString("path"))
+        recordingFile.delete()
     }
 
     @Test
