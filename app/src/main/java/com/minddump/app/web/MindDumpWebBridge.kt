@@ -486,6 +486,31 @@ class MindDumpWebBridge @Inject constructor(
     }
 
     @JavascriptInterface
+    fun listDeletedCapsules(): String {
+        return try {
+            val result = runBlocking {
+                capsuleRepository.observeDeletedDesc().first()
+                    .map { capsuleToJson(it) }
+            }
+            JSONArray(result).toString()
+        } catch (e: Exception) {
+            Log.e(TAG, "listDeletedCapsules failed", e)
+            "[]"
+        }
+    }
+
+    @JavascriptInterface
+    fun deleteHardAllArchived(): String {
+        return try {
+            runBlocking { capsuleRepository.deleteHardAllArchived() }
+            "{}"
+        } catch (e: Exception) {
+            Log.e(TAG, "deleteHardAllArchived failed", e)
+            """{"error":"delete_failed"}"""
+        }
+    }
+
+    @JavascriptInterface
     fun getArchivedCapsulesByDate(date: String): String {
         return try {
             val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
