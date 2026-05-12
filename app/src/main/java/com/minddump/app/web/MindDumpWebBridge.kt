@@ -1,19 +1,25 @@
 package com.minddump.app.web
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import android.webkit.JavascriptInterface
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
 import com.minddump.core.data.local.CapsuleType
 import com.minddump.core.data.local.CapsuleTypeValues
+import com.minddump.core.data.local.ContentModeValues
 import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.voice.SherpaOfflineVoiceCapture
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +42,7 @@ import org.json.JSONObject
 class MindDumpWebBridge @Inject constructor(
     private val capsuleRepository: CapsuleRepository,
     private val settingsStore: TriggerSettingsStore,
+    @ApplicationContext private val context: Context,
 ) {
     /**
      * Sherpa voice capture engine. Null until the Sherpa AAR is added (Task 12).
@@ -202,6 +209,48 @@ class MindDumpWebBridge @Inject constructor(
     // =========================================================================
 
     @JavascriptInterface
+    fun replaceTodoItems(capsuleId: String, linesJson: String): String {
+        return try {
+            val lines = JSONArray(linesJson).let { arr ->
+                (0 until arr.length()).map { i ->
+                    val obj = arr.getJSONObject(i)
+                    TodoLineDraft(
+                        text = obj.optString("text", ""),
+                        isDone = obj.optBoolean("completed", false),
+                    )
+                }
+            }
+            val capsule = runBlocking { capsuleRepository.getById(capsuleId) }
+                ?: return """{"error":"capsule_not_found"}"""
+
+            val result = runBlocking {
+                capsuleRepository.replaceTodoItems(capsuleId, lines, capsule.capsuleType)
+            }
+            result.fold(
+                onSuccess = { "{}" },
+                onFailure = { e -> """{"error":"${e.message}"}""" },
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "replaceTodoItems failed", e)
+            """{"error":"${e.message}"}"""
+        }
+    }
+
+    @JavascriptInterface
+    fun toggleTodoDone(itemId: Long, isDone: Boolean): String {
+        return try {
+            val result = runBlocking { capsuleRepository.toggleTodoItemDone(itemId, isDone) }
+            result.fold(
+                onSuccess = { "{}" },
+                onFailure = { e -> """{"error":"${e.message}"}""" },
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "toggleTodoDone failed", e)
+            """{"error":"${e.message}"}"""
+        }
+    }
+
+    @JavascriptInterface
     fun addTodoItem(capsuleId: String, text: String): String {
         return try {
             val result = runBlocking {
@@ -301,6 +350,66 @@ class MindDumpWebBridge @Inject constructor(
     // =========================================================================
     // Media
     // =========================================================================
+
+    @JavascriptInterface
+    fun addMedia(capsuleId: String, uri: String, mimeType: String): String {
+        return try {
+            val ext = guessExtension(mimeType)
+            val fileName = "${UUID.randomUUID()}$ext"
+            val targetDir = File(context.filesDir, "attachments")
+            targetDir.mkdirs()
+            val targetFile = File(targetDir, fileName)
+
+            val sourceUri = Uri.parse(uri)
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                targetFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: run { targetFile.delete(); return """{"error":"cannot_read_source"}""" }
+
+            val fileUri = targetFile.toURI().toString()
+
+            val capsule = runBlocking { capsuleRepository.getById(capsuleId) }
+                ?: run { targetFile.delete(); return """{"error":"capsule_not_found"}""" }
+            if (capsule.contentMode == ContentModeValues.TODO) {
+                targetFile.delete()
+                return """{"error":"todo_mode_media_not_supported"}"""
+            }
+
+            val result = runBlocking {
+                capsuleRepository.addMedia(capsuleId, fileUri, mimeType, targetFile.length())
+            }
+            result.fold(
+                onSuccess = { item ->
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("uri", item.uri)
+                        put("mimeType", item.mimeType)
+                        put("sortOrder", item.sortOrder)
+                    }.toString()
+                },
+                onFailure = { e ->
+                    targetFile.delete()
+                    """{"error":"${e.message}"}"""
+                },
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "addMedia failed", e)
+            """{"error":"${e.message}"}"""
+        }
+    }
+
+    @JavascriptInterface
+    fun removeMedia(mediaId: Long): String {
+        return try {
+            val result = runBlocking { capsuleRepository.removeMediaItem(mediaId) }
+            result.fold(
+                onSuccess = { "{}" },
+                onFailure = { e -> """{"error":"${e.message}"}""" },
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "removeMedia failed", e)
+            """{"error":"${e.message}"}"""
+        }
+    }
 
     @JavascriptInterface
     fun pickMedia(): String {
@@ -539,5 +648,33 @@ class MindDumpWebBridge @Inject constructor(
             put("useFixedTag", settings.useFixedTag)
             put("fixedTag", settings.fixedTag)
         }
+    }
+
+    private fun guessExtension(mimeType: String): String = when {
+        mimeType.startsWith("image/") -> when {
+            mimeType.contains("jpeg") || mimeType.contains("jpg") -> ".jpg"
+            mimeType.contains("png") -> ".png"
+            mimeType.contains("gif") -> ".gif"
+            mimeType.contains("webp") -> ".webp"
+            mimeType.contains("bmp") -> ".bmp"
+            else -> ".img"
+        }
+        mimeType.startsWith("video/") -> when {
+            mimeType.contains("mp4") -> ".mp4"
+            mimeType.contains("webm") -> ".webm"
+            mimeType.contains("3gpp") -> ".3gp"
+            mimeType.contains("mkv") -> ".mkv"
+            else -> ".vid"
+        }
+        mimeType.startsWith("audio/") -> when {
+            mimeType.contains("mpeg") || mimeType.contains("mp3") -> ".mp3"
+            mimeType.contains("wav") || mimeType.contains("wave") -> ".wav"
+            mimeType.contains("ogg") || mimeType.contains("opus") -> ".ogg"
+            mimeType.contains("aac") -> ".aac"
+            mimeType.contains("flac") -> ".flac"
+            else -> ".aud"
+        }
+        mimeType.contains("pdf") -> ".pdf"
+        else -> ".bin"
     }
 }

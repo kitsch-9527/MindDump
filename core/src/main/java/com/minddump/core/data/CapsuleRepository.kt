@@ -567,6 +567,47 @@ class CapsuleRepository @Inject constructor(
     fun observeMediaItems(capsuleId: String): Flow<List<CapsuleMediaItem>> =
         mediaItemDao.observeByCapsuleId(capsuleId).map { rows -> rows.map { it.toDomain() } }
 
+    suspend fun addMedia(
+        capsuleId: String,
+        fileUri: String,
+        mimeType: String,
+        sizeBytes: Long? = null,
+    ): Result<CapsuleMediaItem> = withContext(Dispatchers.IO) {
+        val entity = capsuleDao.getById(capsuleId)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        if (entity.contentMode == ContentModeValues.TODO) {
+            return@withContext Result.failure(IllegalStateException("todo_mode_media_not_supported"))
+        }
+        try {
+            val now = System.currentTimeMillis()
+            val existingItems = mediaItemDao.listByCapsuleIdSync(capsuleId)
+            val nextSort = (existingItems.maxOfOrNull { it.sortOrder } ?: -1) + 1
+            val mediaEntity = CapsuleMediaItemEntity(
+                capsuleId = capsuleId,
+                uri = fileUri,
+                mimeType = mimeType,
+                width = null,
+                height = null,
+                sizeBytes = sizeBytes,
+                sortOrder = nextSort,
+                createdAt = now,
+                updatedAt = now,
+            )
+            val ids = mediaItemDao.insertAll(listOf(mediaEntity))
+            val createdId = ids.first()
+            val created = mediaEntity.copy(id = createdId)
+            capsuleDao.update(
+                entity.copy(
+                    updatedAt = now,
+                    syncStatus = updateSyncStatusForWrite(entity.contentMode, entity.syncStatus),
+                ),
+            )
+            Result.success(created.toDomain())
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun listMediaItemsSync(capsuleId: String): List<CapsuleMediaItem> =
         withContext(Dispatchers.IO) {
             mediaItemDao.listByCapsuleIdSync(capsuleId).map { it.toDomain() }

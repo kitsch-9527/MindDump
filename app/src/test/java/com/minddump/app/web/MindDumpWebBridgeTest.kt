@@ -1,5 +1,7 @@
 package com.minddump.app.web
 
+import android.content.ContentResolver
+import android.content.Context
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
 import com.minddump.core.domain.CapsuleMediaItem
@@ -13,6 +15,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
+import java.io.File
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -32,6 +35,8 @@ class MindDumpWebBridgeTest {
 
     private lateinit var capsuleRepository: CapsuleRepository
     private lateinit var settingsStore: TriggerSettingsStore
+    private lateinit var context: Context
+    private lateinit var contentResolver: ContentResolver
     private lateinit var bridge: MindDumpWebBridge
 
     // 2024-06-15T12:00:00Z — high noon in UTC, safe from TZ date-boundary issues
@@ -41,7 +46,11 @@ class MindDumpWebBridgeTest {
     fun setup() {
         capsuleRepository = mockk(relaxUnitFun = true)
         settingsStore = mockk(relaxUnitFun = true)
-        bridge = MindDumpWebBridge(capsuleRepository, settingsStore)
+        contentResolver = mockk(relaxUnitFun = true)
+        context = mockk(relaxUnitFun = true)
+        every { context.contentResolver } returns contentResolver
+        every { context.filesDir } returns File(System.getProperty("java.io.tmpdir") ?: "/tmp")
+        bridge = MindDumpWebBridge(capsuleRepository, settingsStore, context)
     }
 
     @After
@@ -687,6 +696,170 @@ class MindDumpWebBridgeTest {
     fun `getArchivedCapsulesByDate returns empty array on error`() {
         every { capsuleRepository.observeDeletedDesc() } throws RuntimeException("fail")
         assertEquals("[]", bridge.getArchivedCapsulesByDate("2024-06-15"))
+    }
+
+    // ======================================================================
+    // replaceTodoItems — batch replace via JSON array
+    // ======================================================================
+
+    @Test
+    fun `replaceTodoItems parses JSON array and replaces all items`() {
+        val linesJson = """[{"text":"Task A","completed":false},{"text":"Task B","completed":true}]"""
+        val capsule = capsule(id = "c1", capsuleType = "TODO")
+        coEvery { capsuleRepository.getById("c1") } returns capsule
+        coEvery { capsuleRepository.replaceTodoItems(eq("c1"), any<List<TodoLineDraft>>(), eq("TODO")) } returns
+            Result.success(Unit)
+
+        assertEquals("{}", bridge.replaceTodoItems("c1", linesJson))
+        coVerify {
+            capsuleRepository.replaceTodoItems(eq("c1"), match { lines ->
+                lines.size == 2 && lines[0].text == "Task A" && !lines[0].isDone &&
+                    lines[1].text == "Task B" && lines[1].isDone
+            }, eq("TODO"))
+        }
+    }
+
+    @Test
+    fun `replaceTodoItems returns error for missing capsule`() {
+        coEvery { capsuleRepository.getById("missing") } returns null
+        val result = bridge.replaceTodoItems("missing", "[]")
+        assertTrue(result.contains("capsule_not_found"))
+    }
+
+    @Test
+    fun `replaceTodoItems returns error on repository failure`() {
+        val linesJson = """[{"text":"Task","completed":false}]"""
+        coEvery { capsuleRepository.getById("c1") } returns capsule(id = "c1")
+        coEvery { capsuleRepository.replaceTodoItems(any(), any(), any()) } returns
+            Result.failure(Exception("replace_failed"))
+
+        val result = bridge.replaceTodoItems("c1", linesJson)
+        assertTrue(result.contains("replace_failed"))
+    }
+
+    @Test
+    fun `replaceTodoItems returns error on invalid JSON`() {
+        val result = bridge.replaceTodoItems("c1", "not json")
+        assertTrue(result.contains("error"))
+    }
+
+    // ======================================================================
+    // toggleTodoDone — toggle by item ID
+    // ======================================================================
+
+    @Test
+    fun `toggleTodoDone calls toggleTodoItemDone with correct params`() {
+        coEvery { capsuleRepository.toggleTodoItemDone(itemId = 42L, isDone = true) } returns
+            Result.success(Unit)
+
+        assertEquals("{}", bridge.toggleTodoDone(42L, true))
+        coVerify { capsuleRepository.toggleTodoItemDone(itemId = 42L, isDone = true) }
+    }
+
+    @Test
+    fun `toggleTodoDone returns error on repository failure`() {
+        coEvery { capsuleRepository.toggleTodoItemDone(itemId = 99L, isDone = true) } returns
+            Result.failure(IllegalStateException("todo_item_not_found:99"))
+
+        val result = bridge.toggleTodoDone(99L, true)
+        assertTrue(result.contains("todo_item_not_found"))
+    }
+
+    // ======================================================================
+    // addMedia — file copy + DB insert
+    // ======================================================================
+
+    @Test
+    fun `addMedia copies file from source URI and inserts media record`() {
+        val tempDir = File(System.getProperty("java.io.tmpdir") ?: "/tmp", "addMediaTest")
+        tempDir.mkdirs()
+        val sourceFile = File(tempDir, "test_image.jpg")
+        sourceFile.writeText("fake_image_data")
+        val sourceUriStr = sourceFile.toURI().toString()
+
+        every { context.contentResolver.openInputStream(any()) } returns
+            sourceFile.inputStream()
+
+        val capsule = capsule(id = "c1", capsuleType = "FLASH")
+        coEvery { capsuleRepository.getById("c1") } returns capsule
+        coEvery {
+            capsuleRepository.addMedia(
+                eq("c1"),
+                any(),
+                eq("image/jpeg"),
+                any(),
+            )
+        } returns Result.success(
+            CapsuleMediaItem(
+                id = 100L,
+                capsuleId = "c1",
+                uri = "file://${tempDir.absolutePath}/attachments/uuid.jpg",
+                mimeType = "image/jpeg",
+                width = null,
+                height = null,
+                sizeBytes = sourceFile.length(),
+                sortOrder = 0,
+                createdAt = 0L,
+                updatedAt = 0L,
+            ),
+        )
+
+        val resultJson = bridge.addMedia("c1", sourceUriStr, "image/jpeg")
+        val json = JSONObject(resultJson)
+
+        assertEquals(100L, json.getLong("id"))
+        assertEquals("image/jpeg", json.getString("mimeType"))
+        assertTrue(json.has("uri"))
+        assertTrue(json.has("sortOrder"))
+
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `addMedia returns error for missing capsule`() {
+        val tempDir = File(System.getProperty("java.io.tmpdir") ?: "/tmp", "addMediaMissingTest")
+        tempDir.mkdirs()
+        val sourceFile = File(tempDir, "test.jpg")
+        sourceFile.writeText("data")
+        val sourceUriStr = sourceFile.toURI().toString()
+
+        every { context.contentResolver.openInputStream(any()) } returns
+            sourceFile.inputStream()
+        coEvery { capsuleRepository.getById("missing") } returns null
+
+        val result = bridge.addMedia("missing", sourceUriStr, "image/jpeg")
+        assertTrue(result.contains("capsule_not_found"))
+
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun `addMedia returns error when source URI cannot be read`() {
+        every { context.contentResolver.openInputStream(any()) } returns null
+
+        val result = bridge.addMedia("c1", "file:///nonexistent/path.jpg", "image/jpeg")
+        assertTrue(result.contains("cannot_read_source"))
+    }
+
+    // ======================================================================
+    // removeMedia — remove by media ID
+    // ======================================================================
+
+    @Test
+    fun `removeMedia calls removeMediaItem with correct id`() {
+        coEvery { capsuleRepository.removeMediaItem(100L) } returns Result.success(Unit)
+
+        assertEquals("{}", bridge.removeMedia(100L))
+        coVerify { capsuleRepository.removeMediaItem(100L) }
+    }
+
+    @Test
+    fun `removeMedia returns error on repository failure`() {
+        coEvery { capsuleRepository.removeMediaItem(999L) } returns
+            Result.failure(IllegalStateException("media_item_not_found:999"))
+
+        val result = bridge.removeMedia(999L)
+        assertTrue(result.contains("media_item_not_found"))
     }
 
     // ======================================================================
