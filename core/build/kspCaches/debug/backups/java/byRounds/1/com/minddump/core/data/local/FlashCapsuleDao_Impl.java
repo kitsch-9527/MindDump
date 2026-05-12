@@ -610,7 +610,7 @@ public final class FlashCapsuleDao_Impl implements FlashCapsuleDao {
     final String _sql = "\n"
             + "        SELECT * FROM flash_capsules\n"
             + "        WHERE deletedAt IS NULL\n"
-            + "        ORDER BY isPinned DESC, updatedAt DESC\n"
+            + "        ORDER BY isPinned DESC, createdAt DESC\n"
             + "        ";
     final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 0);
     return CoroutinesRoom.createFlow(__db, false, new String[] {"flash_capsules"}, new Callable<List<FlashCapsuleEntity>>() {

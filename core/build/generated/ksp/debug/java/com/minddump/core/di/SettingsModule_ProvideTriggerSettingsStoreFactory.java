@@ -1,6 +1,7 @@
 package com.minddump.core.di;
 
-import com.minddump.core.data.local.TriggerSettingsDao;
+import androidx.datastore.core.DataStore;
+import androidx.datastore.preferences.core.Preferences;
 import com.minddump.core.settings.TriggerSettingsStore;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Factory;
@@ -27,24 +28,24 @@ import javax.inject.Provider;
     "nullness:initialization.field.uninitialized"
 })
 public final class SettingsModule_ProvideTriggerSettingsStoreFactory implements Factory<TriggerSettingsStore> {
-  private final Provider<TriggerSettingsDao> daoProvider;
+  private final Provider<DataStore<Preferences>> dataStoreProvider;
 
   public SettingsModule_ProvideTriggerSettingsStoreFactory(
-      Provider<TriggerSettingsDao> daoProvider) {
-    this.daoProvider = daoProvider;
+      Provider<DataStore<Preferences>> dataStoreProvider) {
+    this.dataStoreProvider = dataStoreProvider;
   }
 
   @Override
   public TriggerSettingsStore get() {
-    return provideTriggerSettingsStore(daoProvider.get());
+    return provideTriggerSettingsStore(dataStoreProvider.get());
   }
 
   public static SettingsModule_ProvideTriggerSettingsStoreFactory create(
-      Provider<TriggerSettingsDao> daoProvider) {
-    return new SettingsModule_ProvideTriggerSettingsStoreFactory(daoProvider);
+      Provider<DataStore<Preferences>> dataStoreProvider) {
+    return new SettingsModule_ProvideTriggerSettingsStoreFactory(dataStoreProvider);
   }
 
-  public static TriggerSettingsStore provideTriggerSettingsStore(TriggerSettingsDao dao) {
-    return Preconditions.checkNotNullFromProvides(SettingsModule.INSTANCE.provideTriggerSettingsStore(dao));
+  public static TriggerSettingsStore provideTriggerSettingsStore(DataStore<Preferences> dataStore) {
+    return Preconditions.checkNotNullFromProvides(SettingsModule.INSTANCE.provideTriggerSettingsStore(dataStore));
   }
 }

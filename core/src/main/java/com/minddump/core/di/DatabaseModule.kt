@@ -7,7 +7,6 @@ import com.minddump.core.data.local.MindDumpDatabase
 import com.minddump.core.data.local.PendingRemoteDeletionDao
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.TodoItemDao
-import com.minddump.core.data.local.TriggerSettingsDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -49,8 +48,4 @@ object DatabaseModule {
     fun provideReminderDao(database: MindDumpDatabase): ReminderDao =
         database.reminderDao()
 
-    @Provides
-    @Singleton
-    fun provideTriggerSettingsDao(database: MindDumpDatabase): TriggerSettingsDao =
-        database.triggerSettingsDao()
 }

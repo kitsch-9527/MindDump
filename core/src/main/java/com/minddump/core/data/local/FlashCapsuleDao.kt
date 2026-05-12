@@ -33,7 +33,7 @@ interface FlashCapsuleDao {
         """
         SELECT * FROM flash_capsules
         WHERE deletedAt IS NULL
-        ORDER BY isPinned DESC, updatedAt DESC
+        ORDER BY isPinned DESC, createdAt DESC
         """,
     )
     fun observeActiveDesc(): Flow<List<FlashCapsuleEntity>>

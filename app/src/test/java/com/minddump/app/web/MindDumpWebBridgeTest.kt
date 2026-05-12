@@ -398,6 +398,52 @@ class MindDumpWebBridgeTest {
     }
 
     // ======================================================================
+    // CapsuleType mapping (Web color name ↔ Core semantic name)
+    // ======================================================================
+
+    @Test
+    fun `saveCapsule maps WEB color name to core semantic name via insertNew`() {
+        val payload = """{"content":"Red capsule","capsuleType":"RED"}"""
+        coEvery {
+            capsuleRepository.insertNew(
+                rawContent = "Red capsule",
+                capsuleType = "IMPORTANT",
+                inputMethod = "manual",
+                source = "web",
+            )
+        } returns Result.success("mapped_id")
+
+        assertEquals("""{"id":"mapped_id"}""", bridge.saveCapsule(payload))
+        coVerify {
+            capsuleRepository.insertNew(any(), capsuleType = "IMPORTANT", any(), any())
+        }
+    }
+
+    @Test
+    fun `saveCapsule maps PURPLE to INSPIRATION`() {
+        coEvery {
+            capsuleRepository.insertNew(
+                rawContent = "Purple note", capsuleType = "INSPIRATION",
+                inputMethod = "manual", source = "web",
+            )
+        } returns Result.success("p_id")
+
+        assertEquals("""{"id":"p_id"}""", bridge.saveCapsule("""{"content":"Purple note","capsuleType":"PURPLE"}"""))
+    }
+
+    @Test
+    fun `getCapsuleDates maps filter color name to semantic type`() {
+        // The filter uses mapCapsuleType to convert WEB color to core semantic name
+        every { capsuleRepository.observeActiveDesc() } returns flowOf(
+            listOf(
+                capsule(id = "1", capsuleType = "IMPORTANT", createdAt = fixedNow),
+            ),
+        )
+        val arr = JSONArray(bridge.getCapsuleDates("""{"type":"RED"}"""))
+        assertEquals(1, arr.length())
+    }
+
+    // ======================================================================
     // Todo items
     // ======================================================================
 
@@ -511,9 +557,9 @@ class MindDumpWebBridgeTest {
         every { capsuleRepository.observeMediaItems("c1") } returns flowOf(
             listOf(
                 CapsuleMediaItem(id = 100L, capsuleId = "c1", uri = "file:///a.jpg", mimeType = "image/jpeg",
-                    width = null, height = null, sizeBytes = null, sortOrder = 0),
+                    width = null, height = null, sizeBytes = null, sortOrder = 0, createdAt = 0L, updatedAt = 0L),
                 CapsuleMediaItem(id = 101L, capsuleId = "c1", uri = "file:///b.jpg", mimeType = "image/jpeg",
-                    width = null, height = null, sizeBytes = null, sortOrder = 1),
+                    width = null, height = null, sizeBytes = null, sortOrder = 1, createdAt = 0L, updatedAt = 0L),
             ),
         )
         coEvery { capsuleRepository.removeMediaItem(101L) } returns Result.success(Unit)

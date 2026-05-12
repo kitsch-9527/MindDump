@@ -1,6 +1,7 @@
 package com.minddump.core.di
 
-import com.minddump.core.data.local.TriggerSettingsDao
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.trigger.data.TriggerRouterImpl
 import com.minddump.core.trigger.data.VolumeKeyTriggerManager
@@ -18,8 +19,8 @@ object SettingsModule {
 
     @Provides
     @Singleton
-    fun provideTriggerSettingsStore(dao: TriggerSettingsDao): TriggerSettingsStore =
-        TriggerSettingsStore(dao)
+    fun provideTriggerSettingsStore(dataStore: DataStore<Preferences>): TriggerSettingsStore =
+        TriggerSettingsStore(dataStore)
 
     @Provides
     @Singleton

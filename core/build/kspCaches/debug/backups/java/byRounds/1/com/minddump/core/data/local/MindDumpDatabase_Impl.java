@@ -37,12 +37,10 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
 
   private volatile ReminderDao _reminderDao;
 
-  private volatile TriggerSettingsDao _triggerSettingsDao;
-
   @Override
   @NonNull
   protected SupportSQLiteOpenHelper createOpenHelper(@NonNull final DatabaseConfiguration config) {
-    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(4) {
+    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(5) {
       @Override
       public void createAllTables(@NonNull final SupportSQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `flash_capsules` (`id` TEXT NOT NULL, `content` TEXT NOT NULL, `capsuleType` TEXT NOT NULL, `inputMethod` TEXT NOT NULL, `source` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `deletedAt` INTEGER, `syncStatus` TEXT NOT NULL, `contentMode` TEXT NOT NULL, `voiceRecordingPath` TEXT, `isPinned` INTEGER NOT NULL, `isFavorite` INTEGER NOT NULL, `tags` TEXT, `attributionSource` TEXT, PRIMARY KEY(`id`))");
@@ -60,9 +58,8 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_reminders_capsuleId` ON `capsule_reminders` (`capsuleId`)");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_reminders_remindAtMillis` ON `capsule_reminders` (`remindAtMillis`)");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_capsule_reminders_status` ON `capsule_reminders` (`status`)");
-        db.execSQL("CREATE TABLE IF NOT EXISTS `trigger_settings` (`id` INTEGER NOT NULL, `isVolumeTriggerEnabled` INTEGER NOT NULL, `longPressThresholdMs` INTEGER NOT NULL, `volumeTriggerKey` TEXT NOT NULL, `volumeHoldAutorecordArmMs` INTEGER NOT NULL, `autoCleanupImages` INTEGER NOT NULL, `showSmartSidebarHandle` INTEGER NOT NULL, `enableFnsSync` INTEGER NOT NULL, `fnsServerUrl` TEXT NOT NULL, `fnsVault` TEXT NOT NULL, `fnsToken` TEXT NOT NULL, `syncMode` TEXT NOT NULL, `notePathPrefix` TEXT NOT NULL, `fnsClientDeviceName` TEXT NOT NULL, `fnsAutoSyncOnHomeOpen` INTEGER NOT NULL, `fnsAutoSyncOnEditorOpen` INTEGER NOT NULL, `fnsPeriodicPullIntervalMinutes` INTEGER NOT NULL, `multiFileFormat` TEXT NOT NULL, `enableTagsInFrontmatter` INTEGER NOT NULL, `useFixedTag` INTEGER NOT NULL, `fixedTag` TEXT NOT NULL, PRIMARY KEY(`id`))");
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)");
-        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5a02e65b308fa1e43181f5f83a651974')");
+        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a76e373f0f7ed40dc4ecd301d1ec4267')");
       }
 
       @Override
@@ -72,7 +69,6 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
         db.execSQL("DROP TABLE IF EXISTS `capsule_media_items`");
         db.execSQL("DROP TABLE IF EXISTS `pending_remote_deletions`");
         db.execSQL("DROP TABLE IF EXISTS `capsule_reminders`");
-        db.execSQL("DROP TABLE IF EXISTS `trigger_settings`");
         final List<? extends RoomDatabase.Callback> _callbacks = mCallbacks;
         if (_callbacks != null) {
           for (RoomDatabase.Callback _callback : _callbacks) {
@@ -224,40 +220,9 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
                   + " Expected:\n" + _infoCapsuleReminders + "\n"
                   + " Found:\n" + _existingCapsuleReminders);
         }
-        final HashMap<String, TableInfo.Column> _columnsTriggerSettings = new HashMap<String, TableInfo.Column>(21);
-        _columnsTriggerSettings.put("id", new TableInfo.Column("id", "INTEGER", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("isVolumeTriggerEnabled", new TableInfo.Column("isVolumeTriggerEnabled", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("longPressThresholdMs", new TableInfo.Column("longPressThresholdMs", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("volumeTriggerKey", new TableInfo.Column("volumeTriggerKey", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("volumeHoldAutorecordArmMs", new TableInfo.Column("volumeHoldAutorecordArmMs", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("autoCleanupImages", new TableInfo.Column("autoCleanupImages", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("showSmartSidebarHandle", new TableInfo.Column("showSmartSidebarHandle", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("enableFnsSync", new TableInfo.Column("enableFnsSync", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fnsServerUrl", new TableInfo.Column("fnsServerUrl", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fnsVault", new TableInfo.Column("fnsVault", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fnsToken", new TableInfo.Column("fnsToken", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("syncMode", new TableInfo.Column("syncMode", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("notePathPrefix", new TableInfo.Column("notePathPrefix", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fnsClientDeviceName", new TableInfo.Column("fnsClientDeviceName", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fnsAutoSyncOnHomeOpen", new TableInfo.Column("fnsAutoSyncOnHomeOpen", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fnsAutoSyncOnEditorOpen", new TableInfo.Column("fnsAutoSyncOnEditorOpen", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fnsPeriodicPullIntervalMinutes", new TableInfo.Column("fnsPeriodicPullIntervalMinutes", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("multiFileFormat", new TableInfo.Column("multiFileFormat", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("enableTagsInFrontmatter", new TableInfo.Column("enableTagsInFrontmatter", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("useFixedTag", new TableInfo.Column("useFixedTag", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        _columnsTriggerSettings.put("fixedTag", new TableInfo.Column("fixedTag", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
-        final HashSet<TableInfo.ForeignKey> _foreignKeysTriggerSettings = new HashSet<TableInfo.ForeignKey>(0);
-        final HashSet<TableInfo.Index> _indicesTriggerSettings = new HashSet<TableInfo.Index>(0);
-        final TableInfo _infoTriggerSettings = new TableInfo("trigger_settings", _columnsTriggerSettings, _foreignKeysTriggerSettings, _indicesTriggerSettings);
-        final TableInfo _existingTriggerSettings = TableInfo.read(db, "trigger_settings");
-        if (!_infoTriggerSettings.equals(_existingTriggerSettings)) {
-          return new RoomOpenHelper.ValidationResult(false, "trigger_settings(com.minddump.core.data.local.TriggerSettingsEntity).\n"
-                  + " Expected:\n" + _infoTriggerSettings + "\n"
-                  + " Found:\n" + _existingTriggerSettings);
-        }
         return new RoomOpenHelper.ValidationResult(true, null);
       }
-    }, "5a02e65b308fa1e43181f5f83a651974", "e0caba525573975e87e673fd0192665d");
+    }, "a76e373f0f7ed40dc4ecd301d1ec4267", "738b65ab603e84e30043c22d59a263d4");
     final SupportSQLiteOpenHelper.Configuration _sqliteConfig = SupportSQLiteOpenHelper.Configuration.builder(config.context).name(config.name).callback(_openCallback).build();
     final SupportSQLiteOpenHelper _helper = config.sqliteOpenHelperFactory.create(_sqliteConfig);
     return _helper;
@@ -268,7 +233,7 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
   protected InvalidationTracker createInvalidationTracker() {
     final HashMap<String, String> _shadowTablesMap = new HashMap<String, String>(0);
     final HashMap<String, Set<String>> _viewTables = new HashMap<String, Set<String>>(0);
-    return new InvalidationTracker(this, _shadowTablesMap, _viewTables, "flash_capsules","capsule_todo_items","capsule_media_items","pending_remote_deletions","capsule_reminders","trigger_settings");
+    return new InvalidationTracker(this, _shadowTablesMap, _viewTables, "flash_capsules","capsule_todo_items","capsule_media_items","pending_remote_deletions","capsule_reminders");
   }
 
   @Override
@@ -289,7 +254,6 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
       _db.execSQL("DELETE FROM `capsule_media_items`");
       _db.execSQL("DELETE FROM `pending_remote_deletions`");
       _db.execSQL("DELETE FROM `capsule_reminders`");
-      _db.execSQL("DELETE FROM `trigger_settings`");
       super.setTransactionSuccessful();
     } finally {
       super.endTransaction();
@@ -312,7 +276,6 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
     _typeConvertersMap.put(CapsuleMediaItemDao.class, CapsuleMediaItemDao_Impl.getRequiredConverters());
     _typeConvertersMap.put(PendingRemoteDeletionDao.class, PendingRemoteDeletionDao_Impl.getRequiredConverters());
     _typeConvertersMap.put(ReminderDao.class, ReminderDao_Impl.getRequiredConverters());
-    _typeConvertersMap.put(TriggerSettingsDao.class, TriggerSettingsDao_Impl.getRequiredConverters());
     return _typeConvertersMap;
   }
 
@@ -397,20 +360,6 @@ public final class MindDumpDatabase_Impl extends MindDumpDatabase {
           _reminderDao = new ReminderDao_Impl(this);
         }
         return _reminderDao;
-      }
-    }
-  }
-
-  @Override
-  public TriggerSettingsDao triggerSettingsDao() {
-    if (_triggerSettingsDao != null) {
-      return _triggerSettingsDao;
-    } else {
-      synchronized(this) {
-        if(_triggerSettingsDao == null) {
-          _triggerSettingsDao = new TriggerSettingsDao_Impl(this);
-        }
-        return _triggerSettingsDao;
       }
     }
   }

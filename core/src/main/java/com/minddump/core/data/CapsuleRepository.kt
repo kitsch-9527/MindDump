@@ -1032,6 +1032,8 @@ private fun CapsuleMediaItemEntity.toDomain(): CapsuleMediaItem = CapsuleMediaIt
     sizeBytes = sizeBytes,
     sortOrder = sortOrder,
     remotePath = remotePath,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
 )
 
 private fun trimmedNonBlankContent(raw: String): String? {

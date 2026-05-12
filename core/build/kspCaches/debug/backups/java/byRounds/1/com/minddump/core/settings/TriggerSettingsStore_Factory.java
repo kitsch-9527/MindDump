@@ -1,6 +1,7 @@
 package com.minddump.core.settings;
 
-import com.minddump.core.data.local.TriggerSettingsDao;
+import androidx.datastore.core.DataStore;
+import androidx.datastore.preferences.core.Preferences;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Factory;
 import dagger.internal.QualifierMetadata;
@@ -25,22 +26,23 @@ import javax.inject.Provider;
     "nullness:initialization.field.uninitialized"
 })
 public final class TriggerSettingsStore_Factory implements Factory<TriggerSettingsStore> {
-  private final Provider<TriggerSettingsDao> daoProvider;
+  private final Provider<DataStore<Preferences>> dataStoreProvider;
 
-  public TriggerSettingsStore_Factory(Provider<TriggerSettingsDao> daoProvider) {
-    this.daoProvider = daoProvider;
+  public TriggerSettingsStore_Factory(Provider<DataStore<Preferences>> dataStoreProvider) {
+    this.dataStoreProvider = dataStoreProvider;
   }
 
   @Override
   public TriggerSettingsStore get() {
-    return newInstance(daoProvider.get());
+    return newInstance(dataStoreProvider.get());
   }
 
-  public static TriggerSettingsStore_Factory create(Provider<TriggerSettingsDao> daoProvider) {
-    return new TriggerSettingsStore_Factory(daoProvider);
+  public static TriggerSettingsStore_Factory create(
+      Provider<DataStore<Preferences>> dataStoreProvider) {
+    return new TriggerSettingsStore_Factory(dataStoreProvider);
   }
 
-  public static TriggerSettingsStore newInstance(TriggerSettingsDao dao) {
-    return new TriggerSettingsStore(dao);
+  public static TriggerSettingsStore newInstance(DataStore<Preferences> dataStore) {
+    return new TriggerSettingsStore(dataStore);
   }
 }
