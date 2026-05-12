@@ -10,6 +10,9 @@ import com.minddump.core.domain.TodoItem
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.settings.VolumeTriggerKey
+import com.minddump.service.settings.AccessibilityStatusChecker
+import com.minddump.service.settings.AutostartPermissionHelper
+import com.minddump.service.settings.OverlayPermissionHelper
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -37,6 +40,7 @@ class MindDumpWebBridgeTest {
     private lateinit var settingsStore: TriggerSettingsStore
     private lateinit var context: Context
     private lateinit var contentResolver: ContentResolver
+    private lateinit var accessibilityStatusChecker: AccessibilityStatusChecker
     private lateinit var bridge: MindDumpWebBridge
 
     // 2024-06-15T12:00:00Z — high noon in UTC, safe from TZ date-boundary issues
@@ -48,9 +52,11 @@ class MindDumpWebBridgeTest {
         settingsStore = mockk(relaxUnitFun = true)
         contentResolver = mockk(relaxUnitFun = true)
         context = mockk(relaxUnitFun = true)
+        accessibilityStatusChecker = mockk(relaxUnitFun = true)
         every { context.contentResolver } returns contentResolver
         every { context.filesDir } returns File(System.getProperty("java.io.tmpdir") ?: "/tmp")
-        bridge = MindDumpWebBridge(capsuleRepository, settingsStore, context)
+        every { context.packageName } returns "com.minddump.app"
+        bridge = MindDumpWebBridge(capsuleRepository, settingsStore, context, accessibilityStatusChecker)
     }
 
     @After

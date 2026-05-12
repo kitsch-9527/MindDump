@@ -3,6 +3,7 @@ interface SettingsJson {
   longPressThresholdMs: number
   volumeTriggerKey: 'volume_down' | 'volume_up'
   volumeHoldAutorecordArmMs: number
+  autoCleanupImages: boolean
   showSmartSidebarHandle: boolean
   enableFnsSync: boolean
   fnsServerUrl: string
@@ -41,6 +42,12 @@ interface AndroidBridge {
   getAppSettings(): string;
   getSettings(): string;
   updateSettings(json: string): string;
+  checkOverlayPermission(): string;
+  requestOverlayPermission(): void;
+  checkAccessibilityService(): string;
+  openAccessibilitySettings(): void;
+  checkAutostartPermission(): string;
+  requestAutostartPermission(): void;
 }
 
 type EventCallback = (payload: any) => void;
@@ -164,5 +171,29 @@ export const Native = {
 
   async updateSettings(json: Partial<SettingsJson>): Promise<void> {
     call<void>("updateSettings", JSON.stringify(json));
+  },
+
+  checkOverlayPermission(): boolean {
+    return call<boolean>("checkOverlayPermission");
+  },
+
+  requestOverlayPermission(): void {
+    call<void>("requestOverlayPermission");
+  },
+
+  checkAccessibilityService(): boolean {
+    return call<boolean>("checkAccessibilityService");
+  },
+
+  openAccessibilitySettings(): void {
+    call<void>("openAccessibilitySettings");
+  },
+
+  checkAutostartPermission(): boolean {
+    return call<boolean>("checkAutostartPermission");
+  },
+
+  requestAutostartPermission(): void {
+    call<void>("requestAutostartPermission");
   },
 };

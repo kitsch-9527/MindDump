@@ -1,7 +1,9 @@
 package com.minddump.app.web
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.util.Log
 import android.webkit.JavascriptInterface
 import com.minddump.core.data.CapsuleRepository
@@ -14,6 +16,9 @@ import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.voice.SherpaOfflineVoiceCapture
+import com.minddump.service.settings.AccessibilityStatusChecker
+import com.minddump.service.settings.AutostartPermissionHelper
+import com.minddump.service.settings.OverlayPermissionHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -43,6 +48,7 @@ class MindDumpWebBridge @Inject constructor(
     private val capsuleRepository: CapsuleRepository,
     private val settingsStore: TriggerSettingsStore,
     @ApplicationContext private val context: Context,
+    private val accessibilityStatusChecker: AccessibilityStatusChecker,
 ) {
     /**
      * Sherpa voice capture engine. Null until the Sherpa AAR is added (Task 12).
@@ -540,6 +546,75 @@ class MindDumpWebBridge @Inject constructor(
     fun stopVoiceCapture(): String {
         sherpaVoiceCapture?.stopRecording()
         return "{}"
+    }
+
+    // =========================================================================
+    // Permission check & request methods
+    // =========================================================================
+
+    @JavascriptInterface
+    fun checkOverlayPermission(): String {
+        return (try {
+            OverlayPermissionHelper.canDrawOverlays(context)
+        } catch (e: Exception) {
+            Log.e(TAG, "checkOverlayPermission failed", e)
+            false
+        }).toString()
+    }
+
+    @JavascriptInterface
+    fun requestOverlayPermission() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "requestOverlayPermission failed", e)
+        }
+    }
+
+    @JavascriptInterface
+    fun checkAccessibilityService(): String {
+        return (try {
+            accessibilityStatusChecker.isServiceEnabled()
+        } catch (e: Exception) {
+            Log.e(TAG, "checkAccessibilityService failed", e)
+            false
+        }).toString()
+    }
+
+    @JavascriptInterface
+    fun openAccessibilitySettings() {
+        try {
+            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "openAccessibilitySettings failed", e)
+        }
+    }
+
+    @JavascriptInterface
+    fun checkAutostartPermission(): String {
+        return (try {
+            val result = AutostartPermissionHelper.check(context)
+            result.status.name == "LIKELY_ALLOWED"
+        } catch (e: Exception) {
+            Log.e(TAG, "checkAutostartPermission failed", e)
+            false
+        }).toString()
+    }
+
+    @JavascriptInterface
+    fun requestAutostartPermission() {
+        try {
+            AutostartPermissionHelper.openAutostartSettings(context)
+        } catch (e: Exception) {
+            Log.e(TAG, "requestAutostartPermission failed", e)
+        }
     }
 
     // =========================================================================
