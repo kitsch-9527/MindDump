@@ -4,7 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
@@ -13,12 +12,14 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.content.Intent
 import com.minddump.core.settings.DEFAULT_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.settings.MAX_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.settings.MIN_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.settings.VolumeTriggerKey
 import com.minddump.core.trigger.data.VolumeKeyTriggerManager
+import com.minddump.service.overlay.FlashNoteOverlayActivity
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
@@ -233,36 +234,35 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Stub: CapsuleOverlayController will be integrated in Task 8 to show an in-process overlay.
-     * For now, launch the app's main activity via package manager as a fallback.
+     * Launch the FlashNoteOverlayActivity (translucent floating overlay) as the
+     * primary trigger target. Falls back to a wake notification if the activity
+     * cannot be started (e.g. app is in the background).
+     *
+     * When volumeHoldAutorecordArmMs > 0, also passes hold-to-talk extras so the
+     * overlay can auto-start voice capture after the arm delay.
      */
     private fun launchInputCard(traceId: String) {
         val resolvedTraceId = traceId.ifBlank { UUID.randomUUID().toString() }
-        // TODO(Task 8): Replace with CapsuleOverlayController integration
-        launchMainActivity(resolvedTraceId)
-    }
-
-    /** Fallback when the accessibility overlay capsule cannot be shown (API or ROM). */
-    private fun launchMainActivity(traceId: String) {
-        val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+        val intent = Intent(this, FlashNoteOverlayActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_VOLUME_KEY)
-            putExtra(EXTRA_TRIGGER_TRACE_ID, traceId)
-        }
-        if (intent == null) {
-            Log.w(TAG, "launch_main_activity_failed traceId=$traceId; showing fallback notification")
-            TriggerNotificationEntry.showWakeFallback(this, traceId)
-            return
+            putExtra(EXTRA_TRIGGER_TRACE_ID, resolvedTraceId)
+            if (volumeHoldAutorecordArmMs > 0L) {
+                putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, volumeHoldAutorecordArmMs)
+                val sessionId = VolumeHoldVoiceNotifier.allocateSessionForLaunch()
+                putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, sessionId)
+                putExtra(EXTRA_VOLUME_HOLD_VOICE, true)
+            }
         }
         try {
-            Log.i(TAG, "launch_main_activity_start traceId=$traceId")
+            Log.i(TAG, "launch_flashnote_overlay start traceId=$resolvedTraceId")
             startActivity(intent)
-            scheduleWakeFallbackCheck(traceId)
+            scheduleWakeFallbackCheck(resolvedTraceId)
         } catch (_: Exception) {
-            Log.w(TAG, "launch_main_activity_failed traceId=$traceId; showing fallback notification")
-            TriggerNotificationEntry.showWakeFallback(this, traceId)
+            Log.w(TAG, "launch_flashnote_overlay_failed traceId=$resolvedTraceId; showing fallback")
+            TriggerNotificationEntry.showWakeFallback(this, resolvedTraceId)
         }
     }
 
