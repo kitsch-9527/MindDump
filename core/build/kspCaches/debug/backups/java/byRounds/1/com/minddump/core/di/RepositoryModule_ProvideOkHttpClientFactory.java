@@ -1,11 +1,13 @@
 package com.minddump.core.di;
 
+import com.minddump.core.sync.ws.FnsWebSocketSecExtensionsSanitizerInterceptor;
 import dagger.internal.DaggerGenerated;
 import dagger.internal.Factory;
 import dagger.internal.Preconditions;
 import dagger.internal.QualifierMetadata;
 import dagger.internal.ScopeMetadata;
 import javax.annotation.processing.Generated;
+import javax.inject.Provider;
 import okhttp3.OkHttpClient;
 
 @ScopeMetadata("javax.inject.Singleton")
@@ -25,20 +27,25 @@ import okhttp3.OkHttpClient;
     "nullness:initialization.field.uninitialized"
 })
 public final class RepositoryModule_ProvideOkHttpClientFactory implements Factory<OkHttpClient> {
+  private final Provider<FnsWebSocketSecExtensionsSanitizerInterceptor> secExtensionsSanitizerProvider;
+
+  public RepositoryModule_ProvideOkHttpClientFactory(
+      Provider<FnsWebSocketSecExtensionsSanitizerInterceptor> secExtensionsSanitizerProvider) {
+    this.secExtensionsSanitizerProvider = secExtensionsSanitizerProvider;
+  }
+
   @Override
   public OkHttpClient get() {
-    return provideOkHttpClient();
+    return provideOkHttpClient(secExtensionsSanitizerProvider.get());
   }
 
-  public static RepositoryModule_ProvideOkHttpClientFactory create() {
-    return InstanceHolder.INSTANCE;
+  public static RepositoryModule_ProvideOkHttpClientFactory create(
+      Provider<FnsWebSocketSecExtensionsSanitizerInterceptor> secExtensionsSanitizerProvider) {
+    return new RepositoryModule_ProvideOkHttpClientFactory(secExtensionsSanitizerProvider);
   }
 
-  public static OkHttpClient provideOkHttpClient() {
-    return Preconditions.checkNotNullFromProvides(RepositoryModule.INSTANCE.provideOkHttpClient());
-  }
-
-  private static final class InstanceHolder {
-    private static final RepositoryModule_ProvideOkHttpClientFactory INSTANCE = new RepositoryModule_ProvideOkHttpClientFactory();
+  public static OkHttpClient provideOkHttpClient(
+      FnsWebSocketSecExtensionsSanitizerInterceptor secExtensionsSanitizer) {
+    return Preconditions.checkNotNullFromProvides(RepositoryModule.INSTANCE.provideOkHttpClient(secExtensionsSanitizer));
   }
 }

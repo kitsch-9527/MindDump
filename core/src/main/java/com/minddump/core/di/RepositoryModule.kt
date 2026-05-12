@@ -13,6 +13,7 @@ import com.minddump.core.sync.core.FnsFileSyncCursorStore
 import com.minddump.core.sync.core.FnsNoteSyncCursorStore
 import com.minddump.core.sync.core.FnsRealtimeSyncScheduler
 import com.minddump.core.sync.core.FnsSyncOrchestrator
+import com.minddump.core.sync.ws.FnsWebSocketSecExtensionsSanitizerInterceptor
 import com.minddump.core.sync.ws.FnsWebSocketTransport
 import dagger.Module
 import dagger.Provides
@@ -54,7 +55,16 @@ object RepositoryModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient = OkHttpClient.Builder().build()
+    fun provideOkHttpClient(
+        secExtensionsSanitizer: FnsWebSocketSecExtensionsSanitizerInterceptor,
+    ): OkHttpClient = OkHttpClient.Builder()
+        .addNetworkInterceptor(secExtensionsSanitizer)
+        .build()
+
+    @Provides
+    @Singleton
+    fun provideFnsWebSocketSecExtensionsSanitizerInterceptor(): FnsWebSocketSecExtensionsSanitizerInterceptor =
+        FnsWebSocketSecExtensionsSanitizerInterceptor()
 
     @Provides
     @Singleton

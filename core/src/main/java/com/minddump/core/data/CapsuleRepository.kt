@@ -22,6 +22,7 @@ import com.minddump.core.sync.core.JotBlock
 import com.minddump.core.sync.core.JotBlockCodec
 import java.io.File
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -743,7 +744,7 @@ class CapsuleRepository @Inject constructor(
         val updatedAt = Instant.ofEpochMilli(entity.updatedAt).atZone(zone).format(jotTimestampFormatter)
         val dateStr = Instant.ofEpochMilli(entity.createdAt).atZone(zone).format(DateTimeFormatter.BASIC_ISO_DATE)
         val timeStr = Instant.ofEpochMilli(entity.createdAt).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
-        val tags = decodeTagsFromEntity(entity.tags, useFixedTag, fixedTag)
+        val tags = mergeOutboundJotTags(entity.tags, entity.capsuleType, useFixedTag, fixedTag)
         val mediaItems = mediaItemDao.listByCapsuleIdSync(entity.id)
         val attachments = mediaItems.mapNotNull { it.remotePath?.takeIf { rp -> rp.isNotBlank() } }
         val attachmentTypes = mediaItems.map { mi ->
@@ -765,23 +766,32 @@ class CapsuleRepository @Inject constructor(
         )
     }
 
-    private fun decodeTagsFromEntity(tagsJson: String?, useFixedTag: Boolean, fixedTag: String): List<String> {
-        val userTags = if (tagsJson.isNullOrBlank()) emptyList() else {
-            runCatching {
-                val arr = JSONArray(tagsJson)
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        add(arr.getString(i))
-                    }
-                }
-            }.getOrDefault(emptyList())
+    /**
+     * Builds the outbound tag list by:
+     * 1. Decoding user tags from entity JSON
+     * 2. Removing any existing jot type tags (they'll be re-derived from the current capsuleType)
+     * 3. Adding the jot type tag matching [capsuleType]
+     * 4. Appending [fixedTag] if [useFixedTag] is set
+     */
+    fun mergeOutboundJotTags(
+        entityTagsJson: String?,
+        capsuleType: String,
+        useFixedTag: Boolean = false,
+        fixedTag: String = "",
+    ): List<String> {
+        val userTags = decodeJotTagsJson(entityTagsJson)
+        var result = userTags.filter { it !in CAPSULE_TYPE_TO_JOT_TYPE_TAG.values }
+        val typeTag = CAPSULE_TYPE_TO_JOT_TYPE_TAG[capsuleType]
+        if (typeTag != null) {
+            result = result + typeTag
         }
-        return if (useFixedTag && fixedTag.isNotBlank()) {
+        if (useFixedTag && fixedTag.isNotBlank()) {
             val clean = fixedTag.trim().replace(Regex("^#+"), "")
-            if (clean.isNotEmpty() && clean !in userTags) userTags + clean else userTags
-        } else {
-            userTags
+            if (clean.isNotEmpty() && clean !in result) {
+                result = result + clean
+            }
         }
+        return result
     }
 
     /** Local mirror of vault Jot day file under [appFilesDir]/vault/Jots/jot-{dateStr}.md */
@@ -805,6 +815,16 @@ class CapsuleRepository @Inject constructor(
      * Parses the path, applies jot blocks to the local jot file cache,
      * creates/updates local capsules for each jot block, and calls [onPulls]
      * with any attachment pulls needed.
+     *
+     * **Conflict detection (Step 7.1):** Per-block timestamp comparison. If the local capsule's
+     * `updatedAt` is newer than the remote block's `updatedAt`, the capsule is marked
+     * [SyncStatusValues.CONFLICT] and local content is preserved.
+     *
+     * **tag -> capsuleType mapping (Step 7.3):** Inbound jot tags matching the type pattern
+     * (e.g. `闪念/重要`) are mapped to [CapsuleType] via [deriveInboundCapsuleTypeAndTagsJson].
+     *
+     * **Attachment remotePath management (Step 7.4):** Each block's attachments are aligned to
+     * local media rows via [applyInboundAttachmentRemotePathsIfNeeded].
      */
     suspend fun applyRemoteNoteModify(
         path: String,
@@ -827,22 +847,45 @@ class CapsuleRepository @Inject constructor(
         for (block in remoteBlocks) {
             val existing = capsuleDao.getById(block.id)
             if (existing != null) {
-                // Update existing capsule
-                val newContent = block.content
-                capsuleDao.update(
-                    existing.copy(
-                        content = newContent,
-                        updatedAt = mtime ?: now,
-                        syncStatus = SyncStatusValues.SYNCED,
-                    ),
-                )
+                // --- Conflict detection (Step 7.1) ---
+                val remoteUpdatedAtMs = parseJotTimestampToMillis(block.updatedAt)
+                val localIsNewer = remoteUpdatedAtMs != null && existing.updatedAt > remoteUpdatedAtMs
+
+                if (localIsNewer) {
+                    // Local is newer — mark CONFLICT, keep local content
+                    capsuleDao.update(
+                        existing.copy(
+                            updatedAt = mtime ?: now,
+                            syncStatus = SyncStatusValues.CONFLICT,
+                        ),
+                    )
+                } else {
+                    // Remote is newer or equal — apply remote content
+                    val derivedTypeAndTags = deriveInboundCapsuleTypeAndTagsJson(
+                        jotTags = block.tags,
+                        fallbackCapsuleType = existing.capsuleType,
+                    )
+                    capsuleDao.update(
+                        existing.copy(
+                            content = block.content,
+                            capsuleType = derivedTypeAndTags.first,
+                            tags = derivedTypeAndTags.second,
+                            attributionSource = block.source.takeIf { it.isNotEmpty() },
+                            updatedAt = mtime ?: now,
+                            syncStatus = SyncStatusValues.SYNCED,
+                        ),
+                    )
+                }
             } else {
                 // Create new capsule from remote block
-                val capsuleId = block.id
+                val derivedTypeAndTags = deriveInboundCapsuleTypeAndTagsJson(
+                    jotTags = block.tags,
+                    fallbackCapsuleType = CapsuleType.FLASH.name,
+                )
                 val newEntity = FlashCapsuleEntity(
-                    id = capsuleId,
+                    id = block.id,
                     content = block.content,
-                    capsuleType = CapsuleType.FLASH.name,
+                    capsuleType = derivedTypeAndTags.first,
                     inputMethod = InputMethodValues.MANUAL,
                     triggerSource = "fns_sync",
                     createdAt = ctime ?: now,
@@ -850,11 +893,14 @@ class CapsuleRepository @Inject constructor(
                     deletedAt = null,
                     syncStatus = SyncStatusValues.SYNCED,
                     contentMode = ContentModeValues.NOTE,
-                    tags = if (block.tags.isNotEmpty()) JSONArray(block.tags).toString() else null,
+                    tags = derivedTypeAndTags.second,
                     attributionSource = block.source.takeIf { it.isNotEmpty() },
                 )
                 capsuleDao.insert(newEntity)
             }
+
+            // --- Attachment remotePath alignment (Step 7.4) ---
+            applyInboundAttachmentRemotePathsIfNeeded(block.id, block.attachments, now)
 
             // Collect attachment pulls
             for ((idx, attach) in block.attachments.withIndex()) {
@@ -885,28 +931,66 @@ class CapsuleRepository @Inject constructor(
 
     /**
      * Applies a remote note delete from an FNS sync payload.
+     *
+     * **Per-block soft delete (Step 7.2):** When [remoteContent] is provided (server sends
+     * blocks marked `deleted: true`), only matching local blocks are soft-deleted and the
+     * jot file cache preserves non-deleted blocks. When [remoteContent] is null, the
+     * entire jot day file is assumed deleted (all local blocks soft-deleted).
+     *
+     * Behavior per block:
+     * - Block.deleted=true & local not deleted -> soft delete
+     * - Block.deleted=true & local already deleted -> ignore
+     * - Block.deleted=true & local doesn't exist -> ignore
+     * - Block not in remote content -> preserved
      */
     suspend fun applyRemoteNoteDelete(
         path: String,
         notePathPrefix: String,
         filenameFormat: String,
+        remoteContent: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val dayKey = jotDayKeyFromRemotePath(path, notePathPrefix, filenameFormat)
         if (dayKey == null) return@withContext "skip_not_jot"
         val existingContent = readJotDayFileCache(dayKey)
         if (existingContent.isBlank()) return@withContext "skip_empty_cache"
 
-        val blocks = JotBlockCodec.parseJotBlocks(existingContent, path)
         val now = System.currentTimeMillis()
         var deletedCount = 0
-        for (block in blocks) {
+
+        if (remoteContent != null) {
+            // Per-block soft delete: parse remote blocks, only delete matching ones
+            val remoteBlocks = JotBlockCodec.parseJotBlocks(remoteContent, path)
+            val deletedBlockIds = remoteBlocks.filter { it.deleted }.map { it.id }.toSet()
+
+            for (blockId in deletedBlockIds) {
+                val entity = capsuleDao.getById(blockId) ?: continue
+                if (entity.deletedAt == null) {
+                    capsuleDao.update(entity.copy(deletedAt = now, updatedAt = now))
+                    deletedCount++
+                }
+            }
+
+            // Update jot file cache: remove only the deleted blocks
+            if (deletedBlockIds.isNotEmpty()) {
+                var merged = existingContent
+                for (blockId in deletedBlockIds) {
+                    merged = JotBlockCodec.removeJotBlockById(merged, blockId, path)
+                }
+                writeJotDayFileCache(dayKey, merged)
+                return@withContext "deleted=$deletedCount"
+            }
+            return@withContext "deleted=0"
+        }
+
+        // Full day deletion (no remote blocks provided)
+        val allBlocks = JotBlockCodec.parseJotBlocks(existingContent, path)
+        for (block in allBlocks) {
             val entity = capsuleDao.getById(block.id) ?: continue
             if (entity.deletedAt == null) {
                 capsuleDao.update(entity.copy(deletedAt = now, updatedAt = now))
                 deletedCount++
             }
         }
-        // Clear the jot file cache
         writeJotDayFileCache(dayKey, "")
         "deleted=$deletedCount"
     }
@@ -978,6 +1062,157 @@ class CapsuleRepository @Inject constructor(
     }
 
     // ---------------------------------------------------------------
+    // FNS tag/capsuleType mapping (Step 7.3)
+    // ---------------------------------------------------------------
+
+    /**
+     * Derives the [CapsuleType] and remaining tags (JSON) from jot block tags for inbound sync.
+     *
+     * Scans [jotTags] for a type-matching tag (e.g. `闪念/重要` -> [CapsuleType.IMPORTANT]),
+     * removes it from the tags list, and returns the parsed [CapsuleType] with remaining tags as JSON.
+     */
+    fun deriveInboundCapsuleTypeAndTagsJson(
+        jotTags: List<String>,
+        fallbackCapsuleType: String = CapsuleType.FLASH.name,
+    ): Pair<String, String?> {
+        val remaining = mutableListOf<String>()
+        var resolvedType = fallbackCapsuleType
+        for (tag in jotTags) {
+            val mapped = TYPE_TAG_BY_JOT_TAG[tag]
+            if (mapped != null) {
+                resolvedType = mapped
+            } else {
+                remaining.add(tag)
+            }
+        }
+        return resolvedType to encodeJotTagsJson(remaining)
+    }
+
+    // ---------------------------------------------------------------
+    // JSON tag helpers
+    // ---------------------------------------------------------------
+
+    /**
+     * Serializes tag list to a JSON array string. Returns null if empty.
+     */
+    private fun encodeJotTagsJson(tags: List<String>): String? {
+        if (tags.isEmpty()) return null
+        return JSONArray(tags).toString()
+    }
+
+    /**
+     * Deserializes a JSON array string to a tag list. Returns empty list on null/blank/malformed.
+     */
+    private fun decodeJotTagsJson(tagsJson: String?): List<String> {
+        if (tagsJson.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(tagsJson)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    add(arr.getString(i))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    // ---------------------------------------------------------------
+    // Timestamp helpers (Step 7.1)
+    // ---------------------------------------------------------------
+
+    /**
+     * Returns the capsule's `updatedAt` in `yyyy-MM-dd HH:mm:ss` format for
+     * comparison against remote jot block timestamps.
+     */
+    private fun localJotTs(entity: FlashCapsuleEntity): String {
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(entity.updatedAt).atZone(zone).format(jotTimestampFormatter)
+    }
+
+    /**
+     * Parses a `yyyy-MM-dd HH:mm:ss` timestamp string to epoch milliseconds.
+     * Returns null on parse failure.
+     */
+    private fun parseJotTimestampToMillis(timestamp: String): Long? {
+        return runCatching {
+            LocalDateTime.parse(timestamp, jotTimestampFormatter)
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull()
+    }
+
+    // ---------------------------------------------------------------
+    // Attachment remotePath management (Step 7.4)
+    // ---------------------------------------------------------------
+
+    /**
+     * Aligns local media rows with the attachment list from a remote jot block.
+     *
+     * For each [attachments] path: if the capsule already has a media row with that
+     * [remotePath], skip. Otherwise, find a media row without a remotePath and assign it.
+     */
+    suspend fun applyInboundAttachmentRemotePathsIfNeeded(
+        capsuleId: String,
+        attachments: List<String>,
+        now: Long = System.currentTimeMillis(),
+    ): Unit = withContext(Dispatchers.IO) {
+        for (attachPath in attachments) {
+            val existing = mediaItemDao.getByRemotePath(capsuleId, attachPath)
+            if (existing != null) continue
+            val withoutRemotePath = mediaItemDao.listByCapsuleIdSync(capsuleId)
+                .firstOrNull { it.remotePath.isNullOrBlank() }
+            if (withoutRemotePath != null) {
+                mediaItemDao.updateRemotePathWithTimestamp(
+                    withoutRemotePath.id,
+                    attachPath,
+                    now,
+                )
+            }
+        }
+    }
+
+    /**
+     * Generates outbound attachment remote paths for all media items of a capsule.
+     *
+     * Media items without a [remotePath] are assigned a vault-relative path
+     * (`attachments/{uuid}.{ext}`) using [mimeTypeToOutboundExt] and persisted.
+     */
+    suspend fun capsuleAttachmentPathsForOutboundWikilinks(
+        capsuleId: String,
+    ): List<String> = withContext(Dispatchers.IO) {
+        val mediaItems = mediaItemDao.listByCapsuleIdSync(capsuleId)
+        val paths = mutableListOf<String>()
+        for (item in mediaItems) {
+            if (item.remotePath.isNullOrBlank()) {
+                val ext = mimeTypeToOutboundExt(item.mimeType)
+                val uniqueName = UUID.randomUUID().toString()
+                val relPath = "attachments/$uniqueName$ext"
+                mediaItemDao.updateRemotePath(item.id, relPath)
+                paths.add(relPath)
+            } else {
+                paths.add(item.remotePath)
+            }
+        }
+        paths
+    }
+
+    /**
+     * Maps a MIME type to the corresponding file extension for outbound attachment paths.
+     */
+    fun mimeTypeToOutboundExt(mimeType: String): String {
+        return when {
+            mimeType == "image/jpeg" || mimeType == "image/jpg" -> ".jpg"
+            mimeType == "image/png" -> ".png"
+            mimeType == "image/gif" -> ".gif"
+            mimeType == "image/webp" -> ".webp"
+            mimeType == "image/svg+xml" -> ".svg"
+            mimeType.startsWith("audio/") -> ".wav"
+            mimeType.startsWith("video/") -> ".mp4"
+            else -> ".bin"
+        }
+    }
+
+    // ---------------------------------------------------------------
     // Private helpers
     // ---------------------------------------------------------------
 
@@ -1031,6 +1266,28 @@ class CapsuleRepository @Inject constructor(
         return base.toPath().relativize(target.toPath()).toString().replace(File.separatorChar, '/')
     }
 }
+
+// ---------------------------------------------------------------
+// FNS tag capsuleType bidirectional mapping constants
+// ---------------------------------------------------------------
+
+/** Jot type tag -> CapsuleType mapping for inbound sync (Step 7.3). */
+private val TYPE_TAG_BY_JOT_TAG: Map<String, String> = mapOf(
+    "闪念/笔记" to CapsuleType.FLASH.name,
+    "闪念/重要" to CapsuleType.IMPORTANT.name,
+    "闪念/待办" to CapsuleType.TODO.name,
+    "闪念/聊天" to CapsuleType.CHAT.name,
+    "闪念/灵感" to CapsuleType.INSPIRATION.name,
+)
+
+/** CapsuleType -> jot type tag for outbound sync (Step 7.3). */
+private val CAPSULE_TYPE_TO_JOT_TYPE_TAG: Map<String, String> = mapOf(
+    CapsuleType.FLASH.name to "闪念/笔记",
+    CapsuleType.IMPORTANT.name to "闪念/重要",
+    CapsuleType.TODO.name to "闪念/待办",
+    CapsuleType.CHAT.name to "闪念/聊天",
+    CapsuleType.INSPIRATION.name to "闪念/灵感",
+)
 
 // ---------------------------------------------------------------
 // Private extension / helper functions

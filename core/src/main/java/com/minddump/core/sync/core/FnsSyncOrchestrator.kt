@@ -1302,7 +1302,13 @@ class FnsSyncOrchestrator(
             FnsSyncLog.w("$inboundLogTag NoteSyncDelete skipped path missing")
             return
         }
-        val result = capsuleRepository.applyRemoteNoteDelete(path, settings.notePathPrefix, settings.multiFileFormat)
+        val remoteContent = data?.optString("content").orEmpty().takeIf { it.isNotBlank() }
+        val result = capsuleRepository.applyRemoteNoteDelete(
+            path = path,
+            notePathPrefix = settings.notePathPrefix,
+            filenameFormat = settings.multiFileFormat,
+            remoteContent = remoteContent,
+        )
         advanceNoteSyncCursorFromPayload(payloadJson, inboundLogTag, "NoteSyncDelete")
         FnsSyncLog.i("$inboundLogTag NoteSyncDelete applied path=$path result=$result")
     }
