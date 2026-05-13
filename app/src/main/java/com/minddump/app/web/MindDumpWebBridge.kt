@@ -22,7 +22,9 @@ import com.minddump.service.settings.AutostartPermissionHelper
 import com.minddump.service.settings.OverlayPermissionHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
+import java.util.Base64
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
@@ -31,11 +33,30 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * Model installation state, surfaced via [MindDumpWebBridge.modelInstallState].
+ */
+sealed class ModelInstallState {
+    /** Initial state before any check. */
+    object Idle : ModelInstallState()
+    /** Model already installed on disk, no extraction needed. */
+    object NotNeeded : ModelInstallState()
+    /** Extraction in progress. */
+    data class Installing(val progress: Float) : ModelInstallState()
+    /** Extraction failed. */
+    data class Failed(val error: String) : ModelInstallState()
+    /** Extraction completed successfully. */
+    object Complete : ModelInstallState()
+}
 
 /**
  * JavaScript bridge exposed as `__mdBridge` in the WebView.
@@ -58,6 +79,9 @@ class MindDumpWebBridge @Inject constructor(
         private const val TAG = "MindDumpWebBridge"
     }
 
+    private val _modelInstallState = MutableStateFlow<ModelInstallState>(ModelInstallState.Idle)
+    val modelInstallState: StateFlow<ModelInstallState> = _modelInstallState.asStateFlow()
+
     var eventDispatcher: ((String, String) -> Unit)? = null
 
     fun emit(event: String, payload: String = "{}") {
@@ -71,18 +95,21 @@ class MindDumpWebBridge @Inject constructor(
         Log.d(TAG, "WebBridge init: installed=${modelInstaller.isInstalled()}, hasBundled=${modelInstaller.hasBundledModel()}")
         if (!modelInstaller.isInstalled() && modelInstaller.hasBundledModel()) {
             Log.d(TAG, "Starting auto model install from assets ...")
+            _modelInstallState.value = ModelInstallState.Installing(0f)
             scope.launch(Dispatchers.IO) {
                 modelInstaller.installBlocking { progress ->
+                    _modelInstallState.value = ModelInstallState.Installing(progress)
                     Log.d(TAG, "Model install progress: $progress")
-                    emit("modelInstallProgress", """{"progress":$progress}""")
                 }.onFailure { e ->
                     Log.e(TAG, "Auto model install failed", e)
-                    emit("modelInstallProgress", """{"progress":-1,"error":"${e.message}"}""")
+                    _modelInstallState.value = ModelInstallState.Failed(e.message ?: "未知错误")
                 }.onSuccess {
                     Log.d(TAG, "Auto model install completed successfully")
-                    emit("modelInstallProgress", """{"progress":1.0}""")
+                    _modelInstallState.value = ModelInstallState.Complete
                 }
             }
+        } else {
+            _modelInstallState.value = ModelInstallState.NotNeeded
         }
     }
 
@@ -224,6 +251,12 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun restoreCapsule(id: String): String {
         runBlocking { capsuleRepository.restoreById(id) }
+        return "{}"
+    }
+
+    @JavascriptInterface
+    fun togglePin(id: String): String {
+        runBlocking { capsuleRepository.togglePinned(id) }
         return "{}"
     }
 
@@ -384,9 +417,15 @@ class MindDumpWebBridge @Inject constructor(
             val targetFile = File(targetDir, fileName)
 
             val sourceUri = Uri.parse(uri)
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                targetFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: run { targetFile.delete(); return """{"error":"cannot_read_source"}""" }
+            if (uri.startsWith("data:")) {
+                val base64 = uri.substringAfter(',')
+                val bytes = Base64.getDecoder().decode(base64)
+                FileOutputStream(targetFile).use { it.write(bytes) }
+            } else {
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    targetFile.outputStream().use { output -> input.copyTo(output) }
+                } ?: run { targetFile.delete(); return """{"error":"cannot_read_source"}""" }
+            }
 
             val fileUri = targetFile.toURI().toString()
 
@@ -681,6 +720,26 @@ class MindDumpWebBridge @Inject constructor(
         return """{"status":"started"}"""
     }
 
+    /** Retry model extraction after failure. Called from the install overlay. */
+    fun retryInstall() {
+        if (!modelInstaller.hasBundledModel()) return
+        _modelInstallState.value = ModelInstallState.Installing(0f)
+        scope.launch(Dispatchers.IO) {
+            modelInstaller.installBlocking { progress ->
+                _modelInstallState.value = ModelInstallState.Installing(progress)
+            }.onFailure { e ->
+                _modelInstallState.value = ModelInstallState.Failed(e.message ?: "未知错误")
+            }.onSuccess {
+                _modelInstallState.value = ModelInstallState.Complete
+            }
+        }
+    }
+
+    /** Skip model installation — proceed to WebView without voice support. */
+    fun skipInstall() {
+        _modelInstallState.value = ModelInstallState.NotNeeded
+    }
+
     private fun finalizeWebVoicePcmToWav(pcm: File) {
         if (!pcm.isFile || pcm.length() < 1600L) { pcm.delete(); return }
         scope.launch(Dispatchers.IO) {
@@ -844,6 +903,7 @@ class MindDumpWebBridge @Inject constructor(
             })
             put("createdAt", c.createdAt)
             put("updatedAt", c.updatedAt)
+            put("isPinned", c.isPinned)
         }
     }
 
