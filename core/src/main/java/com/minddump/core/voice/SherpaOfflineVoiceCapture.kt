@@ -66,7 +66,7 @@ class SherpaOfflineVoiceCapture(
             val files = SherpaVoiceModelHelper.resolveAsrModelFiles(modelDir) ?: return@withContext false
             val senseVoiceConfig = OfflineSenseVoiceModelConfig(
                 model = files.model.absolutePath,
-                language = "zh",
+                language = "auto",
                 useInverseTextNormalization = true,
             )
             val modelConfig = OfflineModelConfig(
