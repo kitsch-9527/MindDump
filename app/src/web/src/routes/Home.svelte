@@ -4,7 +4,10 @@
   import SearchBar from "../components/SearchBar.svelte";
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
   import CapsuleList from "../components/CapsuleList.svelte";
+  import QuickCaptureSheet from "../components/QuickCaptureSheet.svelte";
   import { Native } from "../bridge/native";
+
+  let showQuickCapture = false;
 
   onMount(() => {
     loadDates();
@@ -13,7 +16,16 @@
   });
 
   function openCapture() {
-    location.hash = "#/capture?source=home";
+    showQuickCapture = true;
+  }
+
+  function handleQuickCaptureSubmit() {
+    showQuickCapture = false;
+    loadDates();
+  }
+
+  function handleQuickCaptureCancel() {
+    showQuickCapture = false;
   }
 
   function handleTypeChange(e: CustomEvent<string>) {
@@ -35,6 +47,12 @@
     <CapsuleList />
   </main>
   <button class="fab" on:click={openCapture} aria-label="New capsule">+</button>
+
+  <QuickCaptureSheet
+    isOpen={showQuickCapture}
+    on:submit={handleQuickCaptureSubmit}
+    on:cancel={handleQuickCaptureCancel}
+  />
 </div>
 
 <style>
