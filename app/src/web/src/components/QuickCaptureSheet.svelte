@@ -10,7 +10,7 @@
 
   let capsuleType: string = 'BLUE';
   let text: string = '';
-  let attachments: Array<{ uri: string; mimeType: string }> = [];
+  let attachments: Array<{ uri: string; mimeType: string; file?: File }> = [];
   let sending: boolean = false;
   let mounted: boolean = false;
   let slideIn: boolean = false;
@@ -48,6 +48,15 @@
     if (!textareaEl) return;
     textareaEl.style.height = 'auto';
     textareaEl.style.height = textareaEl.scrollHeight + 'px';
+  }
+
+  function readFileAsDataURL(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
   }
 
   function disposeAttachments() {
@@ -137,6 +146,7 @@
         const newItems = Array.from(input.files).map(f => ({
           uri: URL.createObjectURL(f),
           mimeType: f.type,
+          file: f,
         }));
         attachments = [...attachments, ...newItems];
         dispatch('attachmentsChange', attachments);
@@ -155,7 +165,7 @@
         const file = input.files[0];
         attachments = [
           ...attachments,
-          { uri: URL.createObjectURL(file), mimeType: file.type },
+          { uri: URL.createObjectURL(file), mimeType: file.type, file },
         ];
         dispatch('attachmentsChange', attachments);
       }
@@ -194,7 +204,14 @@
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
-      await Native.saveCapsule(capsule);
+      const result = await Native.saveCapsule(capsule);
+      const capsuleId = result.id;
+      if (capsuleId && attachments.length > 0) {
+        for (const att of attachments) {
+          const uploadUri = att.file ? await readFileAsDataURL(att.file) : att.uri;
+          await Native.addMedia(capsuleId, uploadUri, att.mimeType);
+        }
+      }
       saved = true;
       text = '';
       disposeAttachments();
@@ -328,7 +345,7 @@
 
   .sheet {
     width: 100%;
-    max-height: 40vh;
+    max-height: 40%;
     background: var(--md-paper);
     border-radius: 16px 16px 0 0;
     display: flex;

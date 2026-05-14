@@ -87,6 +87,8 @@ export async function loadDates() {
   try {
     const dates = await Native.getCapsuleDates();
     dateGroups.set(dates.map((d: string) => ({ date: d, capsules: [] })));
+    // 加载每个日期下的胶囊数据（懒加载未实现，直接全量加载）
+    await Promise.all(dates.map(d => loadCapsulesForDate(d)));
   } finally {
     loading.set(false);
   }

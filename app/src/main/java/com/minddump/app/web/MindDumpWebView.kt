@@ -9,6 +9,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -53,10 +55,20 @@ fun MindDumpWebView(
 ) {
     val installState by bridge.modelInstallState.collectAsState()
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var filePathCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val activity = LocalContext.current as ComponentActivity
 
     val showOverlay = installState is ModelInstallState.Installing ||
         installState is ModelInstallState.Failed
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents(),
+    ) { uris: List<Uri> ->
+        filePathCallback?.onReceiveValue(
+            if (uris.isNotEmpty()) uris.toTypedArray() else null,
+        )
+        filePathCallback = null
+    }
 
     BackHandler {
         val wv = webView
@@ -102,10 +114,16 @@ fun MindDumpWebView(
                     webChromeClient = object : WebChromeClient() {
                         override fun onShowFileChooser(
                             view: WebView?,
-                            filePathCallback: ValueCallback<Array<Uri>>?,
+                            callback: ValueCallback<Array<Uri>>?,
                             fileChooserParams: FileChooserParams?,
                         ): Boolean {
-                            return super.onShowFileChooser(view, filePathCallback, fileChooserParams)
+                            filePathCallback?.onReceiveValue(null)
+                            filePathCallback = callback
+                            val mimeType = fileChooserParams?.getAcceptTypes()
+                                ?.firstOrNull { it.isNotBlank() }
+                                ?: "*/*"
+                            filePickerLauncher.launch(mimeType)
+                            return true
                         }
                     }
 

@@ -122,6 +122,10 @@ export const Native = {
     return call<{ id: string }>("saveCapsule", JSON.stringify(capsule));
   },
 
+  addMedia(capsuleId: string, uri: string, mimeType: string): any {
+    return call<any>("addMedia", capsuleId, uri, mimeType);
+  },
+
   deleteCapsule(id: string): void {
     call<void>("deleteCapsule", id);
   },
