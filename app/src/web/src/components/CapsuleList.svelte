@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { filteredGroups } from "../stores/capsuleStore";
+  import { filteredGroups, loadDates } from "../stores/capsuleStore";
   import CapsuleCard from "./CapsuleCard.svelte";
 
   function formatDateLabel(dateStr: string): string {
@@ -21,7 +21,7 @@
   <div class="date-section">
     <h3 class="date-header">{formatDateLabel(group.date)}</h3>
     {#each group.capsules as capsule (capsule.id)}
-      <CapsuleCard {capsule} on:open={() => navToEditor(capsule.id)} />
+      <CapsuleCard {capsule} on:open={() => navToEditor(capsule.id)} on:deleted={loadDates} />
     {/each}
   </div>
 {:else}
