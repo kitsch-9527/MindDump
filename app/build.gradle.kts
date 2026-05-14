@@ -40,7 +40,7 @@ val webDir = file("src/web")
 val buildWebFrontend by tasks.registering(Exec::class) {
     description = "Build Svelte frontend with Vite"
     workingDir = webDir
-    commandLine("npm", "run", "build")
+    commandLine("/opt/homebrew/bin/npm", "run", "build")
 }
 
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {

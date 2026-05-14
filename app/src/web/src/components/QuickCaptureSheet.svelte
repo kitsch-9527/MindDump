@@ -224,7 +224,6 @@
     <div
       class="sheet"
       class:sheet-visible={slideIn}
-      on:click|stopPropagation
       role="dialog"
       aria-modal="true"
       aria-label="Quick capture"
