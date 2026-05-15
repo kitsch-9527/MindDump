@@ -125,23 +125,34 @@ object RepositoryModule {
 
     @Provides
     @Singleton
+    fun provideFnsNoteSyncCursorStore(
+        @ApplicationContext ctx: Context,
+    ): FnsNoteSyncCursorStore = FnsNoteSyncCursorStore(ctx)
+
+    @Provides
+    @Singleton
+    fun provideFnsFileSyncCursorStore(
+        @ApplicationContext ctx: Context,
+    ): FnsFileSyncCursorStore = FnsFileSyncCursorStore(ctx)
+
+    @Provides
+    @Singleton
     fun provideFnsSyncOrchestrator(
         settingsStore: TriggerSettingsStore,
         capsuleRepository: CapsuleRepository,
         wsTransport: FnsWebSocketTransport,
+        noteSyncCursorStore: FnsNoteSyncCursorStore,
+        fileSyncCursorStore: FnsFileSyncCursorStore,
         @ApplicationContext ctx: Context,
-    ): FnsSyncOrchestrator {
-        val app = ctx.applicationContext
-        return FnsSyncOrchestrator(
-            settingsStore = settingsStore,
-            capsuleRepository = capsuleRepository,
-            wsTransport = wsTransport,
-            appVersionName = "1.0",
-            noteSyncCursorStore = FnsNoteSyncCursorStore(app),
-            fileSyncCursorStore = FnsFileSyncCursorStore(app),
-            appFilesDir = app.filesDir,
-        )
-    }
+    ): FnsSyncOrchestrator = FnsSyncOrchestrator(
+        settingsStore = settingsStore,
+        capsuleRepository = capsuleRepository,
+        wsTransport = wsTransport,
+        appVersionName = "1.0",
+        noteSyncCursorStore = noteSyncCursorStore,
+        fileSyncCursorStore = fileSyncCursorStore,
+        appFilesDir = ctx.applicationContext.filesDir,
+    )
 
     @Provides
     @Singleton
