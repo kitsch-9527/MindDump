@@ -6,21 +6,55 @@
 - **CapsuleType** — 胶囊语义类型：FLASH（闪念/笔记）、IMPORTANT（闪念/重要）、TODO（闪念/待办）、CHAT（闪念/聊天）、INSPIRATION（闪念/灵感）
 - **ContentMode** — 内容模式：NOTE（富文本/媒体）或 TODO（待办列表）
 
-## 领域模块
+## 领域模块 (Data Layer)
 
-- **CapsuleCrud** — 胶囊基本 CRUD（创建、更新、软/硬删除、恢复、置顶/收藏切换、观察流）。尚未提取，位于 CapsuleRepository（~180 行）。
+- **CapsuleRepository** ✅ — 数据访问入口，管理 CRUD 事务、FNS 同步合并逻辑（`applyRemoteNoteModify`/`applyRemoteNoteDelete`）。合并自原 `CapsuleCrud`（已删除）。
 - **CapsuleTodoManager** ✅ — 待办项生命周期管理（增删替换、完成切换、进度观察、TODO→NOTE 模式转换）。位于 `data/todo/CapsuleTodoManager.kt`。
 - **CapsuleMediaManager** ✅ — 媒体附件生命周期（添加、删除、观察、远程路径分配、附件垃圾回收）。位于 `data/media/CapsuleMediaManager.kt`。
 - **CapsuleSyncHelper** ✅ — FNS 同步状态管理（待推送查询、状态更新、乐观锁条件更新、远程删除队列）。位于 `data/sync/CapsuleSyncHelper.kt`。
-- **JotBlockBuilder** ✅ — FNS JotBlock 构建/解析、Day 文件缓存 I/O、远程修改/删除/重命名应用、tag→CapsuleType 映射。位于 `data/jot/JotBlockBuilder.kt`。
+- **JotBlockBuilder** ✅ — FNS JotBlock 构建/解析。位于 `data/jot/JotBlockBuilder.kt`。
+
+## 同步 (Sync Layer)
+
+- **FnsSyncOrchestrator** ✅ — 拆分自 1605 行单体为 5 个专注子模块：
+  - **FnsConnectionManager** — WebSocket 连接生命周期 + 重连
+  - **FnsPushProcessor** — 出站推送队列 + 重试
+  - **FnsPullProcessor** — 入站 diff 拉取 + 冲突解决
+  - **FnsAttachmentTransfer** — 分块上传/下载
+- **JotBlock** — FNS 协议中的单条笔记块，包含 id、时间戳、内容、标签、附件路径。
+
+## 同步状态
+
+- **SyncStatus** — 同步状态机：LOCAL_ONLY → PENDING_PUSH → SYNCED / SYNC_FAILED / CONFLICT
+- **MediaSyncState** — 媒体同步状态（注意：当前实现有 `deriveMediaSyncState` 逻辑错误，将"有本地文件"等同于"已同步"）
+
+## 语音
+
+- **VoiceCapture** ✅ — 语音录制接口（`core/voice/VoiceCapture.kt`），`SherpaOfflineVoiceCapture` 实现该接口。
+  - 提供 `audioLevel`/`isRecording` StateFlow、`startRecording`/`startContinuousRecording`、`ensureEngineLoaded`
+  - 被 `MindDumpWebBridge` 和 `FlashNoteSessionManager` 共用
+
+## UI 模块 (app)
+
+- **MindDumpWebBridge** ✅ — JavaScript 桥接，引入 Use-Case 层后缩减至 ~800 行：
+  - **CapsuleUseCases** — CRUD + 类型映射 + 归档
+  - **TodoUseCases** — 待办操作
+  - **MediaUseCases** — 媒体管理 + 文件 I/O
+  - **VoiceUseCases** — 语音录制 + 播放
+  - **SettingsUseCases** — 设置读写
+  - **PermissionUseCases** — 权限检查
+
+## UI 模块 (service)
+
+- **FlashNoteSessionManager** ✅ — 状态合并为单一 `FlashNoteUiState` sealed 类，替代之前 15 个独立 StateFlow
+- **FlashNoteOverlayActivity** ✅ — 使用新版透明 ComponentActivity 覆盖层（旧版 CapsuleOverlayController 已删除）
 
 ## 外部系统
 
 - **FNS（File Note System）** — 远程笔记同步协议。通过 WebSocket 双向同步 Capsule 与远程 Jot 文件。
-- **JotBlock** — FNS 协议中的单条笔记块，包含 id、时间戳、内容、标签、附件路径。
-- **Sherpa ONNX** — 离线语音识别引擎，作为预编译 AAR 集成。
 
-## 同步
+## DI
 
-- **SyncStatus** — 同步状态机：LOCAL_ONLY → PENDING_PUSH → SYNCED / SYNC_FAILED / CONFLICT
-- **MediaSyncState** — 媒体同步状态（注意：当前实现有 `deriveMediaSyncState` 逻辑错误，将"有本地文件"等同于"已同步"）
+- **RepositoryModule** — 提供所有数据层绑定（DAO、Managers、Cursor Stores、FnsSyncOrchestrator）
+- **VoiceModule** — 提供 `VoiceCapture` 接口
+- 所有 4 个 cursor store 和 6 个 use-case 类均有独立 `@Provides` 或 `@Inject` 绑定

@@ -6,12 +6,14 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.webkit.JavascriptInterface
+import com.minddump.app.web.usecase.CapsuleUseCases
+import com.minddump.app.web.usecase.MediaUseCases
+import com.minddump.app.web.usecase.PermissionUseCases
+import com.minddump.app.web.usecase.SettingsUseCases
+import com.minddump.app.web.usecase.TodoUseCases
+import com.minddump.app.web.usecase.VoiceUseCases
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
-import com.minddump.core.data.local.CapsuleType
-import com.minddump.core.data.local.CapsuleTypeValues
-import com.minddump.core.data.local.ContentModeValues
-import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
@@ -25,6 +27,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Base64
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
@@ -61,9 +64,11 @@ sealed class ModelInstallState {
 /**
  * JavaScript bridge exposed as `__mdBridge` in the WebView.
  *
- * All capsule CRUD methods use synchronous @JavascriptInterface return values
- * (bridging coroutines via runBlocking). Settings and voice capture use the
- * internal [scope] for async work.
+ * Acts as a thin router: receives calls from JavaScript, delegates to Use-Case
+ * classes, and serializes results to JSON. All `@JavascriptInterface` method
+ * signatures must remain backward-compatible with the frontend.
+ *
+ * `runBlocking` is used only at this bridge layer (use-case methods are `suspend`).
  */
 @Singleton
 class MindDumpWebBridge @Inject constructor(
@@ -72,6 +77,12 @@ class MindDumpWebBridge @Inject constructor(
     @ApplicationContext private val context: Context,
     private val accessibilityStatusChecker: AccessibilityStatusChecker,
     private val sherpaVoiceCapture: VoiceCapture? = null,
+    private val capsuleUseCases: CapsuleUseCases,
+    private val todoUseCases: TodoUseCases,
+    private val mediaUseCases: MediaUseCases,
+    private val voiceUseCases: VoiceUseCases,
+    private val settingsUseCases: SettingsUseCases,
+    private val permissionUseCases: PermissionUseCases,
 ) {
     private val modelInstaller = SherpaOnnxModelInstaller(context)
 
@@ -120,17 +131,8 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun getCapsuleDates(filterJson: String): String {
         return try {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getDefault()
-            }
             val filter = parseFilter(filterJson)
-            val dates = runBlocking {
-                capsuleRepository.observeActiveDesc().first()
-                    .filter { filter == null || it.capsuleType == filter }
-                    .groupBy { fmt.format(java.util.Date(it.createdAt)) }
-                    .keys
-                    .sortedDescending()
-            }
+            val dates = runBlocking { capsuleUseCases.getCapsuleDates(filter) }
             JSONArray(dates).toString()
         } catch (e: Exception) {
             Log.e(TAG, "getCapsuleDates failed", e)
@@ -141,21 +143,9 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun getCapsulesByDate(date: String, filterJson: String): String {
         return try {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getDefault()
-            }
-            val dayStart = fmt.parse(date)!!.time
-            val dayEnd = dayStart + 24 * 60 * 60 * 1000
             val filter = parseFilter(filterJson)
-
-            val result = runBlocking {
-                capsuleRepository.observeActiveDesc().first()
-                    .filter { c ->
-                        c.createdAt in dayStart until dayEnd &&
-                            (filter == null || c.capsuleType == filter)
-                    }
-                    .map { capsuleToJson(it) }
-            }
+            val capsules = runBlocking { capsuleUseCases.getCapsulesByDate(date, filter) }
+            val result = capsules.map { capsuleToJson(it) }
             JSONArray(result).toString()
         } catch (e: Exception) {
             Log.e(TAG, "getCapsulesByDate failed", e)
@@ -166,7 +156,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun getCapsule(id: String): String {
         return try {
-            val capsule = runBlocking { capsuleRepository.getById(id) }
+            val capsule = runBlocking { capsuleUseCases.getCapsule(id) }
             if (capsule != null) {
                 capsuleToJson(capsule).toString()
             } else {
@@ -181,10 +171,8 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun listActiveCapsules(): String {
         return try {
-            val result = runBlocking {
-                capsuleRepository.observeActiveDesc().first()
-                    .map { capsuleToJson(it) }
-            }
+            val capsules = runBlocking { capsuleUseCases.listActiveCapsules() }
+            val result = capsules.map { capsuleToJson(it) }
             JSONArray(result).toString()
         } catch (e: Exception) {
             Log.e(TAG, "listActiveCapsules failed", e)
@@ -199,37 +187,23 @@ class MindDumpWebBridge @Inject constructor(
             val obj = JSONObject(json)
             val id = obj.optString("id", "")
             val content = obj.optString("content", "")
-            val type = webColorToCoreType(obj.optString("capsuleType", CapsuleTypeValues.BLUE))
+            val type = CapsuleUseCases.webColorToCoreType(obj.optString("capsuleType", "BLUE"))
             val source = obj.optString("source", "web")
 
-            val result = if (id.isEmpty()) {
-                runBlocking {
-                    capsuleRepository.insertNew(
-                        rawContent = content,
-                        capsuleType = type,
-                        inputMethod = InputMethodValues.MANUAL,
-                        source = source.ifBlank { "web" },
-                    )
-                }
-            } else {
-                runBlocking {
-                    capsuleRepository.updateExisting(
-                        id = id,
-                        rawContent = content,
-                        capsuleType = type,
-                    )
-                }
+            val result = runBlocking {
+                capsuleUseCases.saveCapsule(
+                    id = id.takeIf { it.isNotEmpty() },
+                    content = content,
+                    capsuleType = type,
+                    source = source,
+                )
             }
 
-            result.fold(
-                onSuccess = { newId ->
-                    JSONObject().apply { put("id", newId) }.toString()
-                },
-                onFailure = { e ->
-                    Log.e(TAG, "saveCapsule failed", e)
-                    JSONObject().apply { put("error", e.message) }.toString()
-                },
-            )
+            if (result != null) {
+                JSONObject().apply { put("id", result) }.toString()
+            } else {
+                JSONObject().apply { put("error", "save_failed") }.toString()
+            }
         } catch (e: Exception) {
             Log.e(TAG, "saveCapsule parse failed", e)
             JSONObject().apply { put("error", e.message) }.toString()
@@ -238,25 +212,25 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun deleteCapsule(id: String): String {
-        runBlocking { capsuleRepository.softDeleteById(id) }
+        runBlocking { capsuleUseCases.deleteCapsule(id) }
         return "{}"
     }
 
     @JavascriptInterface
     fun permanentlyDeleteCapsule(id: String): String {
-        runBlocking { capsuleRepository.deleteHardById(id) }
+        runBlocking { capsuleUseCases.permanentlyDeleteCapsule(id) }
         return "{}"
     }
 
     @JavascriptInterface
     fun restoreCapsule(id: String): String {
-        runBlocking { capsuleRepository.restoreById(id) }
+        runBlocking { capsuleUseCases.restoreCapsule(id) }
         return "{}"
     }
 
     @JavascriptInterface
     fun togglePin(id: String): String {
-        runBlocking { capsuleRepository.togglePinned(id) }
+        runBlocking { capsuleUseCases.togglePin(id) }
         return "{}"
     }
 
@@ -276,12 +250,7 @@ class MindDumpWebBridge @Inject constructor(
                     )
                 }
             }
-            val capsule = runBlocking { capsuleRepository.getById(capsuleId) }
-                ?: return """{"error":"capsule_not_found"}"""
-
-            val result = runBlocking {
-                capsuleRepository.replaceTodoItems(capsuleId, lines, capsule.capsuleType)
-            }
+            val result = runBlocking { todoUseCases.replaceTodoItems(capsuleId, lines) }
             result.fold(
                 onSuccess = { "{}" },
                 onFailure = { e -> """{"error":"${e.message}"}""" },
@@ -295,7 +264,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun toggleTodoDone(itemId: Long, isDone: Boolean): String {
         return try {
-            val result = runBlocking { capsuleRepository.toggleTodoItemDone(itemId, isDone) }
+            val result = runBlocking { todoUseCases.toggleTodoDone(itemId, isDone) }
             result.fold(
                 onSuccess = { "{}" },
                 onFailure = { e -> """{"error":"${e.message}"}""" },
@@ -309,20 +278,16 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun addTodoItem(capsuleId: String, text: String): String {
         return try {
-            val result = runBlocking {
-                val capsule = capsuleRepository.getById(capsuleId) ?: return@runBlocking null
-                val existingTodos = capsuleRepository.observeTodoItems(capsuleId).first()
-                val lines = existingTodos.map {
-                    TodoLineDraft(it.content, it.isDone)
-                } + TodoLineDraft(text, false)
-                capsuleRepository.replaceTodoItems(capsuleId, lines, capsule.capsuleType)
-                existingTodos.size
-            } ?: return "null"
-            JSONObject().apply {
-                put("text", text)
-                put("completed", false)
-                put("order", result)
-            }.toString()
+            val result = runBlocking { todoUseCases.addTodoItem(capsuleId, text) }
+            if (result != null) {
+                JSONObject().apply {
+                    put("text", result.text)
+                    put("completed", result.completed)
+                    put("order", result.order)
+                }.toString()
+            } else {
+                "null"
+            }
         } catch (e: Exception) {
             Log.e(TAG, "addTodoItem failed", e)
             "null"
@@ -332,12 +297,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun toggleTodoItem(capsuleId: String, index: Int): String {
         return try {
-            runBlocking {
-                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
-                if (index in todos.indices) {
-                    capsuleRepository.toggleTodoItemDone(todos[index].id, !todos[index].isDone)
-                }
-            }
+            runBlocking { todoUseCases.toggleTodoItem(capsuleId, index) }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "toggleTodoItem failed", e)
@@ -348,16 +308,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun updateTodoItem(capsuleId: String, index: Int, text: String): String {
         return try {
-            runBlocking {
-                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
-                if (index in todos.indices) {
-                    val updated = todos.toMutableList().also {
-                        it[index] = it[index].copy(content = text)
-                    }
-                    val lines = updated.map { TodoLineDraft(it.content, it.isDone) }
-                    capsuleRepository.replaceTodoItems(capsuleId, lines, CapsuleTypeValues.ORANGE)
-                }
-            }
+            runBlocking { todoUseCases.updateTodoItem(capsuleId, index, text) }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "updateTodoItem failed", e)
@@ -368,14 +319,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun deleteTodoItem(capsuleId: String, index: Int): String {
         return try {
-            runBlocking {
-                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
-                if (index in todos.indices) {
-                    val filtered = todos.filterIndexed { i, _ -> i != index }
-                    val lines = filtered.map { TodoLineDraft(it.content, it.isDone) }
-                    capsuleRepository.replaceTodoItems(capsuleId, lines, CapsuleTypeValues.ORANGE)
-                }
-            }
+            runBlocking { todoUseCases.deleteTodoItem(capsuleId, index) }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "deleteTodoItem failed", e)
@@ -386,16 +330,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun reorderTodoItems(capsuleId: String, fromIndex: Int, toIndex: Int): String {
         return try {
-            runBlocking {
-                val todos = capsuleRepository.observeTodoItems(capsuleId).first()
-                if (fromIndex in todos.indices && toIndex in todos.indices) {
-                    val mutable = todos.toMutableList()
-                    val item = mutable.removeAt(fromIndex)
-                    mutable.add(toIndex, item)
-                    val lines = mutable.map { TodoLineDraft(it.content, it.isDone) }
-                    capsuleRepository.replaceTodoItems(capsuleId, lines, CapsuleTypeValues.ORANGE)
-                }
-            }
+            runBlocking { todoUseCases.reorderTodoItems(capsuleId, fromIndex, toIndex) }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "reorderTodoItems failed", e)
@@ -410,7 +345,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun addMedia(capsuleId: String, uri: String, mimeType: String): String {
         return try {
-            val ext = guessExtension(mimeType)
+            val ext = MediaUseCases.guessExtension(mimeType)
             val fileName = "${UUID.randomUUID()}$ext"
             val targetDir = File(context.filesDir, "attachments")
             targetDir.mkdirs()
@@ -429,16 +364,10 @@ class MindDumpWebBridge @Inject constructor(
 
             val fileUri = targetFile.toURI().toString()
 
-            val capsule = runBlocking { capsuleRepository.getById(capsuleId) }
-                ?: run { targetFile.delete(); return """{"error":"capsule_not_found"}""" }
-            if (capsule.contentMode == ContentModeValues.TODO) {
-                targetFile.delete()
-                return """{"error":"todo_mode_media_not_supported"}"""
+            val result = runBlocking {
+                mediaUseCases.addMedia(capsuleId, fileUri, mimeType, targetFile.length())
             }
 
-            val result = runBlocking {
-                capsuleRepository.addMedia(capsuleId, fileUri, mimeType, targetFile.length())
-            }
             result.fold(
                 onSuccess = { item ->
                     JSONObject().apply {
@@ -462,7 +391,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun removeMedia(mediaId: Long): String {
         return try {
-            val result = runBlocking { capsuleRepository.removeMediaItem(mediaId) }
+            val result = runBlocking { mediaUseCases.removeMedia(mediaId) }
             result.fold(
                 onSuccess = { "{}" },
                 onFailure = { e -> """{"error":"${e.message}"}""" },
@@ -475,7 +404,6 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun pickMedia(): String {
-        // Media picking needs Activity context — handled via event from Android side
         return "[]"
     }
 
@@ -492,12 +420,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun deleteMedia(capsuleId: String, mediaIndex: Int): String {
         return try {
-            runBlocking {
-                val items = capsuleRepository.observeMediaItems(capsuleId).first()
-                if (mediaIndex in items.indices) {
-                    capsuleRepository.removeMediaItem(items[mediaIndex].id)
-                }
-            }
+            runBlocking { mediaUseCases.deleteMedia(capsuleId, mediaIndex) }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "deleteMedia failed", e)
@@ -511,10 +434,11 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun getAppSettings(): String {
+        val settings = settingsUseCases.getAppSettings()
         return JSONObject().apply {
-            put("theme", "light")
-            put("defaultCapsuleType", "BLUE")
-            put("markdownEnabled", true)
+            put("theme", settings.theme)
+            put("defaultCapsuleType", settings.defaultCapsuleType)
+            put("markdownEnabled", settings.markdownEnabled)
         }.toString()
     }
 
@@ -525,15 +449,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun getArchivedCapsuleDates(): String {
         return try {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getDefault()
-            }
-            val dates = runBlocking {
-                capsuleRepository.observeDeletedDesc().first()
-                    .groupBy { fmt.format(java.util.Date(it.createdAt)) }
-                    .keys
-                    .sortedDescending()
-            }
+            val dates = runBlocking { capsuleUseCases.getArchivedCapsuleDates() }
             JSONArray(dates).toString()
         } catch (e: Exception) {
             Log.e(TAG, "getArchivedCapsuleDates failed", e)
@@ -544,10 +460,8 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun listDeletedCapsules(): String {
         return try {
-            val result = runBlocking {
-                capsuleRepository.observeDeletedDesc().first()
-                    .map { capsuleToJson(it) }
-            }
+            val capsules = runBlocking { capsuleUseCases.listDeletedCapsules() }
+            val result = capsules.map { capsuleToJson(it) }
             JSONArray(result).toString()
         } catch (e: Exception) {
             Log.e(TAG, "listDeletedCapsules failed", e)
@@ -558,7 +472,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun deleteHardAllArchived(): String {
         return try {
-            runBlocking { capsuleRepository.deleteHardAllArchived() }
+            runBlocking { capsuleUseCases.deleteHardAllArchived() }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "deleteHardAllArchived failed", e)
@@ -569,17 +483,8 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun getArchivedCapsulesByDate(date: String): String {
         return try {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                timeZone = TimeZone.getDefault()
-            }
-            val dayStart = fmt.parse(date)!!.time
-            val dayEnd = dayStart + 24 * 60 * 60 * 1000
-
-            val result = runBlocking {
-                capsuleRepository.observeDeletedDesc().first()
-                    .filter { it.createdAt in dayStart until dayEnd }
-                    .map { capsuleToJson(it) }
-            }
+            val capsules = runBlocking { capsuleUseCases.getArchivedCapsulesByDate(date) }
+            val result = capsules.map { capsuleToJson(it) }
             JSONArray(result).toString()
         } catch (e: Exception) {
             Log.e(TAG, "getArchivedCapsulesByDate failed", e)
@@ -588,13 +493,13 @@ class MindDumpWebBridge @Inject constructor(
     }
 
     // =========================================================================
-    // NEW: Settings channel (TriggerSettingsStore-based)
+    // Settings channel (TriggerSettingsStore-based)
     // =========================================================================
 
     @JavascriptInterface
     fun getSettings(): String {
         return try {
-            val settings = runBlocking { settingsStore.settingsFlow.first() }
+            val settings = runBlocking { settingsUseCases.getSettings() }
             settingsToJson(settings).toString()
         } catch (e: Exception) {
             Log.e(TAG, "getSettings failed", e)
@@ -605,7 +510,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun updateSettings(json: String): String {
         return try {
-            runBlocking { settingsStore.updateSettings(json) }
+            runBlocking { settingsUseCases.updateSettings(json) }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "updateSettings failed", e)
@@ -622,15 +527,16 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun startVoiceCapture(mode: String): String {
-        val sv = sherpaVoiceCapture ?: return """{"error":"voice_unavailable"}"""
+        if (sherpaVoiceCapture == null) return """{"error":"voice_unavailable"}"""
         if (voiceCaptureActive) return """{"error":"already_recording"}"""
-        if (!sv.isModelInstalled()) return """{"error":"model_not_installed"}"""
+        if (!sherpaVoiceCapture.isModelInstalled()) return """{"error":"model_not_installed"}"""
+
         voiceCaptureActive = true
         val pcmTap = File(context.cacheDir, "web_voice_${System.currentTimeMillis()}.pcm")
 
         val isContinuous = mode == "continuous"
         val started = if (isContinuous) {
-            sv.startContinuousRecording(
+            sherpaVoiceCapture.startContinuousRecording(
                 pcmOutputFile = pcmTap,
                 onPartialText = { text ->
                     val escaped = JSONObject.quote(text)
@@ -646,7 +552,7 @@ class MindDumpWebBridge @Inject constructor(
                 allowStartBeforeEngineReady = true,
             )
         } else {
-            sv.startRecording(
+            sherpaVoiceCapture.startRecording(
                 onPartialText = { },
                 onFinalText = { text ->
                     voiceCaptureActive = false
@@ -683,16 +589,16 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun playVoiceRecording(capsuleId: String): String {
         return try {
-            val capsule = runBlocking { capsuleRepository.getById(capsuleId) }
-                ?: return """{"error":"capsule_not_found"}"""
-            val path = capsule.voiceRecordingPath
-            if (path.isNullOrBlank()) return """{"error":"no_recording"}"""
-            val file = File(path)
-            if (!file.isFile) return """{"error":"file_not_found"}"""
-            JSONObject().apply {
-                put("path", path)
-                put("uri", file.toURI().toString())
-            }.toString()
+            val result = runBlocking { voiceUseCases.playVoiceRecording(capsuleId) }
+            result.fold(
+                onSuccess = { file ->
+                    JSONObject().apply {
+                        put("path", file.absolutePath)
+                        put("uri", file.toURI().toString())
+                    }.toString()
+                },
+                onFailure = { e -> """{"error":"${e.message}"}""" },
+            )
         } catch (e: Exception) {
             Log.e(TAG, "playVoiceRecording failed", e)
             """{"error":"${e.message}"}"""
@@ -702,7 +608,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun isModelInstalled(): String {
         return JSONObject().apply {
-            put("installed", sherpaVoiceCapture?.isModelInstalled() ?: false)
+            put("installed", voiceUseCases.isModelInstalled())
         }.toString()
     }
 
@@ -782,12 +688,7 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun checkAccessibilityService(): String {
-        return (try {
-            accessibilityStatusChecker.isServiceEnabled()
-        } catch (e: Exception) {
-            Log.e(TAG, "checkAccessibilityService failed", e)
-            false
-        }).toString()
+        return permissionUseCases.checkAccessibilityService()
     }
 
     @JavascriptInterface
@@ -827,42 +728,13 @@ class MindDumpWebBridge @Inject constructor(
     // =========================================================================
 
     /**
-     * Maps legacy color-based capsule type names to the current [CapsuleType] enum names.
-     * The SPA was built with the old color scheme (BLUE, RED, ORANGE, GREEN, PURPLE);
-     * the core layer now uses semantic names (FLASH, IMPORTANT, TODO, CHAT, INSPIRATION).
-     */
-    private fun webColorToCoreType(type: String): String = when (type) {
-        "BLUE" -> CapsuleType.FLASH.name
-        "RED" -> CapsuleType.IMPORTANT.name
-        "ORANGE" -> CapsuleType.TODO.name
-        "GREEN" -> CapsuleType.CHAT.name
-        "PURPLE" -> CapsuleType.INSPIRATION.name
-        "FLASH", "IMPORTANT", "TODO", "CHAT", "INSPIRATION" -> type
-        else -> type
-    }
-
-    /**
-     * Maps current [CapsuleType] semantic names back to legacy color names for the SPA.
-     */
-    private fun coreTypeToWebColor(type: String): String = when (type) {
-        "FLASH" -> "BLUE"
-        "IMPORTANT" -> "RED"
-        "TODO" -> "ORANGE"
-        "CHAT" -> "GREEN"
-        "INSPIRATION" -> "PURPLE"
-        else -> type
-    }
-
-    /**
      * Bidirectional capsuleType mapping exposed to JavaScript.
-     * - Web color name (RED, ORANGE, BLUE, GREEN, PURPLE) → Core semantic name
-     * - Core semantic name (FLASH, IMPORTANT, TODO, CHAT, INSPIRATION) → Web color name
      */
     @JavascriptInterface
     fun mapCapsuleType(type: String): String {
-        val forward = webColorToCoreType(type)
+        val forward = CapsuleUseCases.webColorToCoreType(type)
         if (forward != type) return forward
-        val reverse = coreTypeToWebColor(type)
+        val reverse = CapsuleUseCases.coreTypeToWebColor(type)
         if (reverse != type) return reverse
         return type
     }
@@ -870,7 +742,8 @@ class MindDumpWebBridge @Inject constructor(
     private fun parseFilter(json: String): String? {
         if (json.isBlank()) return null
         return try {
-            JSONObject(json).optString("type", "").takeIf { it.isNotEmpty() }?.let { webColorToCoreType(it) }
+            JSONObject(json).optString("type", "").takeIf { it.isNotEmpty() }
+                ?.let { CapsuleUseCases.webColorToCoreType(it) }
         } catch (_: Exception) {
             null
         }
@@ -880,7 +753,7 @@ class MindDumpWebBridge @Inject constructor(
         return JSONObject().apply {
             put("id", c.id)
             put("content", c.content)
-            put("capsuleType", coreTypeToWebColor(c.capsuleType))
+            put("capsuleType", CapsuleUseCases.coreTypeToWebColor(c.capsuleType))
             put("tags", JSONArray(c.tags ?: "[]"))
             put("source", c.triggerSource)
             put("attributionSource", c.attributionSource ?: JSONObject.NULL)
@@ -930,33 +803,5 @@ class MindDumpWebBridge @Inject constructor(
             put("useFixedTag", settings.useFixedTag)
             put("fixedTag", settings.fixedTag)
         }
-    }
-
-    private fun guessExtension(mimeType: String): String = when {
-        mimeType.startsWith("image/") -> when {
-            mimeType.contains("jpeg") || mimeType.contains("jpg") -> ".jpg"
-            mimeType.contains("png") -> ".png"
-            mimeType.contains("gif") -> ".gif"
-            mimeType.contains("webp") -> ".webp"
-            mimeType.contains("bmp") -> ".bmp"
-            else -> ".img"
-        }
-        mimeType.startsWith("video/") -> when {
-            mimeType.contains("mp4") -> ".mp4"
-            mimeType.contains("webm") -> ".webm"
-            mimeType.contains("3gpp") -> ".3gp"
-            mimeType.contains("mkv") -> ".mkv"
-            else -> ".vid"
-        }
-        mimeType.startsWith("audio/") -> when {
-            mimeType.contains("mpeg") || mimeType.contains("mp3") -> ".mp3"
-            mimeType.contains("wav") || mimeType.contains("wave") -> ".wav"
-            mimeType.contains("ogg") || mimeType.contains("opus") -> ".ogg"
-            mimeType.contains("aac") -> ".aac"
-            mimeType.contains("flac") -> ".flac"
-            else -> ".aud"
-        }
-        mimeType.contains("pdf") -> ".pdf"
-        else -> ".bin"
     }
 }

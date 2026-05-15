@@ -2,6 +2,12 @@ package com.minddump.app.web
 
 import android.content.ContentResolver
 import android.content.Context
+import com.minddump.app.web.usecase.CapsuleUseCases
+import com.minddump.app.web.usecase.MediaUseCases
+import com.minddump.app.web.usecase.PermissionUseCases
+import com.minddump.app.web.usecase.SettingsUseCases
+import com.minddump.app.web.usecase.TodoUseCases
+import com.minddump.app.web.usecase.VoiceUseCases
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
 import com.minddump.core.domain.CapsuleMediaItem
@@ -41,6 +47,12 @@ class MindDumpWebBridgeTest {
     private lateinit var context: Context
     private lateinit var contentResolver: ContentResolver
     private lateinit var accessibilityStatusChecker: AccessibilityStatusChecker
+    private lateinit var capsuleUseCases: CapsuleUseCases
+    private lateinit var todoUseCases: TodoUseCases
+    private lateinit var mediaUseCases: MediaUseCases
+    private lateinit var voiceUseCases: VoiceUseCases
+    private lateinit var settingsUseCases: SettingsUseCases
+    private lateinit var permissionUseCases: PermissionUseCases
     private lateinit var bridge: MindDumpWebBridge
 
     // 2024-06-15T12:00:00Z — high noon in UTC, safe from TZ date-boundary issues
@@ -58,8 +70,16 @@ class MindDumpWebBridgeTest {
         every { context.cacheDir } returns File(System.getProperty("java.io.tmpdir") ?: "/tmp")
         every { context.packageName } returns "com.minddump.app"
         every { context.getApplicationContext() } returns context
+        capsuleUseCases = CapsuleUseCases(capsuleRepository)
+        todoUseCases = TodoUseCases(capsuleRepository)
+        mediaUseCases = MediaUseCases(capsuleRepository)
+        voiceUseCases = VoiceUseCases(capsuleRepository, null)
+        settingsUseCases = SettingsUseCases(settingsStore)
+        permissionUseCases = PermissionUseCases(accessibilityStatusChecker)
         bridge = MindDumpWebBridge(
-            capsuleRepository, settingsStore, context, accessibilityStatusChecker,
+            capsuleRepository, settingsStore, context, accessibilityStatusChecker, null,
+            capsuleUseCases, todoUseCases, mediaUseCases, voiceUseCases,
+            settingsUseCases, permissionUseCases,
         )
     }
 
@@ -356,9 +376,8 @@ class MindDumpWebBridgeTest {
         } returns Result.success(Unit)
 
         val json = JSONObject(bridge.saveCapsule("""{"id":"c1","content":"Updated","capsuleType":"TODO"}"""))
-        // The bridge's result.fold(onSuccess={newId -> ...}) passes Unit for the update path
-        // (updateExisting returns Result<Unit>), so JSON receives kotlin.Unit as the id value
-        assertEquals("kotlin.Unit", json.getString("id"))
+        // Use-case now returns the actual capsule id on successful update
+        assertEquals("c1", json.getString("id"))
     }
 
     @Test
