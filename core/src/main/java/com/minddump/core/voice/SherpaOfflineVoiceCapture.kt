@@ -19,6 +19,9 @@ import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 // ============================================================================
@@ -34,7 +37,7 @@ import kotlinx.coroutines.withContext
  */
 class SherpaOfflineVoiceCapture(
     context: Context,
-) {
+) : VoiceCapture {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -43,19 +46,27 @@ class SherpaOfflineVoiceCapture(
 
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
-    private val isRecording = AtomicBoolean(false)
+    private val recordingFlag = AtomicBoolean(false)
+
+    /** @see VoiceCapture.audioLevel */
+    private val _audioLevel = MutableStateFlow(0f)
+    override val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
+    /** @see VoiceCapture.isRecording */
+    private val _isRecording = MutableStateFlow(false)
+    override val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
 
     // ------------------------------------------------------------------
     // Public API
     // ------------------------------------------------------------------
 
     /** Returns true if the SenseVoice model files are present on disk. */
-    fun isModelInstalled(): Boolean = SherpaVoiceModelHelper.isModelInstalled(appContext)
+    override fun isModelInstalled(): Boolean = SherpaVoiceModelHelper.isModelInstalled(appContext)
 
     /**
      * Loads the Sherpa-ONNX engine on [Dispatchers.Default]. Returns true on success.
      */
-    suspend fun ensureEngineLoaded(): Boolean =
+    override suspend fun ensureEngineLoaded(): Boolean =
         withContext(Dispatchers.Default) {
             synchronized(recognizerInitLock) {
                 if (recognizer != null) return@withContext true
@@ -98,8 +109,9 @@ class SherpaOfflineVoiceCapture(
     /**
      * Stops the microphone and joins the worker thread. Safe to call when idle.
      */
-    fun stopRecording() {
-        isRecording.set(false)
+    override fun stopRecording() {
+        recordingFlag.set(false)
+        _isRecording.value = false
         try {
             recordThread?.join(2500)
         } catch (_: InterruptedException) {
@@ -118,7 +130,9 @@ class SherpaOfflineVoiceCapture(
     /**
      * Releases the recognizer and stops recording. The instance must not be used after this call.
      */
-    fun release() {
+    override fun release() {
+        recordingFlag.set(false)
+        _isRecording.value = false
         stopRecording()
         recognizer?.release()
         recognizer = null
@@ -136,14 +150,14 @@ class SherpaOfflineVoiceCapture(
      * @param pcmOutputFile When non-null, raw PCM16 LE mono at 16 kHz is appended for offline WAV conversion.
      * @return true if recording started, false if already recording or mic unavailable.
      */
-    fun startRecording(
+    override fun startRecording(
         onPartialText: (String) -> Unit,
         onFinalText: (String) -> Unit,
         onError: () -> Unit,
-        onInputLevel: ((Float) -> Unit)? = null,
-        onInputPcmSamples: ((FloatArray) -> Unit)? = null,
-        pcmPreviewSamples: Int = PCM_PREVIEW_SAMPLES_DEFAULT,
-        pcmOutputFile: File? = null,
+        onInputLevel: ((Float) -> Unit)?,
+        onInputPcmSamples: ((FloatArray) -> Unit)?,
+        pcmPreviewSamples: Int,
+        pcmOutputFile: File?,
     ): Boolean = startRecordingInternal(
         continuous = false,
         allowStartBeforeEngineReady = false,
@@ -169,14 +183,14 @@ class SherpaOfflineVoiceCapture(
      *   while [ensureEngineLoaded] runs in parallel; recognition begins once the engine is ready.
      * @return true if recording started.
      */
-    fun startContinuousRecording(
+    override fun startContinuousRecording(
         pcmOutputFile: File?,
         onPartialText: (String) -> Unit,
         onError: () -> Unit,
-        onInputLevel: ((Float) -> Unit)? = null,
-        onInputPcmSamples: ((FloatArray) -> Unit)? = null,
-        pcmPreviewSamples: Int = PCM_PREVIEW_SAMPLES_DEFAULT,
-        allowStartBeforeEngineReady: Boolean = false,
+        onInputLevel: ((Float) -> Unit)?,
+        onInputPcmSamples: ((FloatArray) -> Unit)?,
+        pcmPreviewSamples: Int,
+        allowStartBeforeEngineReady: Boolean,
     ): Boolean = startRecordingInternal(
         continuous = true,
         allowStartBeforeEngineReady = allowStartBeforeEngineReady,
@@ -204,7 +218,7 @@ class SherpaOfflineVoiceCapture(
         onInputPcmSamples: ((FloatArray) -> Unit)?,
         pcmPreviewSamples: Int,
     ): Boolean {
-        if (isRecording.get()) return false
+        if (recordingFlag.get()) return false
         val deferredEngine = continuous && allowStartBeforeEngineReady
         if (!deferredEngine && recognizer == null) return false
         val sampleRate = 16_000
@@ -223,10 +237,11 @@ class SherpaOfflineVoiceCapture(
             ar.release()
             return false
         }
-        if (!isRecording.compareAndSet(false, true)) {
+        if (!recordingFlag.compareAndSet(false, true)) {
             ar.release()
             return false
         }
+        _isRecording.value = true
         audioRecord = ar
         ar.startRecording()
         val pcmOut = pcmOutputFile?.let { BufferedOutputStream(FileOutputStream(it)) }
@@ -246,7 +261,7 @@ class SherpaOfflineVoiceCapture(
                 val bufferSize = (0.1 * sampleRate).toInt()
                 val buffer = ShortArray(bufferSize)
 
-                while (isRecording.get()) {
+                while (recordingFlag.get()) {
                     val n = ar.read(buffer, 0, buffer.size)
                     if (n <= 0) continue
 
@@ -275,6 +290,7 @@ class SherpaOfflineVoiceCapture(
                                 pcmPreviewSamples(buffer, n, previewPoints)
                             } else null
                             val outPcmCb = pcmCb
+                            _audioLevel.value = outLevel
                             mainHandler.post {
                                 levelCb?.invoke(outLevel)
                                 if (pcmPreview != null && outPcmCb != null) outPcmCb(pcmPreview)

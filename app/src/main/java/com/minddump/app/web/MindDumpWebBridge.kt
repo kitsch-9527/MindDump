@@ -15,8 +15,8 @@ import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
-import com.minddump.core.voice.SherpaOfflineVoiceCapture
 import com.minddump.core.voice.SherpaOnnxModelInstaller
+import com.minddump.core.voice.VoiceCapture
 import com.minddump.service.settings.AccessibilityStatusChecker
 import com.minddump.service.settings.AutostartPermissionHelper
 import com.minddump.service.settings.OverlayPermissionHelper
@@ -71,7 +71,7 @@ class MindDumpWebBridge @Inject constructor(
     private val settingsStore: TriggerSettingsStore,
     @ApplicationContext private val context: Context,
     private val accessibilityStatusChecker: AccessibilityStatusChecker,
-    private val sherpaVoiceCapture: SherpaOfflineVoiceCapture? = null,
+    private val sherpaVoiceCapture: VoiceCapture? = null,
 ) {
     private val modelInstaller = SherpaOnnxModelInstaller(context)
 

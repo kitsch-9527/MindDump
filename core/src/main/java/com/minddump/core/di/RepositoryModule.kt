@@ -3,11 +3,15 @@ package com.minddump.core.di
 import android.content.Context
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.ReminderRepository
+import com.minddump.core.data.jot.JotBlockBuilder
 import com.minddump.core.data.local.CapsuleMediaItemDao
 import com.minddump.core.data.local.FlashCapsuleDao
 import com.minddump.core.data.local.PendingRemoteDeletionDao
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.TodoItemDao
+import com.minddump.core.data.media.CapsuleMediaManager
+import com.minddump.core.data.sync.CapsuleSyncHelper
+import com.minddump.core.data.todo.CapsuleTodoManager
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.sync.core.FnsFileSyncCursorStore
 import com.minddump.core.sync.core.FnsNoteSyncCursorStore
@@ -29,18 +33,66 @@ object RepositoryModule {
 
     @Provides
     @Singleton
+    fun provideJotBlockBuilder(): JotBlockBuilder = JotBlockBuilder()
+
+    @Provides
+    @Singleton
+    fun provideCapsuleMediaManager(
+        capsuleDao: FlashCapsuleDao,
+        mediaItemDao: CapsuleMediaItemDao,
+        pendingRemoteDeletionDao: PendingRemoteDeletionDao,
+        @ApplicationContext context: Context,
+        jotBlockBuilder: JotBlockBuilder,
+    ): CapsuleMediaManager = CapsuleMediaManager(
+        capsuleDao = capsuleDao,
+        mediaItemDao = mediaItemDao,
+        pendingRemoteDeletionDao = pendingRemoteDeletionDao,
+        appFilesDir = context.filesDir,
+        jotBlockBuilder = jotBlockBuilder,
+    )
+
+    @Provides
+    @Singleton
+    fun provideCapsuleSyncHelper(
+        capsuleDao: FlashCapsuleDao,
+        pendingRemoteDeletionDao: PendingRemoteDeletionDao,
+    ): CapsuleSyncHelper = CapsuleSyncHelper(
+        capsuleDao = capsuleDao,
+        pendingRemoteDeletionDao = pendingRemoteDeletionDao,
+    )
+
+    @Provides
+    @Singleton
+    fun provideCapsuleTodoManager(
+        todoItemDao: TodoItemDao,
+        capsuleDao: FlashCapsuleDao,
+    ): CapsuleTodoManager = CapsuleTodoManager(
+        todoItemDao = todoItemDao,
+        capsuleDao = capsuleDao,
+    )
+
+    @Provides
+    @Singleton
     fun provideCapsuleRepository(
         capsuleDao: FlashCapsuleDao,
         todoItemDao: TodoItemDao,
         mediaItemDao: CapsuleMediaItemDao,
         pendingRemoteDeletionDao: PendingRemoteDeletionDao,
         @ApplicationContext context: Context,
+        jotBlockBuilder: JotBlockBuilder,
+        capsuleMediaManager: CapsuleMediaManager,
+        capsuleSyncHelper: CapsuleSyncHelper,
+        capsuleTodoManager: CapsuleTodoManager,
     ): CapsuleRepository = CapsuleRepository(
         capsuleDao = capsuleDao,
         todoItemDao = todoItemDao,
         mediaItemDao = mediaItemDao,
         pendingRemoteDeletionDao = pendingRemoteDeletionDao,
         appFilesDir = context.filesDir,
+        jotBlockBuilder = jotBlockBuilder,
+        capsuleMediaManager = capsuleMediaManager,
+        capsuleSyncHelper = capsuleSyncHelper,
+        capsuleTodoManager = capsuleTodoManager,
     )
 
     @Provides

@@ -1,5 +1,6 @@
 package com.minddump.core.data
 
+import com.minddump.core.data.jot.JotBlockBuilder
 import com.minddump.core.data.local.CapsuleActiveMediaRow
 import com.minddump.core.data.local.CapsuleFirstMediaRow
 import com.minddump.core.data.local.CapsuleMediaItemDao
@@ -15,6 +16,9 @@ import com.minddump.core.data.local.SyncStatusValues
 import com.minddump.core.data.local.TodoItemDao
 import com.minddump.core.data.local.TodoItemEntity
 import com.minddump.core.data.local.TodoProgressRow
+import com.minddump.core.data.media.CapsuleMediaManager
+import com.minddump.core.data.sync.CapsuleSyncHelper
+import com.minddump.core.data.todo.CapsuleTodoManager
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -277,6 +281,10 @@ class CapsuleRepositoryTest {
     private lateinit var mediaItemDao: FakeCapsuleMediaItemDao
     private lateinit var pendingRemoteDeletionDao: FakePendingRemoteDeletionDao
     private lateinit var appFilesDir: File
+    private lateinit var jotBlockBuilder: JotBlockBuilder
+    private lateinit var capsuleMediaManager: CapsuleMediaManager
+    private lateinit var capsuleSyncHelper: CapsuleSyncHelper
+    private lateinit var capsuleTodoManager: CapsuleTodoManager
     private lateinit var repository: CapsuleRepository
 
     @Before
@@ -287,12 +295,32 @@ class CapsuleRepositoryTest {
         pendingRemoteDeletionDao = FakePendingRemoteDeletionDao()
         appFilesDir = File(System.getProperty("java.io.tmpdir"), "md_test_${System.nanoTime()}")
         appFilesDir.mkdirs()
+        jotBlockBuilder = JotBlockBuilder()
+        capsuleMediaManager = CapsuleMediaManager(
+            capsuleDao = capsuleDao,
+            mediaItemDao = mediaItemDao,
+            pendingRemoteDeletionDao = pendingRemoteDeletionDao,
+            appFilesDir = appFilesDir,
+            jotBlockBuilder = jotBlockBuilder,
+        )
+        capsuleSyncHelper = CapsuleSyncHelper(
+            capsuleDao = capsuleDao,
+            pendingRemoteDeletionDao = pendingRemoteDeletionDao,
+        )
+        capsuleTodoManager = CapsuleTodoManager(
+            todoItemDao = todoItemDao,
+            capsuleDao = capsuleDao,
+        )
         repository = CapsuleRepository(
             capsuleDao = capsuleDao,
             todoItemDao = todoItemDao,
             mediaItemDao = mediaItemDao,
             pendingRemoteDeletionDao = pendingRemoteDeletionDao,
             appFilesDir = appFilesDir,
+            jotBlockBuilder = jotBlockBuilder,
+            capsuleMediaManager = capsuleMediaManager,
+            capsuleSyncHelper = capsuleSyncHelper,
+            capsuleTodoManager = capsuleTodoManager,
         )
     }
 
@@ -1001,5 +1029,384 @@ class CapsuleRepositoryTest {
 
         assertTrue("toggleTodoItemDone should fail for non-existent item", result.isFailure)
         assertTrue("exception should be IllegalStateException", result.exceptionOrNull() is IllegalStateException)
+    }
+
+    // ---------------------------------------------------------------
+    // replaceTodoItems
+    // ---------------------------------------------------------------
+
+    @Test
+    fun `replaceTodoItems succeeds with valid lines`() = runTest {
+        val capsuleId = repository.insertTodoCapsule(
+            rawContent = "Task A\nTask B",
+            capsuleType = CapsuleType.FLASH.name,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "test",
+        ).getOrThrow()
+
+        val lines = listOf(
+            TodoLineDraft(text = "new task 1", isDone = false),
+            TodoLineDraft(text = "new task 2", isDone = true),
+        )
+        val result = repository.replaceTodoItems(capsuleId, lines, CapsuleType.TODO.name)
+        assertTrue(result.isSuccess)
+
+        val items = todoItemDao.listByCapsuleIdSync(capsuleId)
+        assertEquals(2, items.size)
+        assertEquals("new task 1", items[0].content)
+        assertEquals("new task 2", items[1].content)
+        assertEquals(false, items[0].isDone)
+        assertEquals(true, items[1].isDone)
+    }
+
+    // ---------------------------------------------------------------
+    // applyRemoteNoteModify
+    // ---------------------------------------------------------------
+
+    @Test
+    fun `applyRemoteNoteModify with non-jot path returns skip_not_jot`() = runTest {
+        val result = repository.applyRemoteNoteModify(
+            path = "random/file.txt",
+            content = "",
+            mtime = null,
+            ctime = null,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = {},
+        )
+
+        assertEquals("skip_not_jot", result)
+    }
+
+    @Test
+    fun `applyRemoteNoteModify creates new capsule from remote block`() = runTest {
+        val capsuleId = "new-from-remote-1"
+        val remoteContent = """
+            |### 2026-05-16 10:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 12:00:00
+            |
+            |Remote content
+            |
+            |---
+        """.trimMargin()
+
+        val result = repository.applyRemoteNoteModify(
+            path = "MindDump/jots/mindump-20260516.md",
+            content = remoteContent,
+            mtime = 2000000L,
+            ctime = 1000000L,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = {},
+        )
+
+        assertEquals("ok", result)
+
+        val entity = capsuleDao.getById(capsuleId)
+        assertNotNull("new capsule should be created", entity)
+        assertEquals("Remote content", entity!!.content)
+        assertEquals(ContentModeValues.NOTE, entity.contentMode)
+        assertEquals(SyncStatusValues.SYNCED, entity.syncStatus)
+        assertEquals(InputMethodValues.MANUAL, entity.inputMethod)
+        assertEquals("fns_sync", entity.triggerSource)
+        assertEquals(1000000L, entity.createdAt)
+        assertEquals(2000000L, entity.updatedAt)
+    }
+
+    @Test
+    fun `applyRemoteNoteModify updates existing capsule when remote is newer`() = runTest {
+        val capsuleId = "remote-newer-capsule"
+        capsuleDao.insert(
+            FlashCapsuleEntity(
+                id = capsuleId,
+                content = "Old local content",
+                capsuleType = CapsuleType.FLASH.name,
+                inputMethod = InputMethodValues.MANUAL,
+                triggerSource = "test",
+                createdAt = 1000L,
+                updatedAt = 1000L, // ancient — remote will be newer
+                deletedAt = null,
+                syncStatus = SyncStatusValues.SYNCED,
+                contentMode = ContentModeValues.NOTE,
+            ),
+        )
+
+        val remoteContent = """
+            |### 2026-05-16 10:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 12:00:00
+            |
+            |Updated remote content
+            |
+            |---
+        """.trimMargin()
+
+        val result = repository.applyRemoteNoteModify(
+            path = "MindDump/jots/mindump-20260516.md",
+            content = remoteContent,
+            mtime = 3000000L,
+            ctime = null,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = {},
+        )
+
+        assertEquals("ok", result)
+
+        val entity = capsuleDao.getById(capsuleId)
+        assertNotNull(entity)
+        assertEquals("Updated remote content", entity!!.content)
+        assertEquals(SyncStatusValues.SYNCED, entity.syncStatus)
+        assertEquals(3000000L, entity.updatedAt)
+    }
+
+    @Test
+    fun `applyRemoteNoteModify marks conflict when local is newer`() = runTest {
+        val capsuleId = "local-newer-capsule"
+        capsuleDao.insert(
+            FlashCapsuleEntity(
+                id = capsuleId,
+                content = "Newer local content",
+                capsuleType = CapsuleType.FLASH.name,
+                inputMethod = InputMethodValues.MANUAL,
+                triggerSource = "test",
+                createdAt = 9999999999999L,
+                updatedAt = 9999999999999L, // far future
+                deletedAt = null,
+                syncStatus = SyncStatusValues.SYNCED,
+                contentMode = ContentModeValues.NOTE,
+            ),
+        )
+
+        val remoteContent = """
+            |### 2026-05-16 10:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 12:00:00
+            |
+            |Stale remote content
+            |
+            |---
+        """.trimMargin()
+
+        val result = repository.applyRemoteNoteModify(
+            path = "MindDump/jots/mindump-20260516.md",
+            content = remoteContent,
+            mtime = 4000000L,
+            ctime = null,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = {},
+        )
+
+        assertEquals("ok", result)
+
+        val entity = capsuleDao.getById(capsuleId)
+        assertNotNull(entity)
+        // Local content should be preserved
+        assertEquals("Newer local content", entity!!.content)
+        // Sync status should be CONFLICT
+        assertEquals(SyncStatusValues.CONFLICT, entity.syncStatus)
+    }
+
+    @Test
+    fun `applyRemoteNoteModify collects image attachment pulls`() = runTest {
+        val capsuleId = "attach-pull-capsule"
+        val remotePath = "MindDump/attachments/test-image.jpg"
+
+        val remoteContent = """
+            |### 2026-05-16 10:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 12:00:00
+            |
+            |Content with image attachment
+            |
+            |![[$remotePath]]
+            |
+            |---
+        """.trimMargin()
+
+        val capturedPulls = mutableListOf<Pair<String, String>>()
+
+        val result = repository.applyRemoteNoteModify(
+            path = "MindDump/jots/mindump-20260516.md",
+            content = remoteContent,
+            mtime = 5000000L,
+            ctime = 1000000L,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = { pulls -> capturedPulls.addAll(pulls) },
+        )
+
+        assertEquals("ok", result)
+
+        assertTrue("pulls should contain the image attachment", capturedPulls.isNotEmpty())
+        assertTrue(capturedPulls.any { it.first == capsuleId && it.second == remotePath })
+    }
+
+    @Test
+    fun `applyRemoteNoteModify skips pull for file-type attachment`() = runTest {
+        val capsuleId = "file-attach-capsule"
+        val remotePath = "MindDump/attachments/document.pdf"
+
+        val remoteContent = """
+            |### 2026-05-16 10:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 12:00:00
+            |
+            |Content with file attachment
+            |
+            |[[$remotePath]]
+            |
+            |---
+        """.trimMargin()
+
+        val capturedPulls = mutableListOf<Pair<String, String>>()
+
+        val result = repository.applyRemoteNoteModify(
+            path = "MindDump/jots/mindump-20260516.md",
+            content = remoteContent,
+            mtime = 6000000L,
+            ctime = 1000000L,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = { pulls -> capturedPulls.addAll(pulls) },
+        )
+
+        assertEquals("ok", result)
+
+        assertTrue("file-type attachment should not generate a pull", capturedPulls.isEmpty())
+    }
+
+    @Test
+    fun `applyRemoteNoteModify replaces existing block in jot file cache`() = runTest {
+        val capsuleId = "block-to-replace-in-cache"
+
+        // Write existing jot file cache
+        val existingCache = """
+            |### 2026-05-16 08:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 08:30:00
+            |
+            |Old content
+            |
+            |---
+        """.trimMargin()
+        repository.writeJotDayFileCache("20260516", existingCache)
+
+        // Create local entity with low updatedAt so remote will replace it
+        capsuleDao.insert(
+            FlashCapsuleEntity(
+                id = capsuleId,
+                content = "Old content",
+                capsuleType = CapsuleType.FLASH.name,
+                inputMethod = InputMethodValues.MANUAL,
+                triggerSource = "test",
+                createdAt = 1000L,
+                updatedAt = 1000L,
+                deletedAt = null,
+                syncStatus = SyncStatusValues.SYNCED,
+                contentMode = ContentModeValues.NOTE,
+            ),
+        )
+
+        val remoteContent = """
+            |### 2026-05-16 10:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 12:00:00
+            |
+            |Updated content from remote
+            |
+            |---
+        """.trimMargin()
+
+        val result = repository.applyRemoteNoteModify(
+            path = "MindDump/jots/mindump-20260516.md",
+            content = remoteContent,
+            mtime = 3000000L,
+            ctime = null,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = {},
+        )
+
+        assertEquals("ok", result)
+
+        val cached = repository.readJotDayFileCache("20260516")
+        assertTrue("cache should contain the capsule ID", cached.contains(capsuleId))
+        assertTrue("cache should contain updated content", cached.contains("Updated content from remote"))
+        assertFalse("cache should not contain old content", cached.contains("Old content"))
+    }
+
+    @Test
+    fun `applyRemoteNoteModify with no existing cache writes full remote content`() = runTest {
+        val capsuleId = "no-cache-capsule"
+
+        // Verify cache is empty
+        val emptyCached = repository.readJotDayFileCache("20260516")
+        assertTrue("cache should be initially empty", emptyCached.isEmpty())
+
+        val remoteContent = """
+            |### 2026-05-16 10:00:00
+            |#### id: $capsuleId
+            |#### updatedAt: 2026-05-16 12:00:00
+            |
+            |Direct write
+            |
+            |---
+        """.trimMargin()
+
+        val result = repository.applyRemoteNoteModify(
+            path = "MindDump/jots/mindump-20260516.md",
+            content = remoteContent,
+            mtime = 8000000L,
+            ctime = 7000000L,
+            notePathPrefix = "MindDump/jots",
+            filenameFormat = "mindump-{date}.md",
+            onPulls = {},
+        )
+
+        assertEquals("ok", result)
+
+        val cached = repository.readJotDayFileCache("20260516")
+        assertTrue("cache should contain capsule ID", cached.contains(capsuleId))
+        assertTrue("cache should contain content text", cached.contains("Direct write"))
+    }
+
+    @Test
+    fun `replaceTodoItems removes old media and cleans up files`() = runTest {
+        val capsuleId = repository.insertTodoCapsule(
+            rawContent = "task 1\ntask 2",
+            capsuleType = CapsuleType.TODO.name,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "test",
+        ).getOrThrow()
+
+        val file = File(appFilesDir, "attachments/old.jpg")
+        file.parentFile?.mkdirs()
+        file.writeText("content")
+        mediaItemDao.insertAll(
+            listOf(
+                CapsuleMediaItemEntity(
+                    capsuleId = capsuleId,
+                    uri = file.toURI().toString(),
+                    mimeType = "image/jpeg",
+                    width = null,
+                    height = null,
+                    sizeBytes = null,
+                    sortOrder = 0,
+                    createdAt = 1000L,
+                    updatedAt = 1000L,
+                ),
+            ),
+        )
+        assertTrue(file.exists())
+
+        val lines = listOf(TodoLineDraft(text = "task", isDone = false))
+        val result = repository.replaceTodoItems(capsuleId, lines, CapsuleType.TODO.name)
+        assertTrue(result.isSuccess)
+
+        assertFalse("Old attachment file should be deleted", file.exists())
+        assertEquals(0, mediaItemDao.listByCapsuleIdSync(capsuleId).size)
     }
 }
