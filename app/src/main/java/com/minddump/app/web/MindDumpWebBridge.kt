@@ -15,6 +15,7 @@ import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.voice.SherpaOnnxModelInstaller
 import com.minddump.core.voice.VoiceCapture
+import com.minddump.core.voice.VoicePcmHelper
 import com.minddump.service.settings.AccessibilityStatusChecker
 import com.minddump.service.settings.AutostartPermissionHelper
 import com.minddump.service.settings.OverlayPermissionHelper
@@ -638,15 +639,9 @@ class MindDumpWebBridge @Inject constructor(
     }
 
     private fun finalizeWebVoicePcmToWav(pcm: File) {
-        if (!pcm.isFile || pcm.length() < 1600L) { pcm.delete(); return }
         scope.launch(Dispatchers.IO) {
-            try {
-                val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
-                com.minddump.service.flashnote.voice.VoiceRecordingPcmToWav
-                    .convertPcm16MonoToWav(pcm, wav, 16_000)
-                    .onFailure { pcm.delete(); return@launch }
-                emit("voiceRecordingReady", """{"path":"${wav.absolutePath}"}""")
-            } catch (_: Exception) { pcm.delete() }
+            val wavPath = VoicePcmHelper.convertPcmFileToWavPath(pcm, 16_000) ?: return@launch
+            emit("voiceRecordingReady", """{"path":"${wavPath}"}""")
         }
     }
 

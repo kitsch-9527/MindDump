@@ -12,8 +12,8 @@ import com.minddump.core.voice.VoiceCapture
 import com.minddump.service.flashnote.data.AttachmentLocalStore
 import com.minddump.service.flashnote.ui.FlashMediaEditorItem
 import com.minddump.service.flashnote.ui.FlashTodoEditorRow
+import com.minddump.core.voice.VoicePcmHelper
 import com.minddump.service.flashnote.voice.VoiceRecognitionManager
-import com.minddump.service.flashnote.voice.VoiceRecordingPcmToWav
 import com.minddump.service.flashnote.voice.VoiceRecordingWaveformDecoder
 import com.minddump.service.VolumeHoldVoiceNotifier
 import java.io.File
@@ -616,14 +616,11 @@ class FlashNoteSessionManager(
     }
 
     private suspend fun finalizePcmToWav(pcm: File) {
-        if (pcm.length() < 1600L) { pcm.delete(); return }
-        val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
-        VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000)
-            .onFailure { pcm.delete(); return }
+        val wavPath = VoicePcmHelper.convertPcmFileToWavPath(pcm, 16_000) ?: return
         val id = activeNoteId ?: draftNoteIdCreatedThisSession
-        if (id != null) capsuleRepository.updateVoiceRecordingPath(id, wav.absolutePath)
-        else pendingVoiceWavPath = wav.absolutePath
-        scheduleDecodeRecordingWaveform(wav.absolutePath)
+        if (id != null) capsuleRepository.updateVoiceRecordingPath(id, wavPath)
+        else pendingVoiceWavPath = wavPath
+        scheduleDecodeRecordingWaveform(wavPath)
     }
 
     private fun scheduleDecodeRecordingWaveform(path: String?) {
