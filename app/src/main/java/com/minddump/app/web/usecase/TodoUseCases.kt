@@ -2,6 +2,7 @@ package com.minddump.app.web.usecase
 
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
+import com.minddump.core.domain.TodoItem
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -24,6 +25,12 @@ data class AddedTodoResult(
 class TodoUseCases @Inject constructor(
     private val capsuleRepository: CapsuleRepository,
 ) {
+
+    /**
+     * Returns all todo items for a capsule, ordered by sort order.
+     */
+    suspend fun getTodoItems(capsuleId: String): List<TodoItem> =
+        capsuleRepository.observeTodoItems(capsuleId).first()
 
     /**
      * Batch-replaces all todo items for a capsule.

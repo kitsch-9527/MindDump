@@ -8,11 +8,7 @@ import android.util.Log
 import android.webkit.JavascriptInterface
 import com.minddump.app.web.usecase.CapsuleUseCases
 import com.minddump.app.web.usecase.MediaUseCases
-import com.minddump.app.web.usecase.PermissionUseCases
-import com.minddump.app.web.usecase.SettingsUseCases
 import com.minddump.app.web.usecase.TodoUseCases
-import com.minddump.app.web.usecase.VoiceUseCases
-import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
 import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
@@ -72,7 +68,6 @@ sealed class ModelInstallState {
  */
 @Singleton
 class MindDumpWebBridge @Inject constructor(
-    private val capsuleRepository: CapsuleRepository,
     private val settingsStore: TriggerSettingsStore,
     @ApplicationContext private val context: Context,
     private val accessibilityStatusChecker: AccessibilityStatusChecker,
@@ -80,9 +75,6 @@ class MindDumpWebBridge @Inject constructor(
     private val capsuleUseCases: CapsuleUseCases,
     private val todoUseCases: TodoUseCases,
     private val mediaUseCases: MediaUseCases,
-    private val voiceUseCases: VoiceUseCases,
-    private val settingsUseCases: SettingsUseCases,
-    private val permissionUseCases: PermissionUseCases,
 ) {
     private val modelInstaller = SherpaOnnxModelInstaller(context)
 
@@ -434,11 +426,10 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun getAppSettings(): String {
-        val settings = settingsUseCases.getAppSettings()
         return JSONObject().apply {
-            put("theme", settings.theme)
-            put("defaultCapsuleType", settings.defaultCapsuleType)
-            put("markdownEnabled", settings.markdownEnabled)
+            put("theme", "light")
+            put("defaultCapsuleType", "BLUE")
+            put("markdownEnabled", true)
         }.toString()
     }
 
@@ -499,7 +490,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun getSettings(): String {
         return try {
-            val settings = runBlocking { settingsUseCases.getSettings() }
+            val settings = runBlocking { settingsStore.settingsFlow.first() }
             settingsToJson(settings).toString()
         } catch (e: Exception) {
             Log.e(TAG, "getSettings failed", e)
@@ -510,7 +501,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun updateSettings(json: String): String {
         return try {
-            runBlocking { settingsUseCases.updateSettings(json) }
+            runBlocking { settingsStore.updateSettings(json) }
             "{}"
         } catch (e: Exception) {
             Log.e(TAG, "updateSettings failed", e)
@@ -589,16 +580,16 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun playVoiceRecording(capsuleId: String): String {
         return try {
-            val result = runBlocking { voiceUseCases.playVoiceRecording(capsuleId) }
-            result.fold(
-                onSuccess = { file ->
-                    JSONObject().apply {
-                        put("path", file.absolutePath)
-                        put("uri", file.toURI().toString())
-                    }.toString()
-                },
-                onFailure = { e -> """{"error":"${e.message}"}""" },
-            )
+            val capsule = runBlocking { capsuleUseCases.getCapsule(capsuleId) }
+                ?: return """{"error":"capsule_not_found"}"""
+            val path = capsule.voiceRecordingPath
+            if (path.isNullOrBlank()) return """{"error":"no_recording"}"""
+            val file = File(path)
+            if (!file.isFile) return """{"error":"file_not_found"}"""
+            JSONObject().apply {
+                put("path", file.absolutePath)
+                put("uri", file.toURI().toString())
+            }.toString()
         } catch (e: Exception) {
             Log.e(TAG, "playVoiceRecording failed", e)
             """{"error":"${e.message}"}"""
@@ -608,7 +599,7 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun isModelInstalled(): String {
         return JSONObject().apply {
-            put("installed", voiceUseCases.isModelInstalled())
+            put("installed", sherpaVoiceCapture?.isModelInstalled() ?: false)
         }.toString()
     }
 
@@ -688,7 +679,11 @@ class MindDumpWebBridge @Inject constructor(
 
     @JavascriptInterface
     fun checkAccessibilityService(): String {
-        return permissionUseCases.checkAccessibilityService()
+        return try {
+            accessibilityStatusChecker.isServiceEnabled().toString()
+        } catch (e: Exception) {
+            "false"
+        }
     }
 
     @JavascriptInterface
@@ -759,7 +754,7 @@ class MindDumpWebBridge @Inject constructor(
             put("attributionSource", c.attributionSource ?: JSONObject.NULL)
             put("voiceRecordingPath", c.voiceRecordingPath ?: JSONObject.NULL)
             put("todoItems", runBlocking {
-                val todos = capsuleRepository.observeTodoItems(c.id).first()
+                val todos = todoUseCases.getTodoItems(c.id)
                 JSONArray(todos.map { JSONObject().apply {
                     put("text", it.content)
                     put("completed", it.isDone)
@@ -767,7 +762,7 @@ class MindDumpWebBridge @Inject constructor(
                 }})
             })
             put("mediaItems", runBlocking {
-                val media = capsuleRepository.observeMediaItems(c.id).first()
+                val media = mediaUseCases.getMediaItems(c.id)
                 JSONArray(media.map { JSONObject().apply {
                     put("uri", it.uri)
                     put("mimeType", it.mimeType)

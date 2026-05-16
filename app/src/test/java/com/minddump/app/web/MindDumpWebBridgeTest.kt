@@ -4,10 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import com.minddump.app.web.usecase.CapsuleUseCases
 import com.minddump.app.web.usecase.MediaUseCases
-import com.minddump.app.web.usecase.PermissionUseCases
-import com.minddump.app.web.usecase.SettingsUseCases
 import com.minddump.app.web.usecase.TodoUseCases
-import com.minddump.app.web.usecase.VoiceUseCases
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
 import com.minddump.core.domain.CapsuleMediaItem
@@ -50,9 +47,6 @@ class MindDumpWebBridgeTest {
     private lateinit var capsuleUseCases: CapsuleUseCases
     private lateinit var todoUseCases: TodoUseCases
     private lateinit var mediaUseCases: MediaUseCases
-    private lateinit var voiceUseCases: VoiceUseCases
-    private lateinit var settingsUseCases: SettingsUseCases
-    private lateinit var permissionUseCases: PermissionUseCases
     private lateinit var bridge: MindDumpWebBridge
 
     // 2024-06-15T12:00:00Z — high noon in UTC, safe from TZ date-boundary issues
@@ -73,13 +67,9 @@ class MindDumpWebBridgeTest {
         capsuleUseCases = CapsuleUseCases(capsuleRepository)
         todoUseCases = TodoUseCases(capsuleRepository)
         mediaUseCases = MediaUseCases(capsuleRepository)
-        voiceUseCases = VoiceUseCases(capsuleRepository, null)
-        settingsUseCases = SettingsUseCases(settingsStore)
-        permissionUseCases = PermissionUseCases(accessibilityStatusChecker)
         bridge = MindDumpWebBridge(
-            capsuleRepository, settingsStore, context, accessibilityStatusChecker, null,
-            capsuleUseCases, todoUseCases, mediaUseCases, voiceUseCases,
-            settingsUseCases, permissionUseCases,
+            settingsStore, context, accessibilityStatusChecker, null,
+            capsuleUseCases, todoUseCases, mediaUseCases,
         )
     }
 

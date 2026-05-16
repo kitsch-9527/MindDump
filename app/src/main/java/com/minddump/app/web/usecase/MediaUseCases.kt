@@ -51,6 +51,12 @@ class MediaUseCases @Inject constructor(
     }
 
     /**
+     * Returns all media items for a capsule, ordered by sort order.
+     */
+    suspend fun getMediaItems(capsuleId: String): List<CapsuleMediaItem> =
+        capsuleRepository.observeMediaItems(capsuleId).first()
+
+    /**
      * Removes a media item by its database ID.
      */
     suspend fun removeMedia(mediaId: Long): Result<Unit> =

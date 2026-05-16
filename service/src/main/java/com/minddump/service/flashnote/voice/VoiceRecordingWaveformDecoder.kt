@@ -15,26 +15,30 @@ object VoiceRecordingWaveformDecoder {
     private const val DEFAULT_SAMPLE_RATE = 16_000
     private const val SPECTROGRAM_FFT_SIZE = 512
 
-    /** Returns signed PCM preview points in [-1,1] sampled across the full WAV duration. */
-    fun decodeWavToSignedPcmSamples(path: String?, pointCount: Int): FloatArray {
-        if (path.isNullOrBlank() || pointCount <= 0) return FloatArray(0)
+    /** PCM 16-bit mono data for a WAV file, or null. */
+    private fun openWavPcm(path: String?): ByteArray? {
+        if (path.isNullOrBlank()) return null
         val file = File(path)
-        if (!file.isFile || file.length() < 46L) return FloatArray(0)
+        if (!file.isFile || file.length() < 46L) return null
         return runCatching {
             FileInputStream(file).use { input ->
                 val header = ByteArray(44)
-                if (input.read(header) != 44) return@use FloatArray(0)
-                if (header[0] != 'R'.code.toByte() || header[1] != 'I'.code.toByte()) return@use FloatArray(0)
+                if (input.read(header) != 44) return@use null
+                if (header[0] != 'R'.code.toByte() || header[1] != 'I'.code.toByte()) return@use null
                 val dataSize = ByteBuffer.wrap(header, 40, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                if (dataSize <= 0 || dataSize % 2 != 0) return@use FloatArray(0)
-                val available = (file.length() - 44).toInt().coerceAtLeast(0)
-                val pcmBytes = dataSize.coerceAtMost(available)
-                if (pcmBytes < 2) return@use FloatArray(0)
-                val pcm = ByteArray(pcmBytes)
-                if (input.read(pcm) != pcmBytes) return@use FloatArray(0)
-                signedSamplesFromPcm16Mono(pcm, pointCount)
+                if (dataSize <= 0 || dataSize % 2 != 0) return@use null
+                val pcmBytes = dataSize.coerceAtMost((file.length() - 44).toInt().coerceAtLeast(0))
+                if (pcmBytes < 2) return@use null
+                ByteArray(pcmBytes).also { input.read(it) }
             }
-        }.getOrElse { FloatArray(0) }
+        }.getOrNull()
+    }
+
+    /** Returns signed PCM preview points in [-1,1] sampled across the full WAV duration. */
+    fun decodeWavToSignedPcmSamples(path: String?, pointCount: Int): FloatArray {
+        if (pointCount <= 0) return FloatArray(0)
+        val pcm = openWavPcm(path) ?: return FloatArray(0)
+        return signedSamplesFromPcm16Mono(pcm, pointCount)
     }
 
     /**
@@ -46,46 +50,16 @@ object VoiceRecordingWaveformDecoder {
         timeColumns: Int,
         freqBands: Int,
     ): FloatArray {
-        if (path.isNullOrBlank() || timeColumns <= 0 || freqBands <= 0) return FloatArray(0)
-        val file = File(path)
-        if (!file.isFile || file.length() < 46L) return FloatArray(0)
-        return runCatching {
-            FileInputStream(file).use { input ->
-                val header = ByteArray(44)
-                if (input.read(header) != 44) return@use FloatArray(0)
-                if (header[0] != 'R'.code.toByte() || header[1] != 'I'.code.toByte()) return@use FloatArray(0)
-                val dataSize = ByteBuffer.wrap(header, 40, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                if (dataSize <= 0 || dataSize % 2 != 0) return@use FloatArray(0)
-                val available = (file.length() - 44).toInt().coerceAtLeast(0)
-                val pcmBytes = dataSize.coerceAtMost(available)
-                if (pcmBytes < 2) return@use FloatArray(0)
-                val pcm = ByteArray(pcmBytes)
-                if (input.read(pcm) != pcmBytes) return@use FloatArray(0)
-                spectrogramFromPcm16Mono(pcm, timeColumns, freqBands)
-            }
-        }.getOrElse { FloatArray(0) }
+        if (timeColumns <= 0 || freqBands <= 0) return FloatArray(0)
+        val pcm = openWavPcm(path) ?: return FloatArray(0)
+        return spectrogramFromPcm16Mono(pcm, timeColumns, freqBands)
     }
 
     /** Returns an envelope (peak per bucket) in [0,1] across the WAV duration. */
     fun decodeWavToEnvelope(path: String?, barCount: Int): FloatArray {
-        if (path.isNullOrBlank() || barCount <= 0) return FloatArray(0)
-        val file = File(path)
-        if (!file.isFile || file.length() < 46L) return FloatArray(0)
-        return runCatching {
-            FileInputStream(file).use { input ->
-                val header = ByteArray(44)
-                if (input.read(header) != 44) return@use FloatArray(0)
-                if (header[0] != 'R'.code.toByte() || header[1] != 'I'.code.toByte()) return@use FloatArray(0)
-                val dataSize = ByteBuffer.wrap(header, 40, 4).order(ByteOrder.LITTLE_ENDIAN).int
-                if (dataSize <= 0 || dataSize % 2 != 0) return@use FloatArray(0)
-                val available = (file.length() - 44).toInt().coerceAtLeast(0)
-                val pcmBytes = dataSize.coerceAtMost(available)
-                if (pcmBytes < 2) return@use FloatArray(0)
-                val pcm = ByteArray(pcmBytes)
-                if (input.read(pcm) != pcmBytes) return@use FloatArray(0)
-                envelopeFromPcm16Mono(pcm, barCount)
-            }
-        }.getOrElse { FloatArray(0) }
+        if (barCount <= 0) return FloatArray(0)
+        val pcm = openWavPcm(path) ?: return FloatArray(0)
+        return envelopeFromPcm16Mono(pcm, barCount)
     }
 
     // ===== Internal helpers =====

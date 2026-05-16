@@ -1,6 +1,9 @@
 package com.minddump.core.di
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStore
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.ReminderRepository
 import com.minddump.core.data.jot.JotBlockBuilder
@@ -19,6 +22,11 @@ import com.minddump.core.sync.core.FnsRealtimeSyncScheduler
 import com.minddump.core.sync.core.FnsSyncOrchestrator
 import com.minddump.core.sync.ws.FnsWebSocketSecExtensionsSanitizerInterceptor
 import com.minddump.core.sync.ws.FnsWebSocketTransport
+import com.minddump.core.trigger.data.TriggerRouterImpl
+import com.minddump.core.trigger.data.VolumeKeyTriggerManager
+import com.minddump.core.trigger.domain.TriggerRouter
+import com.minddump.core.voice.SherpaOfflineVoiceCapture
+import com.minddump.core.voice.VoiceCapture
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -26,6 +34,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import javax.inject.Singleton
+
+private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -160,4 +170,35 @@ object RepositoryModule {
         settingsStore: TriggerSettingsStore,
         orchestrator: FnsSyncOrchestrator,
     ): FnsRealtimeSyncScheduler = FnsRealtimeSyncScheduler(settingsStore, orchestrator)
+
+    // --- providers merged from DataStoreModule ---
+
+    @Provides
+    @Singleton
+    fun provideSettingsDataStore(
+        @ApplicationContext context: Context,
+    ): DataStore<Preferences> = context.settingsDataStore
+
+    // --- providers merged from VoiceModule ---
+
+    @Provides
+    @Singleton
+    fun provideVoiceCapture(
+        @ApplicationContext ctx: Context,
+    ): VoiceCapture = SherpaOfflineVoiceCapture(ctx)
+
+    // --- providers merged from SettingsModule ---
+
+    @Provides
+    @Singleton
+    fun provideTriggerSettingsStore(dataStore: DataStore<Preferences>): TriggerSettingsStore =
+        TriggerSettingsStore(dataStore)
+
+    @Provides
+    @Singleton
+    fun provideVolumeKeyTriggerManager(): VolumeKeyTriggerManager = VolumeKeyTriggerManager()
+
+    @Provides
+    @Singleton
+    fun provideTriggerRouter(): TriggerRouter = TriggerRouterImpl()
 }

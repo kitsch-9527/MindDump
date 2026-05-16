@@ -35,8 +35,8 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Main.immediate)
 
     @Inject lateinit var settingsStore: TriggerSettingsStore
+    @Inject lateinit var triggerManager: VolumeKeyTriggerManager
 
-    private lateinit var triggerManager: VolumeKeyTriggerManager
     private var lastShortPressVolumeReplayUptimeMs: Long = 0L
     private val volumeRestoreHandler = Handler(Looper.getMainLooper())
     private var volumeRestoreRunnable: Runnable? = null
@@ -49,11 +49,6 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private var triggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN
     private var volumeHoldAutorecordArmMs: Long = 0L
     private var wakeFallbackRunnable: Runnable? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        triggerManager = VolumeKeyTriggerManager(longPressThresholdMs)
-    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()

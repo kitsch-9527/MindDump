@@ -19,7 +19,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -37,37 +36,54 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.voice.SherpaOfflineVoiceCapture
 import com.minddump.service.EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT
 import com.minddump.service.EXTRA_TRIGGER_SOURCE
 import com.minddump.service.EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.minddump.service.EXTRA_VOLUME_HOLD_SESSION_ID
 import com.minddump.service.EXTRA_VOLUME_HOLD_VOICE
 import com.minddump.service.TRIGGER_SOURCE_VOLUME_KEY
-import com.minddump.service.flashnote.FlashNoteViewModel
+import com.minddump.service.flashnote.FlashNoteSessionManager
 import com.minddump.service.flashnote.ui.FlashNoteOverlayContent
 import dagger.hilt.android.AndroidEntryPoint
 import java.io.File
 import java.util.UUID
+import javax.inject.Inject
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 @AndroidEntryPoint
 class FlashNoteOverlayActivity : ComponentActivity() {
 
+    @Inject lateinit var capsuleRepository: CapsuleRepository
+
     private var cameraOutputUri: Uri? = null
     private var cameraOutputFile: File? = null
 
-    private val vm: FlashNoteViewModel by viewModels()
+    private lateinit var manager: FlashNoteSessionManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        vm.setSource(intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: TRIGGER_SOURCE_VOLUME_KEY)
-        vm.setSpeechRecognizerHost(this)
-        vm.setVolumeHoldAutoRecordArmMs(
+        val voiceCapture = try { SherpaOfflineVoiceCapture(this) } catch (_: Exception) { null }
+
+        manager = FlashNoteSessionManager(
+            appContext = this,
+            capsuleRepository = capsuleRepository,
+            voiceCapture = voiceCapture,
+            initialEditNoteId = null,
+            enableOverlayAutoSave = true,
+        )
+
+        manager.setSourceLabel(
+            intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: TRIGGER_SOURCE_VOLUME_KEY,
+        )
+        manager.setSpeechRecognizerHost(this)
+        manager.setVolumeHoldAutoRecordArmMs(
             intent?.getLongExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L) ?: 0L,
         )
-        vm.bindVolumeHoldSession(
+        manager.bindVolumeHoldSession(
             intent?.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false) == true,
             intent?.getLongExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L) ?: -1L,
         )
@@ -82,18 +98,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 val context = LocalContext.current
-                val draft by vm.draft.collectAsState()
-                val todoRows by vm.todoRows.collectAsState()
-                val mediaItems by vm.noteMediaItems.collectAsState()
-                val errorMessage by vm.errorMessage.collectAsState()
-                val capsuleType by vm.selectedCapsuleType.collectAsState()
-                val isVoiceRecording by vm.isVoiceListening.collectAsState()
-                val voiceWaveform by vm.voiceWaveform.collectAsState()
-                val volumeHold by vm.volumeHoldParams.collectAsState()
+                val state by manager.uiState.collectAsState()
 
                 val pickVisualMedia = rememberLauncherForActivityResult(
                     ActivityResultContracts.PickMultipleVisualMedia(),
-                ) { uris -> vm.onAddPickedMedia(uris) }
+                ) { uris -> manager.onAddPickedMedia(uris) }
 
                 val takePicture = rememberLauncherForActivityResult(
                     ActivityResultContracts.TakePicture(),
@@ -101,7 +110,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                     val uri = cameraOutputUri
                     val file = cameraOutputFile
                     if (success && uri != null) {
-                        vm.onAddPickedMedia(listOf(uri))
+                        manager.onAddPickedMedia(listOf(uri))
                     }
                     cameraOutputUri = null
                     cameraOutputFile?.delete()
@@ -124,14 +133,15 @@ class FlashNoteOverlayActivity : ComponentActivity() {
 
                 val requestRecordAudio = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
-                ) { granted -> if (granted) vm.onVoiceToggle() }
+                ) { granted -> if (granted) manager.onVoiceToggle() }
 
                 // Volume hold voice auto-start
-                LaunchedEffect(volumeHold) {
-                    val (req, sid) = volumeHold
+                LaunchedEffect(state.volumeHoldVoiceRequested, state.volumeHoldSessionId) {
+                    val req = state.volumeHoldVoiceRequested
+                    val sid = state.volumeHoldSessionId
                     if (!req || sid <= 0L) return@LaunchedEffect
                     when (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)) {
-                        PackageManager.PERMISSION_GRANTED -> vm.startVolumeHoldVoiceCapture()
+                        PackageManager.PERMISSION_GRANTED -> manager.startVolumeHoldVoiceCapture()
                         else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
@@ -148,24 +158,24 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 48.dp)) {
                         FlashNoteOverlayContent(
-                            noteText = draft,
-                            onNoteChange = { vm.onDraftChange(it) },
-                            selectedCapsuleType = capsuleType,
-                            onCapsuleTypeChange = { vm.onSelectedCapsuleTypeChange(it) },
-                            todoRows = todoRows,
-                            onTodoRowTextChange = vm::onTodoRowTextChange,
-                            onTodoRowToggle = vm::onTodoRowToggle,
-                            onAddTodoRow = vm::onAddTodoRow,
-                            mediaItems = mediaItems,
-                            onRemoveMedia = vm::onRemoveMedia,
+                            noteText = state.draft,
+                            onNoteChange = { manager.onDraftChange(it) },
+                            selectedCapsuleType = state.capsuleType,
+                            onCapsuleTypeChange = { manager.onSelectedCapsuleTypeChange(it) },
+                            todoRows = state.todoRows,
+                            onTodoRowTextChange = manager::onTodoRowTextChange,
+                            onTodoRowToggle = manager::onTodoRowToggle,
+                            onAddTodoRow = manager::onAddTodoRow,
+                            mediaItems = state.noteMediaItems,
+                            onRemoveMedia = manager::onRemoveMedia,
                             isVoiceAvailable = true,
-                            isVoiceRecording = isVoiceRecording,
-                            voiceWaveform = voiceWaveform,
+                            isVoiceRecording = state.isVoiceRecording,
+                            voiceWaveform = state.voiceWaveform,
                             onVoiceToggle = {
                                 when {
                                     ContextCompat.checkSelfPermission(
                                         context, Manifest.permission.RECORD_AUDIO,
-                                    ) == PackageManager.PERMISSION_GRANTED -> vm.onVoiceToggle()
+                                    ) == PackageManager.PERMISSION_GRANTED -> manager.onVoiceToggle()
                                     else -> requestRecordAudio.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
@@ -175,11 +185,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
                                 )
                             },
                             onMediaCamera = { tryStartCamera(takePicture, requestCamera) },
-                            errorMessage = errorMessage,
+                            errorMessage = state.errorMessage,
                             onSave = {
                                 lifecycleScope.launch {
-                                    vm.flushOverlayDraftNow()
-                                    if (vm.errorMessage.value == null) {
+                                    manager.flushOverlayDraftNow()
+                                    if (state.errorMessage == null) {
                                         Toast.makeText(this@FlashNoteOverlayActivity, "已保存", Toast.LENGTH_SHORT).show()
                                         finish()
                                     }
@@ -196,11 +206,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        vm.setVolumeHoldAutoRecordArmMs(
+        manager.setVolumeHoldAutoRecordArmMs(
             intent.getLongExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L),
         )
-        runBlocking { vm.resetOverlaySessionForNewTrigger() }
-        vm.bindVolumeHoldSession(
+        runBlocking { manager.resetSessionForNewTrigger() }
+        manager.bindVolumeHoldSession(
             intent.getBooleanExtra(EXTRA_VOLUME_HOLD_VOICE, false),
             intent.getLongExtra(EXTRA_VOLUME_HOLD_SESSION_ID, -1L),
         )
@@ -208,13 +218,14 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        vm.setSpeechRecognizerHost(null)
+        manager.setSpeechRecognizerHost(null)
+        manager.dispose()
         discardPendingCameraOutput()
         super.onDestroy()
     }
 
     override fun onStop() {
-        runBlocking { vm.flushOverlayDraftNow() }
+        runBlocking { manager.flushOverlayDraftNow() }
         super.onStop()
     }
 

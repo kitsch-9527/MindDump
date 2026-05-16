@@ -532,18 +532,7 @@ class FlashNoteSessionManager(
         val pcm = volumeHoldPcmTemp
         volumeHoldPcmTemp = null
         if (pcm == null || !pcm.isFile) return
-        scope.launch(Dispatchers.Default) {
-            try {
-                if (pcm.length() < 1600L) { pcm.delete(); return@launch }
-                val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
-                VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000)
-                    .onFailure { pcm.delete(); return@launch }
-                val id = activeNoteId ?: draftNoteIdCreatedThisSession
-                if (id != null) capsuleRepository.updateVoiceRecordingPath(id, wav.absolutePath)
-                else pendingVoiceWavPath = wav.absolutePath
-                scheduleDecodeRecordingWaveform(wav.absolutePath)
-            } catch (_: Exception) { pcm.delete() }
-        }
+        scope.launch(Dispatchers.Default) { finalizePcmToWav(pcm) }
     }
 
     private fun markHoldKeyUpBeforeRecording() {
@@ -623,18 +612,18 @@ class FlashNoteSessionManager(
     }
 
     private fun finalizeTapVoicePcmToWavAsync(pcm: File) {
-        scope.launch(Dispatchers.Default) {
-            try {
-                if (pcm.length() < 1600L) { pcm.delete(); return@launch }
-                val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
-                VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000)
-                    .onFailure { pcm.delete(); return@launch }
-                val id = activeNoteId ?: draftNoteIdCreatedThisSession
-                if (id != null) capsuleRepository.updateVoiceRecordingPath(id, wav.absolutePath)
-                else pendingVoiceWavPath = wav.absolutePath
-                scheduleDecodeRecordingWaveform(wav.absolutePath)
-            } catch (_: Exception) { pcm.delete() }
-        }
+        scope.launch(Dispatchers.Default) { finalizePcmToWav(pcm) }
+    }
+
+    private suspend fun finalizePcmToWav(pcm: File) {
+        if (pcm.length() < 1600L) { pcm.delete(); return }
+        val wav = File(pcm.parent, pcm.nameWithoutExtension + ".wav")
+        VoiceRecordingPcmToWav.convertPcm16MonoToWav(pcm, wav, 16_000)
+            .onFailure { pcm.delete(); return }
+        val id = activeNoteId ?: draftNoteIdCreatedThisSession
+        if (id != null) capsuleRepository.updateVoiceRecordingPath(id, wav.absolutePath)
+        else pendingVoiceWavPath = wav.absolutePath
+        scheduleDecodeRecordingWaveform(wav.absolutePath)
     }
 
     private fun scheduleDecodeRecordingWaveform(path: String?) {
