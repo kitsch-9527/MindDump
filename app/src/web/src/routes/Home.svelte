@@ -5,13 +5,21 @@
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
   import CapsuleList from "../components/CapsuleList.svelte";
   import QuickCaptureSheet from "../components/QuickCaptureSheet.svelte";
+  import PullToRefresh from "../components/PullToRefresh.svelte";
   import { Native } from "../bridge/native";
 
   let showQuickCapture = false;
+  let syncError = "";
 
   onMount(() => {
     loadDates();
     const unsub = Native.on("dataChanged", () => loadDates());
+    // Auto-sync on home open if setting enabled
+    Native.getSettings().then(s => {
+      if (s.enableFnsSync && s.fnsAutoSyncOnHomeOpen) {
+        Native.triggerSync().catch(() => {});
+      }
+    });
     return unsub;
   });
 
@@ -31,10 +39,19 @@
   function handleTypeChange(e: CustomEvent<string>) {
     typeFilter.set(e.detail);
   }
+
+  async function handleRefresh() {
+    const result = await Native.triggerSync();
+    if (result.skipped) return;
+    if (result.success === false && result.error) {
+      syncError = "同步失败：" + result.error;
+      setTimeout(() => (syncError = ""), 4000);
+    }
+  }
 </script>
 
 <div class="home">
-  <header class="top-bar">
+  <header class="top-bar" data-testid="home-header">
     <h1 class="title">MindDump</h1>
     <div class="top-actions">
       <button class="top-btn" on:click={() => location.hash = '#/trash'}>回收站</button>
@@ -44,9 +61,15 @@
   <SearchBar />
   <CapsuleTypePicker selected={$typeFilter} on:change={handleTypeChange} />
   <main class="list-container">
-    <CapsuleList />
+    <PullToRefresh onRefresh={handleRefresh}>
+      <CapsuleList />
+    </PullToRefresh>
   </main>
-  <button class="fab" on:click={openCapture} aria-label="New capsule">+</button>
+  <button class="fab" data-testid="quick-capture-btn" on:click={openCapture} aria-label="New capsule">+</button>
+
+  {#if syncError}
+    <div class="toast-error" data-testid="sync-error-toast">{syncError}</div>
+  {/if}
 
   <QuickCaptureSheet
     isOpen={showQuickCapture}
@@ -112,4 +135,22 @@
     z-index: 10;
   }
   .fab:active { transform: scale(0.95); }
+  .toast-error {
+    position: fixed;
+    top: max(8px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    background: #e74c3c;
+    color: #fff;
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 14px;
+    z-index: 100;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    animation: fadeIn 0.2s ease-out;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateX(-50%) translateY(-10px); }
+    to { opacity: 1; transform: translateX(-50%) translateY(0); }
+  }
 </style>

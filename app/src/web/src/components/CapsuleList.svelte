@@ -17,6 +17,7 @@
   }
 </script>
 
+<div data-testid="capsule-list">
 {#each $filteredGroups as group (group.date)}
   <div class="date-section">
     <h3 class="date-header">{formatDateLabel(group.date)}</h3>
@@ -30,6 +31,7 @@
     <p class="hint">Press volume key to capture.</p>
   </div>
 {/each}
+</div>
 
 <style>
   .date-section { margin-bottom: 16px; }

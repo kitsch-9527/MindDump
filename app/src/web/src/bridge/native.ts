@@ -21,6 +21,16 @@ interface SettingsJson {
   fixedTag: string
 }
 
+interface SyncResult {
+  success?: boolean
+  error?: string
+  skipped?: boolean
+}
+
+interface EventPayload {
+  [key: string]: any
+}
+
 interface AndroidBridge {
   getCapsuleDates(filterJson: string): string;
   getCapsulesByDate(date: string, filterJson: string): string;
@@ -240,5 +250,15 @@ export const Native = {
 
   startModelInstall(): { status: string } {
     return call<{ status: string }>("startModelInstall");
+  },
+
+  triggerSync(): Promise<SyncResult> {
+    return new Promise((resolve) => {
+      const unsub = Native.on("syncComplete", (payload: unknown) => {
+        unsub();
+        resolve(payload as SyncResult);
+      });
+      call<void>("triggerSync");
+    });
   },
 };

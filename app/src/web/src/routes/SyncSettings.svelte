@@ -38,6 +38,43 @@
   function periodicSyncLabel(v: number): string {
     return v === 0 ? '关闭' : `${v}秒`
   }
+
+  let importJsonText = ''
+  let importFeedback = ''
+  let importing = false
+
+  async function handleImport() {
+    importFeedback = ''
+    importing = true
+    try {
+      const parsed = JSON.parse(importJsonText)
+      if (typeof parsed !== 'object' || parsed === null) throw new Error()
+      const api = parsed.api
+      const apiToken = parsed.apiToken
+      const vault = parsed.vault
+      if (typeof api !== 'string' || !api) throw new Error('缺少 api')
+      if (typeof apiToken !== 'string' || !apiToken) throw new Error('缺少 apiToken')
+      if (typeof vault !== 'string' || !vault) throw new Error('缺少 vault')
+
+      settings.fnsServerUrl = api
+      settings.fnsToken = apiToken
+      settings.fnsVault = vault
+
+      saving = true
+      try {
+        await Native.updateSettings(settings)
+        importFeedback = '配置已导入并保存'
+        importJsonText = ''
+      } finally {
+        saving = false
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '格式错误'
+      importFeedback = `导入失败: ${msg}`
+    } finally {
+      importing = false
+    }
+  }
 </script>
 
 <div class="flex flex-col h-full bg-background">
@@ -47,6 +84,26 @@
   </header>
 
   <div class="flex-1 overflow-y-auto p-4 space-y-6 max-w-lg mx-auto w-full">
+
+    <!-- 导入配置 -->
+    <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">
+      <h2 class="text-lg font-semibold">导入配置</h2>
+      <p class="text-sm text-muted-foreground">粘贴 Fast Note Sync 服务端的 JSON 配置（包含 api、apiToken、vault）</p>
+      <textarea
+        bind:value={importJsonText}
+        placeholder={`{"api":"https://...","apiToken":"...","vault":"..."}`}
+        rows="4"
+        class="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 font-mono"
+      ></textarea>
+      <button
+        class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 bg-primary text-primary-foreground hover:bg-primary/90 h-10 px-4 py-2"
+        on:click={handleImport}
+        disabled={importing || !importJsonText.trim()}
+      >{importing ? '导入中...' : '导入并保存'}</button>
+      {#if importFeedback}
+        <p class="text-sm" class:text-green-600={importFeedback.startsWith('配置已导入')} class:text-red-500={importFeedback.startsWith('导入失败')}>{importFeedback}</p>
+      {/if}
+    </section>
 
     <!-- 基本连接 -->
     <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4 space-y-3">
