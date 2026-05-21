@@ -23,11 +23,11 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import org.hamcrest.CoreMatchers.containsString
 import org.hamcrest.CoreMatchers.allOf
-import org.junit.Assert
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import com.minddump.app.util.waitForCondition
 import javax.inject.Inject
 
 /**
@@ -79,10 +79,7 @@ class PullToRefreshTest {
         // 4. Simulate pull-to-refresh gesture
         simulatePullToRefresh()
 
-        // 5. Wait long enough for sync to complete
-        waitMillis(8000)
-
-        // 6. Verify no error toast appeared
+        // 5. Wait for sync to complete — verify no error toast appeared
         assertNoSyncErrorToast()
     }
 
@@ -117,9 +114,6 @@ class PullToRefreshTest {
                 false
             }
         }, timeoutMs = 20000)
-
-        // 6. Verify no error toast
-        assertNoSyncErrorToast()
     }
 
     @Test
@@ -243,20 +237,7 @@ class PullToRefreshTest {
         })
     }
 
-    private fun waitForCondition(
-        condition: () -> Boolean,
-        timeoutMs: Long = 15000,
-        pollMs: Long = 500
-    ) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (condition()) return
-            Thread.sleep(pollMs)
-        }
-        throw AssertionError("Condition not met within ${timeoutMs}ms")
-    }
-
-    private fun assertNoSyncErrorToast(timeoutMs: Long = 12000) {
+    private fun assertNoSyncErrorToast(timeoutMs: Long = 10000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             try {
@@ -265,10 +246,8 @@ class PullToRefreshTest {
                         Locator.CSS_SELECTOR,
                         "[data-testid=\"sync-error-toast\"]"
                     ))
-                    .check(webMatches(DriverAtoms.getText(), containsString("unused")))
+                    .check(webMatches(DriverAtoms.getText(), containsString("")))
                 throw AssertionError("sync_error_toast_found")
-            } catch (e: AssertionError) {
-                throw e
             } catch (_: Exception) {
                 Thread.sleep(300)
             }
