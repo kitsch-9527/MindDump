@@ -69,7 +69,7 @@
   }
 </script>
 
-<div class="flex flex-col h-full bg-background" data-testid="settings-page">
+<div class="flex flex-col h-full bg-background">
   <header class="flex items-center gap-3 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-4 bg-primary text-primary-foreground">
     <button class="bg-transparent border-none text-primary-foreground text-xl cursor-pointer p-1" on:click={goHome} aria-label="Back">←</button>
     <h1 class="text-lg font-semibold">Settings</h1>
@@ -157,9 +157,7 @@
 
     <!-- FNS 同步设置 -->
     <section class="rounded-lg border bg-card text-card-foreground shadow-sm p-4">
-      <button
-        data-testid="nav-sync-settings"
-        class="flex items-center justify-between w-full bg-transparent border-none cursor-pointer text-left" on:click={() => location.hash = '#/settings/sync'}>
+      <button class="flex items-center justify-between w-full bg-transparent border-none cursor-pointer text-left" on:click={() => location.hash = '#/settings/sync'}>
         <div class="space-y-1">
           <h2 class="text-lg font-semibold">FNS 同步设置</h2>
           <p class="text-sm text-muted-foreground">

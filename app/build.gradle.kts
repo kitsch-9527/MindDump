@@ -71,9 +71,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso)
     androidTestImplementation(libs.androidx.test.espresso.web)
     androidTestImplementation(libs.androidx.test.rules)
-    androidTestImplementation("com.google.dagger:hilt-android-testing:2.53.1")
-    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
-    kspAndroidTest(libs.androidx.hilt.compiler)
+    androidTestImplementation(libs.okhttp)
     androidTestUtil("androidx.test:orchestrator:1.4.2")
 }

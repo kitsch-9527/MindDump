@@ -3,7 +3,6 @@
   import type { CapsuleItem } from "../stores/capsuleStore";
   import { capsuleDisplayLabel } from "../stores/capsuleStore";
   import { Native } from "../bridge/native";
-  import { setupSwipe } from "../lib/touchActions";
 
   export let capsule: CapsuleItem;
 
@@ -47,6 +46,7 @@
     const dy = e.touches[0].clientY - startY;
     if (Math.abs(dx) < Math.abs(dy) && !isSwiping) return;
     isSwiping = true;
+    e.preventDefault();
     swipeX = Math.max(0, Math.min(dx, 80));
   }
 
@@ -76,10 +76,11 @@
   <!-- svelte-ignore a11y-no-static-element-interactions -->
   <div
     class="capsule-card {stripeClass}"
-    data-testid="capsule-card-{capsule.id}"
     role="button"
     tabindex="0"
-    use:setupSwipe={{ onStart: handleTouchStart, onMove: handleTouchMove, onEnd: handleTouchEnd }}
+    on:touchstart={handleTouchStart}
+    on:touchmove={handleTouchMove}
+    on:touchend={handleTouchEnd}
     on:click={() => { if (!isSwiping && !isOpen) dispatch("open"); }}
     on:keydown={(e) => e.key === 'Enter' && dispatch("open")}
     style="transform: translateX({swipeX}px); transition: {isSwiping ? 'none' : 'transform 0.2s ease'}"
@@ -106,7 +107,6 @@
 
 <style>
   .capsule-card {
-    touch-action: pan-y;
     border-left: var(--md-color-stripe-width) solid var(--md-divider);
     background: var(--md-paper);
     padding: 12px 16px;

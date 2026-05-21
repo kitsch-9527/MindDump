@@ -241,7 +241,6 @@
     <div
       class="sheet"
       class:sheet-visible={slideIn}
-      data-testid="quick-capture-sheet"
       role="dialog"
       aria-modal="true"
       aria-label="Quick capture"
@@ -257,7 +256,6 @@
 
       <!-- Textarea -->
       <textarea
-        data-testid="quick-capture-input"
         bind:this={textareaEl}
         bind:value={text}
         class="textarea"
@@ -318,7 +316,6 @@
         <div class="tb-spacer"></div>
         <button
           class="send-btn"
-          data-testid="quick-capture-submit"
           class:active={text.trim().length > 0}
           on:click={handleSend}
           disabled={!text.trim() || sending}

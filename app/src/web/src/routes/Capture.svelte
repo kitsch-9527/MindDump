@@ -40,7 +40,7 @@
   }
 </script>
 
-<div class="capture" data-testid="capture-page">
+<div class="capture">
   <header class="top-bar">
     <button class="back-btn" on:click={() => location.hash = "#/home"} aria-label="Back">←</button>
     <h1 class="title">Quick Capture</h1>
