@@ -89,7 +89,12 @@ class MindDumpWebBridge @Inject constructor(
     var eventDispatcher: ((String, String) -> Unit)? = null
 
     fun emit(event: String, payload: String = "{}") {
-        eventDispatcher?.invoke(event, payload)
+        if (eventDispatcher == null) {
+            Log.w(TAG, "emit_dropped event=$event dispatcher=null")
+        } else {
+            Log.d(TAG, "emit event=$event payloadPreview=${payload.take(80)}")
+            eventDispatcher?.invoke(event, payload)
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -115,6 +120,35 @@ class MindDumpWebBridge @Inject constructor(
         } else {
             _modelInstallState.value = ModelInstallState.NotNeeded
         }
+    }
+
+    /**
+     * Resets both note and file sync cursors to 0, then triggers a full resync.
+     * Use when the local cursor state is known-bad (e.g., cursor advanced past remote data
+     * on a device that was restored from backup, or to force re-download all remote changes).
+     *
+     * Emits `syncComplete` and `dataChanged` on success, `syncComplete` with error on failure.
+     */
+    @JavascriptInterface
+    fun resetCursorsAndSync(): String {
+        syncScope.launch {
+            val result = syncOrchestrator.resetCursorsAndSync()
+            when (result) {
+                is SyncNowResult.Success -> {
+                    emit("dataChanged", """{"reason":"fullResync"}""")
+                    emit("syncComplete", """{"success":true,"fullResync":true}""")
+                }
+                is SyncNowResult.Failure -> {
+                    val errorJson = JSONObject().apply {
+                        put("success", false)
+                        put("fullResync", true)
+                        put("error", result.message)
+                    }
+                    emit("syncComplete", errorJson.toString())
+                }
+            }
+        }
+        return "{}"
     }
 
     // =========================================================================

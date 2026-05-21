@@ -15,6 +15,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -29,6 +30,8 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        animationsDisabled = true
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
     }
     aaptOptions {
         noCompress += "bz2"
@@ -66,4 +69,11 @@ dependencies {
     testImplementation("org.json:json:20231013")
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.espresso)
+    androidTestImplementation(libs.androidx.test.espresso.web)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation("com.google.dagger:hilt-android-testing:2.53.1")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    kspAndroidTest(libs.androidx.hilt.compiler)
+    androidTestUtil("androidx.test:orchestrator:1.4.2")
 }
