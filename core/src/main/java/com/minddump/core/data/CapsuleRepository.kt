@@ -524,6 +524,7 @@ class CapsuleRepository @Inject constructor(
         useFixedTag: Boolean,
         fixedTag: String,
     ): JotBlock = withContext(Dispatchers.IO) {
+        capsuleMediaManager.capsuleAttachmentPathsForOutboundWikilinks(entity.id)
         val mediaItems = mediaItemDao.listByCapsuleIdSync(entity.id)
         jotBlockBuilder.buildJotBlockForOutbound(entity, mediaItems, path, useFixedTag, fixedTag)
     }

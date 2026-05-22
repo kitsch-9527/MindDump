@@ -1373,6 +1373,160 @@ class CapsuleRepositoryTest {
         assertTrue("cache should contain content text", cached.contains("Direct write"))
     }
 
+    // ---------------------------------------------------------------
+    // buildJotBlockForOutbound — attachment remotePath generation
+    // ---------------------------------------------------------------
+
+    @Test
+    fun `buildJotBlockForOutbound generates remotePath for media without one`() = runTest {
+        val capsuleId = "outbound-attach-test"
+        capsuleDao.insert(
+            FlashCapsuleEntity(
+                id = capsuleId,
+                content = "Capsule with image",
+                capsuleType = CapsuleType.FLASH.name,
+                inputMethod = InputMethodValues.MANUAL,
+                triggerSource = "test",
+                createdAt = 1000L,
+                updatedAt = 1000L,
+                deletedAt = null,
+                syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
+            ),
+        )
+        // Media item with uri set but remotePath = null (newly added image)
+        val mediaIds = mediaItemDao.insertAll(
+            listOf(
+                CapsuleMediaItemEntity(
+                    capsuleId = capsuleId,
+                    uri = "file:///tmp/test_image.png",
+                    mimeType = "image/png",
+                    width = 100,
+                    height = 100,
+                    sizeBytes = 1024,
+                    sortOrder = 0,
+                    createdAt = 1000L,
+                    updatedAt = 1000L,
+                    remotePath = null,
+                ),
+            ),
+        )
+        assertTrue(mediaIds.isNotEmpty())
+        val mediaId = mediaIds.first()
+
+        val block = repository.buildJotBlockForOutbound(
+            entity = capsuleDao.getById(capsuleId)!!,
+            path = "MindDump/jots/mindump-20260516.md",
+            useFixedTag = false,
+            fixedTag = "",
+        )
+
+        // remotePath should be generated
+        assertTrue(
+            "attachments should not be empty after remotePath generation",
+            block.attachments.isNotEmpty(),
+        )
+        val generatedPath = block.attachments.first()
+        assertTrue(
+            "generated path should start with attachments/",
+            generatedPath.startsWith("attachments/"),
+        )
+        assertTrue(
+            "generated path should end with .png",
+            generatedPath.endsWith(".png"),
+        )
+
+        // The media item in the DAO should have been updated with the generated path
+        val updatedMedia = mediaItemDao.getById(mediaId)
+        assertNotNull("media should still exist", updatedMedia)
+        assertNotNull("remotePath should be persisted", updatedMedia!!.remotePath)
+        assertEquals(generatedPath, updatedMedia.remotePath)
+    }
+
+    @Test
+    fun `buildJotBlockForOutbound preserves existing remotePath on media`() = runTest {
+        val capsuleId = "outbound-attach-existing-path"
+        val existingPath = "attachments/existing-uuid.jpg"
+        capsuleDao.insert(
+            FlashCapsuleEntity(
+                id = capsuleId,
+                content = "Capsule with pre-synced image",
+                capsuleType = CapsuleType.FLASH.name,
+                inputMethod = InputMethodValues.MANUAL,
+                triggerSource = "test",
+                createdAt = 1000L,
+                updatedAt = 1000L,
+                deletedAt = null,
+                syncStatus = SyncStatusValues.PENDING_PUSH,
+                contentMode = ContentModeValues.NOTE,
+            ),
+        )
+        mediaItemDao.insertAll(
+            listOf(
+                CapsuleMediaItemEntity(
+                    capsuleId = capsuleId,
+                    uri = "file:///tmp/existing_image.png",
+                    mimeType = "image/jpeg",
+                    width = null,
+                    height = null,
+                    sizeBytes = null,
+                    sortOrder = 0,
+                    createdAt = 1000L,
+                    updatedAt = 1000L,
+                    remotePath = existingPath,
+                ),
+            ),
+        )
+
+        val block = repository.buildJotBlockForOutbound(
+            entity = capsuleDao.getById(capsuleId)!!,
+            path = "MindDump/jots/mindump-20260516.md",
+            useFixedTag = false,
+            fixedTag = "",
+        )
+
+        assertTrue("attachments should not be empty", block.attachments.isNotEmpty())
+        assertEquals(
+            "existing remotePath should be preserved",
+            existingPath,
+            block.attachments.first(),
+        )
+        assertEquals(
+            "mimeType is image/jpeg so type should be image",
+            "image",
+            block.attachmentTypes.first(),
+        )
+    }
+
+    @Test
+    fun `buildJotBlockForOutbound with no media returns empty attachments`() = runTest {
+        val capsuleId = "outbound-no-media"
+        capsuleDao.insert(
+            FlashCapsuleEntity(
+                id = capsuleId,
+                content = "Text-only capsule",
+                capsuleType = CapsuleType.FLASH.name,
+                inputMethod = InputMethodValues.MANUAL,
+                triggerSource = "test",
+                createdAt = 1000L,
+                updatedAt = 1000L,
+                deletedAt = null,
+                syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
+            ),
+        )
+
+        val block = repository.buildJotBlockForOutbound(
+            entity = capsuleDao.getById(capsuleId)!!,
+            path = "MindDump/jots/mindump-20260516.md",
+            useFixedTag = false,
+            fixedTag = "",
+        )
+
+        assertTrue("no-media capsule should have empty attachments", block.attachments.isEmpty())
+        assertTrue("no-media capsule should have empty attachment types", block.attachmentTypes.isEmpty())
+    }
+
     @Test
     fun `replaceTodoItems removes old media and cleans up files`() = runTest {
         val capsuleId = repository.insertTodoCapsule(
