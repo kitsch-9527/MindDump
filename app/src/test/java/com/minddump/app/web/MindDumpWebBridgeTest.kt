@@ -6,6 +6,7 @@ import com.minddump.app.web.usecase.CapsuleUseCases
 import com.minddump.app.web.usecase.MediaUseCases
 import com.minddump.app.web.usecase.TodoUseCases
 import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.media.AttachmentStore
 import com.minddump.core.data.TodoLineDraft
 import com.minddump.core.domain.CapsuleMediaItem
 import com.minddump.core.domain.FlashCapsule
@@ -67,9 +68,12 @@ class MindDumpWebBridgeTest {
         capsuleUseCases = CapsuleUseCases(capsuleRepository)
         todoUseCases = TodoUseCases(capsuleRepository)
         mediaUseCases = MediaUseCases(capsuleRepository)
+        val attachmentStore = AttachmentStore(
+            File(System.getProperty("java.io.tmpdir") ?: "/tmp"),
+        )
         bridge = MindDumpWebBridge(
             settingsStore, context, accessibilityStatusChecker, null,
-            capsuleUseCases, todoUseCases, mediaUseCases,
+            capsuleUseCases, todoUseCases, mediaUseCases, attachmentStore,
         )
     }
 

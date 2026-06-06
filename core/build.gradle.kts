@@ -74,4 +74,5 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("org.json:json:20231013")
 }

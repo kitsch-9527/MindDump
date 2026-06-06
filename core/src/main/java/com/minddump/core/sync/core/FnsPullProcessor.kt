@@ -67,6 +67,7 @@ class FnsPullProcessor(
                     send = send,
                     inboundLogTag = inboundLogTag,
                     pullExit = pullExit,
+                    attachmentTransfer = attachmentTransfer,
                 )
             }
             FileDispatchOutcome.Continue -> false
@@ -152,9 +153,10 @@ class FnsPullProcessor(
         send: (action: String, payloadJson: String) -> Boolean,
         inboundLogTag: String,
         pullExit: PullSessionEnds?,
+        attachmentTransfer: FnsAttachmentTransfer,
     ): Boolean {
         when (action) {
-            "NoteSyncModify" -> applyIncomingNoteModify(payloadJson, settings, send, inboundLogTag)
+            "NoteSyncModify" -> applyIncomingNoteModify(payloadJson, settings, send, inboundLogTag, attachmentTransfer)
             "NoteSyncDelete" -> applyIncomingNoteDelete(payloadJson, settings, inboundLogTag)
             "NoteSyncNeedPush" -> applyIncomingNoteNeedPush(payloadJson, settings, send, inboundLogTag)
             "NoteSyncMtime" -> advanceNoteSyncCursorFromPayload(payloadJson, inboundLogTag, action)
@@ -183,6 +185,7 @@ class FnsPullProcessor(
         settings: TriggerSettings,
         send: (action: String, payloadJson: String) -> Boolean,
         inboundLogTag: String,
+        attachmentTransfer: FnsAttachmentTransfer,
     ) {
         val data = extractInnerPayload(payloadJson)
         val path = data?.optString("path").orEmpty()
@@ -207,7 +210,12 @@ class FnsPullProcessor(
                 notePathPrefix = settings.notePathPrefix,
                 filenameFormat = settings.multiFileFormat,
             ) { pulls ->
-                // pulls are handled after cursor advance
+                attachmentTransfer.enqueueJotAttachmentPulls(
+                    pulls = pulls,
+                    settings = settings,
+                    send = send,
+                    inboundLogTag = inboundLogTag,
+                )
             }
         val cursorCandidates = mutableListOf<Long>()
         extractMaxPositiveTimeMillisFromJson(payloadJson)?.let { cursorCandidates.add(it) }

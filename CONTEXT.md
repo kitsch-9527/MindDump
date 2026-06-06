@@ -21,6 +21,7 @@
   - **FnsPushProcessor** — 出站推送队列 + 重试
   - **FnsPullProcessor** — 入站 diff 拉取 + 冲突解决
   - **FnsAttachmentTransfer** — 分块上传/下载
+  - **VaultPaths** ✅ — vault 附件路径操作纯函数集合（`normalizeRelative`、`toVaultPath`、`fromVaultPath`、`normalizeInboundJotPath`、`targetFile`、`attachmentMetaFromFile`）
 - **JotBlock** — FNS 协议中的单条笔记块，包含 id、时间戳、内容、标签、附件路径。
 
 ## 同步状态

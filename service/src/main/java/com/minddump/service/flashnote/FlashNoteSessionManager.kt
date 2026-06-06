@@ -8,8 +8,8 @@ import com.minddump.core.data.TodoLineDraft
 import com.minddump.core.data.local.CapsuleType
 import com.minddump.core.data.local.ContentModeValues
 import com.minddump.core.data.local.InputMethodValues
+import com.minddump.core.data.media.AttachmentStore
 import com.minddump.core.voice.VoiceCapture
-import com.minddump.service.flashnote.data.AttachmentLocalStore
 import com.minddump.service.flashnote.ui.FlashMediaEditorItem
 import com.minddump.service.flashnote.ui.FlashTodoEditorRow
 import com.minddump.core.voice.VoicePcmHelper
@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 class FlashNoteSessionManager(
     private val appContext: Context,
     private val capsuleRepository: CapsuleRepository,
+    private val attachmentStore: AttachmentStore,
     private val voiceCapture: VoiceCapture?,
     initialEditNoteId: String? = null,
     private val enableOverlayAutoSave: Boolean = false,
@@ -49,7 +50,6 @@ class FlashNoteSessionManager(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val store = AttachmentLocalStore(appContext)
 
     // ===== Single consolidated state =====
 
@@ -308,16 +308,23 @@ class FlashNoteSessionManager(
                 val additions = withContext(Dispatchers.IO) {
                     buildList {
                         for (uri in uris) {
-                            store.importFromUri(uri).fold(
-                                onSuccess = { data ->
+                            val resolver = appContext.contentResolver
+                            val mime = resolver.getType(uri) ?: "image/jpeg"
+                            val input = resolver.openInputStream(uri)
+                            if (input == null) {
+                                Log.w(TAG, "cannot open stream for $uri")
+                                continue
+                            }
+                            attachmentStore.stage(input, mime).fold(
+                                onSuccess = { staged ->
                                     val nextOrder = existing.size + size
                                     add(
                                         FlashMediaEditorItem(
-                                            id = null, tempRef = data.relativePath,
-                                            uri = data.fileUri, mimeType = data.mimeType,
+                                            id = null, tempRef = staged.relativePath,
+                                            uri = staged.fileUri, mimeType = staged.mimeType,
                                             sortOrder = nextOrder, isPersisted = false,
                                             altText = "图片${nextOrder + 1}",
-                                            sizeBytes = data.sizeBytes,
+                                            sizeBytes = staged.sizeBytes,
                                         ),
                                     )
                                 },
@@ -747,7 +754,11 @@ class FlashNoteSessionManager(
             ContentModeValues.NOTE -> {
                 capsuleRepository.upsertDraft(id, s().draft, ctype, inputMethod, sourceLabel)
                     .onSuccess { nid ->
-                        if (nid != null) { markPersisted(nid, fp, ContentModeValues.NOTE); attachPendingVoice(nid) }
+                        if (nid != null) {
+                            markPersisted(nid, fp, ContentModeValues.NOTE)
+                            attachPendingVoice(nid)
+                            commitPendingMedia(nid)
+                        }
                     }
             }
         }
@@ -765,6 +776,22 @@ class FlashNoteSessionManager(
         scope.launch(Dispatchers.IO) {
             capsuleRepository.updateVoiceRecordingPath(capsuleId, p)
                 .onSuccess { pendingVoiceWavPath = null }
+        }
+    }
+
+    private suspend fun commitPendingMedia(capsuleId: String) {
+        val pending = s().noteMediaItems.filter { !it.isPersisted }
+        if (pending.isEmpty()) return
+        val persisted = mutableSetOf<String>()
+        for (item in pending) {
+            capsuleRepository.addMedia(capsuleId, item.uri, item.mimeType, item.sizeBytes)
+                .onSuccess { persisted.add(item.uri) }
+        }
+        if (persisted.isEmpty()) return
+        _state.update { st ->
+            st.copy(noteMediaItems = st.noteMediaItems.map {
+                if (it.uri in persisted) it.copy(isPersisted = true) else it
+            })
         }
     }
 

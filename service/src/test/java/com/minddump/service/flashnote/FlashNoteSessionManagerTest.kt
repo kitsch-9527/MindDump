@@ -3,6 +3,7 @@ package com.minddump.service.flashnote
 import android.content.ContextWrapper
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.jot.JotBlockBuilder
+import com.minddump.core.data.media.AttachmentStore
 import com.minddump.core.data.local.CapsuleActiveMediaRow
 import com.minddump.core.data.local.CapsuleFirstMediaRow
 import com.minddump.core.data.local.CapsuleMediaItemDao
@@ -32,6 +33,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -278,6 +280,7 @@ class FlashNoteSessionManagerTest {
     private lateinit var mediaItemDao: FakeCapsuleMediaItemDao
     private lateinit var pendingRemoteDeletionDao: FakePendingRemoteDeletionDao
     private lateinit var appFilesDir: File
+    private lateinit var attachmentStore: AttachmentStore
     private lateinit var jotBlockBuilder: JotBlockBuilder
     private lateinit var capsuleMediaManager: CapsuleMediaManager
     private lateinit var capsuleSyncHelper: CapsuleSyncHelper
@@ -294,6 +297,7 @@ class FlashNoteSessionManagerTest {
         mediaItemDao = FakeCapsuleMediaItemDao()
         pendingRemoteDeletionDao = FakePendingRemoteDeletionDao()
         appFilesDir = context.tempDir
+        attachmentStore = AttachmentStore(appFilesDir)
         jotBlockBuilder = JotBlockBuilder()
         capsuleMediaManager = CapsuleMediaManager(
             capsuleDao = capsuleDao,
@@ -324,6 +328,7 @@ class FlashNoteSessionManagerTest {
         manager = FlashNoteSessionManager(
             appContext = context,
             capsuleRepository = repository,
+            attachmentStore = attachmentStore,
             voiceCapture = null,
             initialEditNoteId = null,
             enableOverlayAutoSave = false,
@@ -670,6 +675,7 @@ class FlashNoteSessionManagerTest {
         val resetManager = FlashNoteSessionManager(
             appContext = context,
             capsuleRepository = repository,
+            attachmentStore = attachmentStore,
             voiceCapture = null,
             initialEditNoteId = null,
             enableOverlayAutoSave = true,
@@ -692,6 +698,111 @@ class FlashNoteSessionManagerTest {
             assertNull(st.pendingCapsuleTypeToConfirm)
         } finally {
             resetManager.dispose()
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Media persistence
+    // ---------------------------------------------------------------
+
+    @Test
+    fun `flushOverlayDraft commits pending media to database`() = runTest {
+        val persistManager = FlashNoteSessionManager(
+            appContext = context,
+            capsuleRepository = repository,
+            attachmentStore = attachmentStore,
+            voiceCapture = null,
+            initialEditNoteId = null,
+            enableOverlayAutoSave = true,
+        )
+        try {
+            persistManager.onDraftChange("note with image")
+            persistManager.setNoteMediaItemsForTest(listOf(
+                FlashMediaEditorItem(
+                    id = null, uri = "file:///test/img1.jpg", mimeType = "image/jpeg",
+                    sortOrder = 0, isPersisted = false, altText = "img",
+                    sizeBytes = 1024,
+                ),
+            ))
+
+            persistManager.flushOverlayDraftNow()
+
+            val capsuleId = capsuleDao.entities.keys.firstOrNull()
+            assertNotNull("capsule should have been created", capsuleId)
+            val media = mediaItemDao.listByCapsuleIdSync(capsuleId!!)
+            assertEquals(1, media.size)
+            assertEquals("file:///test/img1.jpg", media.first().uri)
+
+            val uiItems = persistManager.uiState.value.noteMediaItems
+            assertTrue("media should be marked persisted", uiItems.all { it.isPersisted })
+        } finally {
+            persistManager.dispose()
+        }
+    }
+
+    @Test
+    fun `flushOverlayDraft commits multiple pending media items`() = runTest {
+        val persistManager = FlashNoteSessionManager(
+            appContext = context,
+            capsuleRepository = repository,
+            attachmentStore = attachmentStore,
+            voiceCapture = null,
+            initialEditNoteId = null,
+            enableOverlayAutoSave = true,
+        )
+        try {
+            persistManager.onDraftChange("note with multiple images")
+            persistManager.setNoteMediaItemsForTest(listOf(
+                FlashMediaEditorItem(
+                    id = null, uri = "file:///test/img1.jpg", mimeType = "image/jpeg",
+                    sortOrder = 0, isPersisted = false, altText = "img1",
+                    sizeBytes = 1024,
+                ),
+                FlashMediaEditorItem(
+                    id = null, uri = "file:///test/img2.png", mimeType = "image/png",
+                    sortOrder = 1, isPersisted = false, altText = "img2",
+                    sizeBytes = 2048,
+                ),
+            ))
+
+            persistManager.flushOverlayDraftNow()
+
+            val capsuleId = capsuleDao.entities.keys.first()
+            val media = mediaItemDao.listByCapsuleIdSync(capsuleId)
+            assertEquals(2, media.size)
+            assertEquals("file:///test/img1.jpg", media[0].uri)
+            assertEquals("file:///test/img2.png", media[1].uri)
+        } finally {
+            persistManager.dispose()
+        }
+    }
+
+    @Test
+    fun `flushOverlayDraft without draft text does not persist media`() = runTest {
+        val persistManager = FlashNoteSessionManager(
+            appContext = context,
+            capsuleRepository = repository,
+            attachmentStore = attachmentStore,
+            voiceCapture = null,
+            initialEditNoteId = null,
+            enableOverlayAutoSave = true,
+        )
+        try {
+            // Set media but no draft text
+            persistManager.setNoteMediaItemsForTest(listOf(
+                FlashMediaEditorItem(
+                    id = null, uri = "file:///test/img1.jpg", mimeType = "image/jpeg",
+                    sortOrder = 0, isPersisted = false, altText = "img",
+                    sizeBytes = 1024,
+                ),
+            ))
+
+            persistManager.flushOverlayDraftNow()
+
+            assertTrue("no capsule should be created without draft",
+                capsuleDao.entities.isEmpty())
+        } finally {
+            persistManager.dispose()
         }
     }
 

@@ -12,6 +12,7 @@ import com.minddump.core.data.local.FlashCapsuleDao
 import com.minddump.core.data.local.PendingRemoteDeletionDao
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.TodoItemDao
+import com.minddump.core.data.media.AttachmentStore
 import com.minddump.core.data.media.CapsuleMediaManager
 import com.minddump.core.data.sync.CapsuleSyncHelper
 import com.minddump.core.data.todo.CapsuleTodoManager
@@ -60,6 +61,12 @@ object RepositoryModule {
         appFilesDir = context.filesDir,
         jotBlockBuilder = jotBlockBuilder,
     )
+
+    @Provides
+    @Singleton
+    fun provideAttachmentStore(
+        @ApplicationContext context: Context,
+    ): AttachmentStore = AttachmentStore(appFilesDir = context.filesDir)
 
     @Provides
     @Singleton

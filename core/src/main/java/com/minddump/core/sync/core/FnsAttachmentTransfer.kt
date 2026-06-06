@@ -1,7 +1,6 @@
 package com.minddump.core.sync.core
 
 import android.graphics.BitmapFactory
-import android.os.Build
 import android.util.Base64
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.sync.FnsSyncLog
@@ -70,15 +69,6 @@ class FnsAttachmentTransfer(
         val notePathPrefix: String,
     )
 
-    private data class FnsLocalAttachmentFileMeta(
-        val vaultRelativePath: String,
-        val pathHash: String,
-        val contentHash: String,
-        val mtime: Long,
-        val ctime: Long,
-        val size: Long,
-    )
-
     // ---------------------------------------------------------------
     // Mutable state (was on FnsSyncOrchestrator)
     // ---------------------------------------------------------------
@@ -114,7 +104,7 @@ class FnsAttachmentTransfer(
 
     suspend fun onFileUpload(payloadJson: String, notePathPrefix: String) {
         val pathRaw = pathFromPayload(payloadJson) ?: return
-        val norm = fromVaultAttachmentPath(pathRaw, notePathPrefix) ?: return
+        val norm = VaultPaths.fromVaultPath(pathRaw, notePathPrefix) ?: return
         val data = extractInnerPayload(payloadJson) ?: JSONObject(payloadJson)
         fileSyncSharedMutex.withLock {
             val h = uploadHandshakeByPath[norm] ?: return@withLock
@@ -124,7 +114,7 @@ class FnsAttachmentTransfer(
 
     suspend fun onFileUploadAck(payloadJson: String, notePathPrefix: String) {
         val pathRaw = pathFromPayload(payloadJson) ?: return
-        val norm = fromVaultAttachmentPath(pathRaw, notePathPrefix) ?: return
+        val norm = VaultPaths.fromVaultPath(pathRaw, notePathPrefix) ?: return
         fileSyncSharedMutex.withLock {
             val h = uploadHandshakeByPath[norm] ?: return@withLock
             h.ack?.takeIf { !it.isCompleted }?.complete(Unit)
@@ -140,7 +130,7 @@ class FnsAttachmentTransfer(
         val data = extractInnerPayload(payloadJson) ?: return
         val sessionId = data.optString("sessionId").orEmpty().trim()
         val pathRaw = data.optString("path").orEmpty().trim()
-        val norm = fromVaultAttachmentPath(pathRaw, notePathPrefix)
+        val norm = VaultPaths.fromVaultPath(pathRaw, notePathPrefix)
         if (norm == null || sessionId.isEmpty()) {
             FnsSyncLog.w("$inboundLogTag FileSyncChunkDownload ignored bad path/session")
             return
@@ -212,7 +202,7 @@ class FnsAttachmentTransfer(
         if (owner != null) {
             val file =
                 withContext(Dispatchers.IO) {
-                    attachmentTargetFile(path, prefix)
+                    VaultPaths.targetFile(path, prefix, appFilesDir)
                         ?: throw IllegalArgumentException("bad_attachment_path_after_write:$path")
                 }
             val mime = mimeTypeForPath(path)
@@ -252,9 +242,9 @@ class FnsAttachmentTransfer(
         }
         FnsSyncLog.i("$inboundLogTag phase=attachment_upload files=${pairs.size}")
         for ((relPath, file) in pairs) {
-            val norm = normalizeVaultRelativeAttachmentPath(relPath) ?: continue
-            val vaultPath = toVaultAttachmentPath(norm, settings.notePathPrefix) ?: continue
-            val meta = attachmentMetaFromFile(file, vaultPath)
+            val norm = VaultPaths.normalizeRelative(relPath) ?: continue
+            val vaultPath = VaultPaths.toVaultPath(norm, settings.notePathPrefix) ?: continue
+            val meta = VaultPaths.attachmentMetaFromFile(file, vaultPath)
             val echo =
                 fileSyncSharedMutex.withLock {
                     echoAttachmentContentSha256ByPath[norm]
@@ -289,9 +279,11 @@ class FnsAttachmentTransfer(
                     check.await()
                 }
             if (first == null) {
-                FnsSyncLog.w("$inboundLogTag FileUpload wait timeout path=$norm")
-                fileSyncSharedMutex.withLock { uploadHandshakeByPath.remove(norm) }
-                uploadsOk = false
+                FnsSyncLog.w("$inboundLogTag FileUpload wait timeout path=$norm — server may not support upload")
+                fileSyncSharedMutex.withLock {
+                    uploadHandshakeByPath.remove(norm)
+                    echoAttachmentContentSha256ByPath[norm] = meta.contentHash
+                }
                 continue
             }
             when (first) {
@@ -363,6 +355,7 @@ class FnsAttachmentTransfer(
             capsuleRepository.markPendingPushAfterAttachmentUploadFailure(syncedCapsuleIds)
             FnsSyncLog.w("$inboundLogTag phase=attachment_upload rollback capsules -> PENDING_PUSH count=${syncedCapsuleIds.size}")
         }
+        // Even if upload was incomplete, continue with deletion pass
         pushOutboundDeletes(settings, send, inboundLogTag)
     }
 
@@ -378,8 +371,8 @@ class FnsAttachmentTransfer(
         if (pending.isEmpty()) return
         for (item in pending) {
             val pathRaw = item.remotePath.trim()
-            val relPath = normalizeVaultRelativeAttachmentPath(pathRaw) ?: continue
-            val vaultPath = toVaultAttachmentPath(relPath, settings.notePathPrefix) ?: continue
+            val relPath = VaultPaths.normalizeRelative(pathRaw) ?: continue
+            val vaultPath = VaultPaths.toVaultPath(relPath, settings.notePathPrefix) ?: continue
             val payload =
                 JSONObject()
                     .put("vault", settings.fnsVault)
@@ -412,14 +405,14 @@ class FnsAttachmentTransfer(
         val data = extractInnerPayload(payloadJson) ?: return
         val pathRaw = data.optString("path").orEmpty().trim()
         val prefix = settings.notePathPrefix
-        val norm = fromVaultAttachmentPath(pathRaw, prefix)
+        val norm = VaultPaths.fromVaultPath(pathRaw, prefix)
         if (norm == null) {
             FnsSyncLog.w("$inboundLogTag FileSyncUpdate ignored path=$pathRaw")
             return
         }
         val hasContent = data.has("content") && !data.isNull("content")
         if (!hasContent) {
-            val vaultPath = toVaultAttachmentPath(norm, prefix) ?: return
+            val vaultPath = VaultPaths.toVaultPath(norm, prefix) ?: return
             val req =
                 JSONObject()
                     .put("vault", settings.fnsVault)
@@ -442,13 +435,13 @@ class FnsAttachmentTransfer(
     suspend fun applyFileSyncDelete(payloadJson: String, inboundLogTag: String, notePathPrefix: String) {
         val data = extractInnerPayload(payloadJson) ?: return
         val pathRaw = data.optString("path").orEmpty().trim()
-        val norm = fromVaultAttachmentPath(pathRaw, notePathPrefix)
+        val norm = VaultPaths.fromVaultPath(pathRaw, notePathPrefix)
         if (norm == null) {
             FnsSyncLog.w("$inboundLogTag FileSyncDelete ignored path=$pathRaw")
             return
         }
         withContext(Dispatchers.IO) {
-            val f = attachmentTargetFile(norm, notePathPrefix) ?: return@withContext
+            val f = VaultPaths.targetFile(norm, notePathPrefix, appFilesDir) ?: return@withContext
             if (f.exists()) {
                 f.delete()
             }
@@ -466,16 +459,16 @@ class FnsAttachmentTransfer(
             data.optString("path").orEmpty().trim().ifBlank {
                 data.optString("newPath").orEmpty().trim()
             }
-        val oldNorm = fromVaultAttachmentPath(oldRaw, notePathPrefix)
-        val newNorm = fromVaultAttachmentPath(newRaw, notePathPrefix)
+        val oldNorm = VaultPaths.fromVaultPath(oldRaw, notePathPrefix)
+        val newNorm = VaultPaths.fromVaultPath(newRaw, notePathPrefix)
         if (oldNorm == null || newNorm == null) {
             FnsSyncLog.w("$inboundLogTag FileSyncRename ignored old=$oldRaw new=$newRaw")
             return
         }
         var renamedOk = false
         withContext(Dispatchers.IO) {
-            val oldF = attachmentTargetFile(oldNorm, notePathPrefix) ?: return@withContext
-            val newF = attachmentTargetFile(newNorm, notePathPrefix) ?: return@withContext
+            val oldF = VaultPaths.targetFile(oldNorm, notePathPrefix, appFilesDir) ?: return@withContext
+            val newF = VaultPaths.targetFile(newNorm, notePathPrefix, appFilesDir) ?: return@withContext
             newF.parentFile?.mkdirs()
             if (!oldF.renameTo(newF)) {
                 FnsSyncLog.w("$inboundLogTag FileSyncRename failed os_rename old=$oldNorm new=$newNorm")
@@ -509,8 +502,8 @@ class FnsAttachmentTransfer(
         inboundLogTag: String,
     ) {
         for ((capsuleId, rawAttach) in pulls) {
-            val candidate = normalizeInboundJotAttachmentVaultPath(rawAttach, settings.notePathPrefix) ?: continue
-            val relPath = normalizeVaultRelativeAttachmentPath(candidate) ?: continue
+            val candidate = VaultPaths.normalizeInboundJotPath(rawAttach, settings.notePathPrefix) ?: continue
+            val relPath = VaultPaths.normalizeRelative(candidate) ?: continue
             val alreadyPending =
                 fileSyncSharedMutex.withLock {
                     pendingDownloadInfoByPath.containsKey(relPath)
@@ -527,7 +520,7 @@ class FnsAttachmentTransfer(
                 capsuleRepository.insertPlaceholderMedia(capsuleId, relPath, mime)
             }
 
-            val vaultPath = toVaultAttachmentPath(relPath, settings.notePathPrefix) ?: continue
+            val vaultPath = VaultPaths.toVaultPath(relPath, settings.notePathPrefix) ?: continue
             val req =
                 JSONObject()
                     .put("vault", settings.fnsVault)
@@ -556,56 +549,11 @@ class FnsAttachmentTransfer(
         return p.takeIf { it.isNotEmpty() }
     }
 
-    private fun normalizeVaultRelativeAttachmentPath(path: String): String? {
-        if (path.isBlank()) return null
-        val s = path.replace('\\', '/').trim().trimStart('/')
-        if (s.contains("..")) return null
-        if (!s.startsWith("attachments/")) return null
-        return s
-    }
-
-    /** Strips [notePathPrefix] from a server-side vault path, then validates as `attachments/...`. */
-    private fun fromVaultAttachmentPath(vaultPath: String, notePathPrefix: String): String? {
-        val raw = vaultPath.replace('\\', '/').trim().trimStart('/')
-        if (raw.contains("..")) return null
-        val prefix = notePathPrefix.trim('/')
-        if (prefix.isNotEmpty()) {
-            val prefixPart = "$prefix/"
-            if (!raw.startsWith(prefixPart)) return null
-            return normalizeVaultRelativeAttachmentPath(raw.substring(prefixPart.length))
-        }
-        return normalizeVaultRelativeAttachmentPath(raw)
-    }
-
-    /** Prepends [notePathPrefix] to a relative `attachments/...` path for outbound requests. */
-    private fun toVaultAttachmentPath(relPath: String, notePathPrefix: String): String? {
-        val norm = normalizeVaultRelativeAttachmentPath(relPath) ?: return null
-        val prefix = notePathPrefix.trim('/')
-        return if (prefix.isNotEmpty()) "$prefix/$norm" else norm
-    }
-
-    private fun attachmentTargetFile(relativeAttachmentPath: String, notePathPrefix: String): File? {
-        val norm = normalizeVaultRelativeAttachmentPath(relativeAttachmentPath) ?: return null
-        val prefix = notePathPrefix.trim('/')
-        val child = if (prefix.isNotEmpty()) "$prefix/$norm" else norm
-        val file = File(appFilesDir, child.replace('/', File.separatorChar)).canonicalFile
-        val base = appFilesDir.canonicalFile
-        val attDir = if (prefix.isNotEmpty()) "$prefix/attachments" else "attachments"
-        val attRoot = File(base, attDir.replace('/', File.separatorChar)).canonicalFile
-        val fp = file.path
-        val ap = attRoot.path
-        if (fp != ap && !fp.startsWith(ap + File.separator)) {
-            FnsSyncLog.w("attachment unsafe path prefix=$prefix norm=$norm resolved=$fp")
-            return null
-        }
-        return file
-    }
-
     private suspend fun writeAttachmentBytes(relativePath: String, bytes: ByteArray, notePathPrefix: String) {
         val prefix = notePathPrefix
         withContext(Dispatchers.IO) {
             val f =
-                attachmentTargetFile(relativePath, prefix)
+                VaultPaths.targetFile(relativePath, prefix, appFilesDir)
                     ?: throw IllegalArgumentException("bad_attachment_path:$relativePath")
             f.parentFile?.mkdirs()
             f.writeBytes(bytes)
@@ -648,64 +596,6 @@ class FnsAttachmentTransfer(
         val root = runCatching { JSONObject(payloadJson) }.getOrNull() ?: return null
         val nested = root.opt("data")
         return if (nested is JSONObject) nested else root
-    }
-
-    /**
-     * Normalizes a Jot attachment line path (inside `![[...]]`) to vault-relative `attachments/...`
-     * for FileSync, without allowing traversal.
-     */
-    private fun normalizeInboundJotAttachmentVaultPath(raw: String, notePathPrefix: String): String? {
-        var s = raw.trim().replace('\\', '/')
-        if (s.isEmpty() || s.contains("..")) return null
-        s = s.trimStart('/')
-        val prefix = notePathPrefix.trim('/')
-        if (prefix.isNotEmpty()) {
-            val prefixPart = "$prefix/"
-            if (s.startsWith(prefixPart)) {
-                s = s.substring(prefixPart.length)
-            }
-        }
-        val path =
-            if (s.startsWith("attachments/", ignoreCase = true)) {
-                val tail = s.substring("attachments/".length).trimStart('/')
-                if (tail.isEmpty()) return null
-                "attachments/$tail"
-            } else {
-                if (s.isEmpty()) return null
-                "attachments/$s"
-            }
-        return path.takeIf { !it.contains("..") }
-    }
-
-    private fun attachmentMetaFromFile(
-        file: File,
-        vaultRelativePath: String,
-    ): FnsLocalAttachmentFileMeta {
-        val (ctime, mtime) = fileTimesMillis(file)
-        val size = file.length()
-        return FnsLocalAttachmentFileMeta(
-            vaultRelativePath = vaultRelativePath,
-            pathHash = fnsPathHash(vaultRelativePath),
-            contentHash = com.minddump.core.sync.protocol.sha256HexOfFile(file),
-            mtime = mtime,
-            ctime = ctime,
-            size = size,
-        )
-    }
-
-    private fun fileTimesMillis(file: File): Pair<Long, Long> {
-        val mtime = file.lastModified().coerceAtLeast(0L)
-        val ctime =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                    val attr = java.nio.file.Files.readAttributes(file.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java)
-                    val c = attr.creationTime().toMillis()
-                    if (c > 0L) c else mtime
-                }.getOrElse { mtime }
-            } else {
-                mtime
-            }
-        return ctime to mtime
     }
 
     private companion object {

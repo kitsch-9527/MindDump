@@ -10,6 +10,7 @@ import com.minddump.app.web.usecase.CapsuleUseCases
 import com.minddump.app.web.usecase.MediaUseCases
 import com.minddump.app.web.usecase.TodoUseCases
 import com.minddump.core.data.TodoLineDraft
+import com.minddump.core.data.media.AttachmentStore
 import com.minddump.core.domain.FlashCapsule
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
@@ -21,13 +22,11 @@ import com.minddump.service.settings.AutostartPermissionHelper
 import com.minddump.service.settings.OverlayPermissionHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +75,7 @@ class MindDumpWebBridge @Inject constructor(
     private val capsuleUseCases: CapsuleUseCases,
     private val todoUseCases: TodoUseCases,
     private val mediaUseCases: MediaUseCases,
+    private val attachmentStore: AttachmentStore,
 ) {
     private val modelInstaller = SherpaOnnxModelInstaller(context)
 
@@ -338,42 +338,37 @@ class MindDumpWebBridge @Inject constructor(
     @JavascriptInterface
     fun addMedia(capsuleId: String, uri: String, mimeType: String): String {
         return try {
-            val ext = MediaUseCases.guessExtension(mimeType)
-            val fileName = "${UUID.randomUUID()}$ext"
-            val targetDir = File(context.filesDir, "attachments")
-            targetDir.mkdirs()
-            val targetFile = File(targetDir, fileName)
+            val staged = runBlocking {
+                if (uri.startsWith("data:")) {
+                    val base64 = uri.substringAfter(',')
+                    val bytes = Base64.getDecoder().decode(base64)
+                    attachmentStore.stage(bytes, mimeType)
+                } else {
+                    val sourceUri = Uri.parse(uri)
+                    val input = context.contentResolver.openInputStream(sourceUri)
+                    if (input == null) return@runBlocking null
+                    attachmentStore.stage(input, mimeType)
+                }
+            } ?: return """{"error":"cannot_read_source"}"""
 
-            val sourceUri = Uri.parse(uri)
-            if (uri.startsWith("data:")) {
-                val base64 = uri.substringAfter(',')
-                val bytes = Base64.getDecoder().decode(base64)
-                FileOutputStream(targetFile).use { it.write(bytes) }
-            } else {
-                context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                    targetFile.outputStream().use { output -> input.copyTo(output) }
-                } ?: run { targetFile.delete(); return """{"error":"cannot_read_source"}""" }
-            }
-
-            val fileUri = targetFile.toURI().toString()
-
-            val result = runBlocking {
-                mediaUseCases.addMedia(capsuleId, fileUri, mimeType, targetFile.length())
-            }
-
-            result.fold(
-                onSuccess = { item ->
-                    JSONObject().apply {
-                        put("id", item.id)
-                        put("uri", item.uri)
-                        put("mimeType", item.mimeType)
-                        put("sortOrder", item.sortOrder)
-                    }.toString()
+            staged.fold(
+                onSuccess = { attachment ->
+                    val result = runBlocking {
+                        mediaUseCases.addMedia(capsuleId, attachment.fileUri, attachment.mimeType, attachment.sizeBytes)
+                    }
+                    result.fold(
+                        onSuccess = { item ->
+                            JSONObject().apply {
+                                put("id", item.id)
+                                put("uri", item.uri)
+                                put("mimeType", item.mimeType)
+                                put("sortOrder", item.sortOrder)
+                            }.toString()
+                        },
+                        onFailure = { e -> """{"error":"${e.message}"}""" },
+                    )
                 },
-                onFailure = { e ->
-                    targetFile.delete()
-                    """{"error":"${e.message}"}"""
-                },
+                onFailure = { e -> """{"error":"${e.message}"}""" },
             )
         } catch (e: Exception) {
             Log.e(TAG, "addMedia failed", e)
@@ -759,7 +754,11 @@ class MindDumpWebBridge @Inject constructor(
             put("mediaItems", runBlocking {
                 val media = mediaUseCases.getMediaItems(c.id)
                 JSONArray(media.map { JSONObject().apply {
-                    put("uri", it.uri)
+                    put("uri", it.uri.ifBlank {
+                        it.remotePath?.takeIf { rp -> rp.isNotBlank() }
+                            ?.let { rp -> File(context.filesDir, rp).toURI().toString() }
+                            ?: ""
+                    })
                     put("mimeType", it.mimeType)
                     put("isVoice", it.mimeType.startsWith("audio/") || it.uri.endsWith(".wav"))
                 }})

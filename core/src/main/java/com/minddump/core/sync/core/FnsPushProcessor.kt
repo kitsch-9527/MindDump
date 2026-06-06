@@ -183,10 +183,10 @@ class FnsPushProcessor(
                 var included = 0
                 val prefix = settings.notePathPrefix
                 for ((remotePathRaw, file) in pairs) {
-                    val norm = normalizeVaultRelativeAttachmentPath(remotePathRaw) ?: continue
+                    val norm = VaultPaths.normalizeRelative(remotePathRaw) ?: continue
                     if (!file.isFile) continue
-                    val vaultPath = toVaultAttachmentPath(norm, prefix) ?: continue
-                    val meta = fnsAttachmentMetaFromFile(file, vaultPath)
+                    val vaultPath = VaultPaths.toVaultPath(norm, prefix) ?: continue
+                    val meta = VaultPaths.attachmentMetaFromFile(file, vaultPath)
                     filesArr.put(
                         JSONObject()
                             .put("path", meta.vaultRelativePath)
@@ -415,66 +415,6 @@ class FnsPushProcessor(
         }
     }
 
-    private fun normalizeVaultRelativeAttachmentPath(path: String): String? {
-        if (path.isBlank()) return null
-        val s = path.replace('\\', '/').trim().trimStart('/')
-        if (s.contains("..")) return null
-        if (!s.startsWith("attachments/")) return null
-        return s
-    }
-
-    private fun toVaultAttachmentPath(relPath: String, notePathPrefix: String): String? {
-        val norm = normalizeVaultRelativeAttachmentPath(relPath) ?: return null
-        val prefix = notePathPrefix.trim('/')
-        return if (prefix.isNotEmpty()) "$prefix/$norm" else norm
-    }
-
-    private fun fnsAttachmentMetaFromFile(
-        file: java.io.File,
-        vaultRelativePath: String,
-    ): FnsLocalAttachmentFileMeta {
-        val (ctime, mtime) = fileTimesMillis(file)
-        val size = file.length()
-        return FnsLocalAttachmentFileMeta(
-            vaultRelativePath = vaultRelativePath,
-            pathHash = fnsPathHash(vaultRelativePath),
-            contentHash = com.minddump.core.sync.protocol.sha256HexOfFile(file),
-            mtime = mtime,
-            ctime = ctime,
-            size = size,
-        )
-    }
-
-    private fun fileTimesMillis(file: java.io.File): Pair<Long, Long> {
-        val mtime = file.lastModified().coerceAtLeast(0L)
-        val ctime =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                runCatching {
-                    val attr = java.nio.file.Files.readAttributes(
-                        file.toPath(),
-                        java.nio.file.attribute.BasicFileAttributes::class.java,
-                    )
-                    val c = attr.creationTime().toMillis()
-                    if (c > 0L) c else mtime
-                }.getOrElse { mtime }
-            } else {
-                mtime
-            }
-        return ctime to mtime
-    }
-
-    // ---------------------------------------------------------------
-    // Helper types & companions
-    // ---------------------------------------------------------------
-
-    private data class FnsLocalAttachmentFileMeta(
-        val vaultRelativePath: String,
-        val pathHash: String,
-        val contentHash: String,
-        val mtime: Long,
-        val ctime: Long,
-        val size: Long,
-    )
 
     private fun buildYamlFrontmatter(tags: List<String>): String {
         val tagLines = tags.joinToString("\n") { "  - $it" }

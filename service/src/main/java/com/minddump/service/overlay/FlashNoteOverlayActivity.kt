@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.media.AttachmentStore
 import com.minddump.core.voice.SherpaOfflineVoiceCapture
 import com.minddump.service.EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT
 import com.minddump.service.EXTRA_TRIGGER_SOURCE
@@ -57,6 +58,7 @@ import kotlinx.coroutines.runBlocking
 class FlashNoteOverlayActivity : ComponentActivity() {
 
     @Inject lateinit var capsuleRepository: CapsuleRepository
+    @Inject lateinit var attachmentStore: AttachmentStore
 
     private var cameraOutputUri: Uri? = null
     private var cameraOutputFile: File? = null
@@ -71,6 +73,7 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         manager = FlashNoteSessionManager(
             appContext = this,
             capsuleRepository = capsuleRepository,
+            attachmentStore = attachmentStore,
             voiceCapture = voiceCapture,
             initialEditNoteId = null,
             enableOverlayAutoSave = true,
