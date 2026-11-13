@@ -1,12 +1,10 @@
 package com.minddump.core.domain
 
 /**
- * @property capsuleType 核心层语义值，参见 [CapsuleType] 枚举：
- *   `FLASH` / `IMPORTANT` / `TODO` / `CHAT` / `INSPIRATION`。
- *   Web 端传颜色名（RED/ORANGE/YELLOW/GREEN/BLUE），
- *   由 [MindDumpWebBridge.mapCapsuleType] 在桥接层转换。
- * @property content 用户正文纯文本，**不含附件路径**。
- *   附件通过 [CapsuleMediaItem] 独立管理，同步时由 [JotBlock.attachments] 传递。
+ * Domain model for a flash capsule (local-first; string PK aligns with Jot block id).
+ * DB v24 基线：`syncStatus` 已随同步模块删除；新增 `relatedCapsuleId` / `extensions`（19 号 T1）。
+ * `capsuleType` 为颜色语义值（[com.minddump.core.data.local.CapsuleTypeValues]：
+ * RED/ORANGE/YELLOW/GREEN/BLUE），旧语义枚举值域废弃。
  */
 data class FlashCapsule(
     val id: String,
@@ -17,11 +15,15 @@ data class FlashCapsule(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long?,
-    val syncStatus: String,
     val contentMode: String,
     val voiceRecordingPath: String? = null,
     val isPinned: Boolean = false,
     val isFavorite: Boolean = false,
+    /** JSON array string (`tags` column). */
     val tags: String? = null,
     val attributionSource: String? = null,
+    /** 互链胶囊 id（会议总结 ↔ 行动项待办）。 */
+    val relatedCapsuleId: String? = null,
+    /** 前向兼容 JSON 对象（schema 冻结期承接新字段）。 */
+    val extensions: String? = null,
 )

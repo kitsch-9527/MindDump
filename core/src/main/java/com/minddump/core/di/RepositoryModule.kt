@@ -5,27 +5,16 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.DbTransactionRunner
 import com.minddump.core.data.ReminderRepository
-import com.minddump.core.data.jot.JotBlockBuilder
+import androidx.room.withTransaction
 import com.minddump.core.data.local.CapsuleMediaItemDao
 import com.minddump.core.data.local.FlashCapsuleDao
-import com.minddump.core.data.local.PendingRemoteDeletionDao
+import com.minddump.core.data.local.MindDumpDatabase
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.TodoItemDao
 import com.minddump.core.data.media.AttachmentStore
-import com.minddump.core.data.media.CapsuleMediaManager
-import com.minddump.core.data.sync.CapsuleSyncHelper
-import com.minddump.core.data.todo.CapsuleTodoManager
 import com.minddump.core.settings.TriggerSettingsStore
-import com.minddump.core.sync.core.FnsFileSyncCursorStore
-import com.minddump.core.sync.core.FnsNoteSyncCursorStore
-import com.minddump.core.sync.core.FnsRealtimeSyncScheduler
-import com.minddump.core.sync.core.FnsSyncOrchestrator
-import com.minddump.core.sync.ws.FnsWebSocketSecExtensionsSanitizerInterceptor
-import com.minddump.core.sync.ws.FnsWebSocketTransport
-import com.minddump.core.trigger.data.TriggerRouterImpl
-import com.minddump.core.trigger.data.VolumeKeyTriggerManager
-import com.minddump.core.trigger.domain.TriggerRouter
 import com.minddump.core.voice.SherpaOfflineVoiceCapture
 import com.minddump.core.voice.VoiceCapture
 import dagger.Module
@@ -33,8 +22,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import okhttp3.OkHttpClient
 import javax.inject.Singleton
+import kotlinx.coroutines.runBlocking
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
@@ -44,72 +33,36 @@ object RepositoryModule {
 
     @Provides
     @Singleton
-    fun provideJotBlockBuilder(): JotBlockBuilder = JotBlockBuilder()
-
-    @Provides
-    @Singleton
-    fun provideCapsuleMediaManager(
-        capsuleDao: FlashCapsuleDao,
-        mediaItemDao: CapsuleMediaItemDao,
-        pendingRemoteDeletionDao: PendingRemoteDeletionDao,
-        @ApplicationContext context: Context,
-        jotBlockBuilder: JotBlockBuilder,
-    ): CapsuleMediaManager = CapsuleMediaManager(
-        capsuleDao = capsuleDao,
-        mediaItemDao = mediaItemDao,
-        pendingRemoteDeletionDao = pendingRemoteDeletionDao,
-        appFilesDir = context.filesDir,
-        jotBlockBuilder = jotBlockBuilder,
-    )
-
-    @Provides
-    @Singleton
     fun provideAttachmentStore(
         @ApplicationContext context: Context,
     ): AttachmentStore = AttachmentStore(appFilesDir = context.filesDir)
 
-    @Provides
-    @Singleton
-    fun provideCapsuleSyncHelper(
-        capsuleDao: FlashCapsuleDao,
-        pendingRemoteDeletionDao: PendingRemoteDeletionDao,
-    ): CapsuleSyncHelper = CapsuleSyncHelper(
-        capsuleDao = capsuleDao,
-        pendingRemoteDeletionDao = pendingRemoteDeletionDao,
-    )
-
-    @Provides
-    @Singleton
-    fun provideCapsuleTodoManager(
-        todoItemDao: TodoItemDao,
-        capsuleDao: FlashCapsuleDao,
-    ): CapsuleTodoManager = CapsuleTodoManager(
-        todoItemDao = todoItemDao,
-        capsuleDao = capsuleDao,
-    )
-
+    /**
+     * DB v24 基线（19 号）：全量 CapsuleRepository（无同步/pendingRemoteDeletion 依赖）。
+     * 事务边界 = Room withTransaction；媒体写入路径经 [AttachmentStore] 落库；
+     * autoCleanupImages 快照来自 DataStore 设置。
+     */
     @Provides
     @Singleton
     fun provideCapsuleRepository(
+        database: MindDumpDatabase,
         capsuleDao: FlashCapsuleDao,
         todoItemDao: TodoItemDao,
         mediaItemDao: CapsuleMediaItemDao,
-        pendingRemoteDeletionDao: PendingRemoteDeletionDao,
+        attachmentStore: AttachmentStore,
+        settingsStore: TriggerSettingsStore,
         @ApplicationContext context: Context,
-        jotBlockBuilder: JotBlockBuilder,
-        capsuleMediaManager: CapsuleMediaManager,
-        capsuleSyncHelper: CapsuleSyncHelper,
-        capsuleTodoManager: CapsuleTodoManager,
     ): CapsuleRepository = CapsuleRepository(
         capsuleDao = capsuleDao,
         todoItemDao = todoItemDao,
         mediaItemDao = mediaItemDao,
-        pendingRemoteDeletionDao = pendingRemoteDeletionDao,
+        attachmentStore = attachmentStore,
         appFilesDir = context.filesDir,
-        jotBlockBuilder = jotBlockBuilder,
-        capsuleMediaManager = capsuleMediaManager,
-        capsuleSyncHelper = capsuleSyncHelper,
-        capsuleTodoManager = capsuleTodoManager,
+        shouldAutoCleanupImages = { runBlocking { settingsStore.snapshot().autoCleanupImages } },
+        transactionRunner = object : DbTransactionRunner {
+            override suspend fun <R> inTransaction(block: suspend () -> R): R =
+                database.withTransaction { block() }
+        },
     )
 
     @Provides
@@ -121,62 +74,6 @@ object RepositoryModule {
         reminderDao = reminderDao,
         flashCapsuleDao = flashCapsuleDao,
     )
-
-    @Provides
-    @Singleton
-    fun provideOkHttpClient(
-        secExtensionsSanitizer: FnsWebSocketSecExtensionsSanitizerInterceptor,
-    ): OkHttpClient = OkHttpClient.Builder()
-        .addNetworkInterceptor(secExtensionsSanitizer)
-        .build()
-
-    @Provides
-    @Singleton
-    fun provideFnsWebSocketSecExtensionsSanitizerInterceptor(): FnsWebSocketSecExtensionsSanitizerInterceptor =
-        FnsWebSocketSecExtensionsSanitizerInterceptor()
-
-    @Provides
-    @Singleton
-    fun provideFnsWebSocketTransport(okHttpClient: OkHttpClient): FnsWebSocketTransport =
-        FnsWebSocketTransport(okHttpClient)
-
-    @Provides
-    @Singleton
-    fun provideFnsNoteSyncCursorStore(
-        @ApplicationContext ctx: Context,
-    ): FnsNoteSyncCursorStore = FnsNoteSyncCursorStore(ctx)
-
-    @Provides
-    @Singleton
-    fun provideFnsFileSyncCursorStore(
-        @ApplicationContext ctx: Context,
-    ): FnsFileSyncCursorStore = FnsFileSyncCursorStore(ctx)
-
-    @Provides
-    @Singleton
-    fun provideFnsSyncOrchestrator(
-        settingsStore: TriggerSettingsStore,
-        capsuleRepository: CapsuleRepository,
-        wsTransport: FnsWebSocketTransport,
-        noteSyncCursorStore: FnsNoteSyncCursorStore,
-        fileSyncCursorStore: FnsFileSyncCursorStore,
-        @ApplicationContext ctx: Context,
-    ): FnsSyncOrchestrator = FnsSyncOrchestrator(
-        settingsStore = settingsStore,
-        capsuleRepository = capsuleRepository,
-        wsTransport = wsTransport,
-        appVersionName = "1.0",
-        noteSyncCursorStore = noteSyncCursorStore,
-        fileSyncCursorStore = fileSyncCursorStore,
-        appFilesDir = ctx.applicationContext.filesDir,
-    )
-
-    @Provides
-    @Singleton
-    fun provideFnsRealtimeSyncScheduler(
-        settingsStore: TriggerSettingsStore,
-        orchestrator: FnsSyncOrchestrator,
-    ): FnsRealtimeSyncScheduler = FnsRealtimeSyncScheduler(settingsStore, orchestrator)
 
     // --- providers merged from DataStoreModule ---
 
@@ -201,11 +98,5 @@ object RepositoryModule {
     fun provideTriggerSettingsStore(dataStore: DataStore<Preferences>): TriggerSettingsStore =
         TriggerSettingsStore(dataStore)
 
-    @Provides
-    @Singleton
-    fun provideVolumeKeyTriggerManager(): VolumeKeyTriggerManager = VolumeKeyTriggerManager()
 
-    @Provides
-    @Singleton
-    fun provideTriggerRouter(): TriggerRouter = TriggerRouterImpl()
 }

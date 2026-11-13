@@ -12,7 +12,7 @@
     <div class="thumb-wrapper">
       {#if item.mimeType.startsWith("image/")}
         <img src={item.uri} alt="" class="thumb" />
-      {:else if item.isVoice}
+      {:else if item.mimeType.startsWith("audio/")}
         <div class="thumb voice">🎤</div>
       {:else}
         <div class="thumb file">📄</div>

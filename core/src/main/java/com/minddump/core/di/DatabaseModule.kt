@@ -4,7 +4,6 @@ import android.content.Context
 import com.minddump.core.data.local.CapsuleMediaItemDao
 import com.minddump.core.data.local.FlashCapsuleDao
 import com.minddump.core.data.local.MindDumpDatabase
-import com.minddump.core.data.local.PendingRemoteDeletionDao
 import com.minddump.core.data.local.ReminderDao
 import com.minddump.core.data.local.TodoItemDao
 import dagger.Module
@@ -37,11 +36,6 @@ object DatabaseModule {
     @Singleton
     fun provideCapsuleMediaItemDao(database: MindDumpDatabase): CapsuleMediaItemDao =
         database.capsuleMediaItemDao()
-
-    @Provides
-    @Singleton
-    fun providePendingRemoteDeletionDao(database: MindDumpDatabase): PendingRemoteDeletionDao =
-        database.pendingRemoteDeletionDao()
 
     @Provides
     @Singleton

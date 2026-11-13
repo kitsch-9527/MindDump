@@ -1,28 +1,29 @@
 package com.minddump.core.data.local
 
 /**
- * Semantic capsule types. Replaces the old color-based [CapsuleTypeValues].
- * Stored as [name] in the database and transmitted as [name] over JSBridge.
+ * 旧悬浮层（service/flashnote，世界 A）使用的语义类型枚举 —— **兼容层**。
  *
- * Display colors are defined as ARGB hex values for cross-platform consistency.
- * Web: `--md-{lowercase(name)}` CSS variables (see global.css).
+ * DB v24（α 团队重构）后持久化值域已切换为 [CapsuleTypeValues] 颜色语义；
+ * 本枚举仅供旧浮层在 A4（M02 泡重建）落地前维持编译与运行时语义映射：
+ * - [dbValue]：枚举名 → 新颜色值域（入库边界翻译）；
+ * - [fromDbValue]：颜色值域 → 枚举名（读出边界翻译）。
+ *
+ * A4 重建悬浮层时整体删除本文件。
  */
-enum class CapsuleType(val label: String, val colorArgb: Long) {
-    IMPORTANT("重要", 0xFFE74C3C),
-    TODO("待办", 0xFFE67E22),
-    FLASH("闪念", 0xFF2D6DB5),
-    CHAT("聊天", 0xFF00B894),
-    INSPIRATION("灵感", 0xFF9B59B6);
+@Deprecated("A4 泡重建后随迁移窗口删除；dbValue 已映射 v24 颜色值域")
+enum class CapsuleType(val dbValue: String, val colorArgb: Long) {
+    FLASH(CapsuleTypeValues.BLUE, 0xFF0A84FF),
+    IMPORTANT(CapsuleTypeValues.RED, 0xFFFF453A),
+    INSPIRATION(CapsuleTypeValues.YELLOW, 0xFFFFD60A),
+    CHAT(CapsuleTypeValues.GREEN, 0xFF30D158),
+    TODO(CapsuleTypeValues.ORANGE, 0xFFFF9F0A),
+    ;
 
     companion object {
-        /** List filter sentinel: not a real capsule type. */
-        const val ALL = "ALL"
+        fun isValid(value: String): Boolean = entries.any { it.name == value }
 
-        /** Known capsule-type values (excludes [ALL]). */
-        val known = entries.map { it.name }.toSet()
+        fun fromName(value: String): CapsuleType? = entries.firstOrNull { it.name == value }
 
-        fun isValid(value: String): Boolean = value in known
-
-        fun fromValue(value: String): CapsuleType? = entries.find { it.name == value }
+        fun fromDbValue(value: String): CapsuleType? = entries.firstOrNull { it.dbValue == value }
     }
 }

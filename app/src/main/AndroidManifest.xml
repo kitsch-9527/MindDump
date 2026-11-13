@@ -60,6 +60,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 输入泡宿主（M02 骨架；A4 填充泡 UI；B5 接 minddump://capture） -->
+        <activity
+            android:name=".web.CaptureHostActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.MindDump.Overlay"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            tools:targetApi="o_mr1" />
+
 
         <activity
             android:name=".share.ShareIngressActivity"

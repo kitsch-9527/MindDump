@@ -10,12 +10,12 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^3.0.0",
-    "autoprefixer": "^10.5.0",
     "svelte": "^4.2.0",
     "svelte-check": "^3.6.0",
-    "tailwindcss": "^3.4.19",
-    "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.3.0",
     "vite": "^5.1.0"
+  },
+  "dependencies": {
+    "vditor": "3.10.4"
   }
 }

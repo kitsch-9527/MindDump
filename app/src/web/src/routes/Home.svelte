@@ -1,81 +1,85 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { loadDates, typeFilter } from "../stores/capsuleStore";
+  import {
+    loadDates,
+    loadCapsulesForDate,
+    FIRST_SCREEN_GROUPS,
+    typeFilter,
+    type DateGroup,
+  } from "../stores/capsuleStore";
   import SearchBar from "../components/SearchBar.svelte";
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
   import CapsuleList from "../components/CapsuleList.svelte";
-  import QuickCaptureSheet from "../components/QuickCaptureSheet.svelte";
-  import PullToRefresh from "../components/PullToRefresh.svelte";
-  import { Native } from "../bridge/native";
+  import { navigate } from "../stores/routeStore";
 
-  let showQuickCapture = false;
-  let syncError = "";
+  let listContainer: HTMLElement;
+  let groups: DateGroup[] = [];
+
+  // β2：首屏 3 组 + 视口内懒加载（IntersectionObserver）
+  let observer: IntersectionObserver | null = null;
+
+  function observeSentinels(root: HTMLElement) {
+    observer?.disconnect();
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const date = (entry.target as HTMLElement).dataset.date;
+          if (date) void loadCapsulesForDate(date);
+        }
+      },
+      { root, rootMargin: "240px 0px" },
+    );
+    root.querySelectorAll<HTMLElement>("[data-date-sentinel]").forEach((el) => {
+      observer!.observe(el);
+    });
+  }
+
+  $: if (listContainer && groups) {
+    // groups 变化后重挂 sentinel（下一帧，等待 DOM 更新）
+    requestAnimationFrame(() => observeSentinels(listContainer));
+  }
 
   onMount(() => {
-    loadDates();
-    const unsub = Native.on("dataChanged", () => loadDates());
-    // Auto-sync on home open if setting enabled
-    Native.getSettings().then(s => {
-      if (s.enableFnsSync && s.fnsAutoSyncOnHomeOpen) {
-        Native.triggerSync().catch(() => {});
-      }
+    void loadDates().then(() => {
+      // 首屏 3 组立即拉取（不等待视口）
+      const $groups = groups.slice(0, FIRST_SCREEN_GROUPS);
+      for (const g of $groups) void loadCapsulesForDate(g.date);
     });
-    return unsub;
+    return () => observer?.disconnect();
   });
 
   function openCapture() {
-    showQuickCapture = true;
+    navigate("#/capture?source=home");
   }
 
-  function handleQuickCaptureSubmit() {
-    showQuickCapture = false;
-    loadDates();
+  function openSettings() {
+    navigate("#/settings");
   }
 
-  function handleQuickCaptureCancel() {
-    showQuickCapture = false;
+  function openTrash() {
+    navigate("#/trash");
   }
 
   function handleTypeChange(e: CustomEvent<string>) {
     typeFilter.set(e.detail);
   }
-
-  async function handleRefresh() {
-    const result = await Native.triggerSync();
-    if (result.skipped) return;
-    if (result.success === false && result.error) {
-      syncError = "同步失败：" + result.error;
-      setTimeout(() => (syncError = ""), 4000);
-    }
-  }
 </script>
 
 <div class="home">
-  <header class="top-bar" data-testid="home-header">
+  <header class="top-bar">
     <h1 class="title">MindDump</h1>
     <div class="top-actions">
-      <button class="top-btn" on:click={() => location.hash = '#/trash'}>回收站</button>
-      <button class="top-btn" on:click={() => location.hash = '#/settings'}>设置</button>
+      <button class="icon-btn" on:click={openTrash} aria-label="Trash">🗑</button>
+      <button class="icon-btn" on:click={openSettings} aria-label="Settings">⚙</button>
     </div>
   </header>
   <SearchBar />
   <CapsuleTypePicker selected={$typeFilter} on:change={handleTypeChange} />
-  <main class="list-container">
-    <PullToRefresh onRefresh={handleRefresh}>
-      <CapsuleList />
-    </PullToRefresh>
+  <main class="list-container" bind:this={listContainer}>
+    <CapsuleList bind:groups />
   </main>
-  <button class="fab" data-testid="quick-capture-btn" on:click={openCapture} aria-label="New capsule">+</button>
-
-  {#if syncError}
-    <div class="toast-error" data-testid="sync-error-toast">{syncError}</div>
-  {/if}
-
-  <QuickCaptureSheet
-    isOpen={showQuickCapture}
-    on:submit={handleQuickCaptureSubmit}
-    on:cancel={handleQuickCaptureCancel}
-  />
+  <button class="fab" on:click={openCapture} aria-label="New capsule">+</button>
 </div>
 
 <style>
@@ -83,36 +87,34 @@
     display: flex;
     flex-direction: column;
     height: 100%;
+    min-height: 100%;
+    min-height: 100dvh;
     background: var(--md-canvas);
   }
   .top-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     background: var(--md-top-bar-bg);
     color: var(--md-top-bar-fg);
     padding: 16px;
     padding-top: max(16px, env(safe-area-inset-top));
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
   }
-  .top-actions {
-    display: flex;
-    gap: 8px;
-  }
-  .top-btn {
-    background: transparent;
-    border: 1px solid var(--md-top-bar-fg);
-    color: var(--md-top-bar-fg);
-    padding: 4px 12px;
-    border-radius: 6px;
-    font-size: 13px;
-    cursor: pointer;
-    opacity: 0.85;
-    white-space: nowrap;
-  }
-  .top-btn:active { opacity: 0.6; }
   .title { font-size: 20px; font-weight: 700; }
+  .top-actions { display: flex; gap: 8px; }
+  .icon-btn {
+    background: none;
+    border: none;
+    color: var(--md-top-bar-fg);
+    font-size: 18px;
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+  }
+  .icon-btn:active { background: rgba(255, 255, 255, 0.12); }
   .list-container {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
@@ -135,22 +137,4 @@
     z-index: 10;
   }
   .fab:active { transform: scale(0.95); }
-  .toast-error {
-    position: fixed;
-    top: max(8px, env(safe-area-inset-top));
-    left: 50%;
-    transform: translateX(-50%);
-    background: #e74c3c;
-    color: #fff;
-    padding: 10px 20px;
-    border-radius: 8px;
-    font-size: 14px;
-    z-index: 100;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-    animation: fadeIn 0.2s ease-out;
-  }
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateX(-50%) translateY(-10px); }
-    to { opacity: 1; transform: translateX(-50%) translateY(0); }
-  }
 </style>

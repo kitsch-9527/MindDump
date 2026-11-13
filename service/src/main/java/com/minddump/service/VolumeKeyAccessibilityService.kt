@@ -5,23 +5,32 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.content.Intent
 import com.minddump.core.settings.DEFAULT_LONG_PRESS_THRESHOLD_MS
+import com.minddump.core.settings.DEFAULT_VOLUME_KEY_KEYBOARD_THRESHOLD_MS
 import com.minddump.core.settings.MAX_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.settings.MIN_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.settings.VolumeTriggerKey
-import com.minddump.core.trigger.data.VolumeKeyTriggerManager
+import com.minddump.core.trigger.data.VolumeSessionBus
+import com.minddump.core.trigger.domain.VolumeGestureDetector
+import com.minddump.core.trigger.domain.VolumeGestureEvent
+import com.minddump.core.trigger.domain.VolumeHaptic
 import com.minddump.service.overlay.FlashNoteOverlayActivity
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers.Main
@@ -30,41 +39,46 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+/**
+ * 音量键四级手势服务（17 号 M01，P1 FSM 迁移版）。
+ *
+ * anzhuo 保留增强：
+ * - 事件时间戳漂移守卫（锁屏熄屏下 ROM 上报 eventTime 不可靠时回退 uptime）；
+ * - 音量快照/恢复（长按期间压制系统音量漂移）；
+ * - 长按强制检查定时器（部分 ROM 不转发 repeat DOWN）。
+ */
 @AndroidEntryPoint
 class VolumeKeyAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Main.immediate)
 
     @Inject lateinit var settingsStore: TriggerSettingsStore
-    @Inject lateinit var triggerManager: VolumeKeyTriggerManager
 
     private var lastShortPressVolumeReplayUptimeMs: Long = 0L
     private val volumeRestoreHandler = Handler(Looper.getMainLooper())
     private var volumeRestoreRunnable: Runnable? = null
     private var activeVolumeSnapshot: VolumeSnapshot? = null
-    private var longPressCheckRunnable: Runnable? = null
-    private var triggerKeyPressed: Boolean = false
-    private var eventCollectJob: Job? = null
+    private var gestureTimerRunnable: Runnable? = null
     private var settingsCollectJob: Job? = null
     private var longPressThresholdMs: Long = DEFAULT_LONG_PRESS_THRESHOLD_MS
     private var triggerKey: VolumeTriggerKey = VolumeTriggerKey.VOLUME_DOWN
     private var volumeHoldAutorecordArmMs: Long = 0L
+    private var keyboardThresholdMs: Long = DEFAULT_VOLUME_KEY_KEYBOARD_THRESHOLD_MS
     private var wakeFallbackRunnable: Runnable? = null
+    private val vibrator by lazy { resolveVibrator() }
+
+    /** 音量键四级手势状态机（唯一所有者；迁移由服务 Handler 定时器驱动）。 */
+    private val gestureDetector = VolumeGestureDetector(
+        nowMs = { SystemClock.uptimeMillis() },
+        postTimer = { delayMs -> scheduleGestureTimer(delayMs) },
+        onEvent = { event -> onGestureEvent(event) },
+        onHaptic = { haptic -> performHaptic(haptic) },
+    )
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         ensureKeyFilterFlag()
         Log.i(TAG, "service_connected keyFilterFlagApplied")
-        eventCollectJob?.cancel()
-        eventCollectJob = scope.launch {
-            triggerManager.events.collect { event ->
-                try {
-                    launchInputCard(event.traceId)
-                } catch (t: Throwable) {
-                    Log.e(TAG, "volume_trigger_handling_failed", t)
-                }
-            }
-        }
         settingsCollectJob?.cancel()
         settingsCollectJob = scope.launch {
             settingsStore.settingsFlow.collect { settings ->
@@ -75,11 +89,16 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 longPressThresholdMs = thresholdMs
                 triggerKey = settings.volumeTriggerKey
                 volumeHoldAutorecordArmMs = settings.volumeHoldAutorecordArmMs
-                triggerManager.updateLongPressThresholdMs(thresholdMs)
+                keyboardThresholdMs = settings.volumeKeyKeyboardThresholdMs
+                gestureDetector.updateThresholds(
+                    tKeyboard = keyboardThresholdMs,
+                    tTrigger = thresholdMs,
+                    tLatch = volumeHoldAutorecordArmMs,
+                )
                 Log.i(
                     TAG,
-                    "trigger_settings_updated key=$triggerKey longPressThresholdMs=$longPressThresholdMs " +
-                        "volumeHoldAutorecordArmMs=$volumeHoldAutorecordArmMs"
+                    "trigger_settings_updated key=$triggerKey tTrigger=${thresholdMs}ms " +
+                        "tKb=${keyboardThresholdMs}ms tLatch=${volumeHoldAutorecordArmMs}ms"
                 )
             }
         }
@@ -99,24 +118,19 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
             KeyEvent.ACTION_DOWN -> {
                 Log.d(
                     TAG,
-                    "key_down keyCode=${event.keyCode} repeat=${event.repeatCount} eventTs=${event.eventTime} resolvedTs=$eventTimestampMs"
+                    "key_down keyCode=${event.keyCode} repeat=${event.repeatCount} resolvedTs=$eventTimestampMs"
                 )
                 if (event.repeatCount == 0) {
                     beginVolumeGestureHold()
-                    triggerKeyPressed = true
-                    scheduleLongPressCheck()
+                    gestureDetector.onKeyDown(eventTimestampMs)
                 }
-                triggerManager.onPressStart(eventTimestampMs)
+                // repeat DOWN 不参与迁移（状态机由定时器驱动，兼容不转发 repeat 的 ROM）
             }
             KeyEvent.ACTION_UP -> {
-                Log.d(
-                    TAG,
-                    "key_up keyCode=${event.keyCode} eventTs=${event.eventTime} resolvedTs=$eventTimestampMs"
-                )
-                triggerKeyPressed = false
-                cancelLongPressCheck()
+                Log.d(TAG, "key_up keyCode=${event.keyCode} resolvedTs=$eventTimestampMs")
                 endVolumeGestureHold()
-                if (triggerManager.onPressEnd(eventTimestampMs)) {
+                gestureDetector.onKeyUp(eventTimestampMs)
+                if (gestureDetector.consumeShortPressReplay()) {
                     Log.d(TAG, "short_press_detected replaying_volume")
                     replayVolumeIfNotDebounced()
                 }
@@ -126,24 +140,61 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         return true
     }
 
-    /**
-     * Some ROMs do not forward repeated key-down callbacks to accessibility services when another
-     * app is foreground. Use a timer to force one long-press check after threshold.
-     */
-    private fun scheduleLongPressCheck() {
-        cancelLongPressCheck()
-        val r = Runnable {
-            if (!triggerKeyPressed) return@Runnable
-            Log.d(TAG, "long_press_check_fired thresholdMs=$longPressThresholdMs")
-            triggerManager.onPressStart(SystemClock.uptimeMillis())
-        }
-        longPressCheckRunnable = r
-        volumeRestoreHandler.postDelayed(r, longPressThresholdMs)
+    private fun scheduleGestureTimer(delayMs: Long) {
+        cancelGestureTimer()
+        if (delayMs <= 0) return
+        val r = Runnable { gestureDetector.onTimer(SystemClock.uptimeMillis()) }
+        gestureTimerRunnable = r
+        volumeRestoreHandler.postDelayed(r, delayMs)
     }
 
-    private fun cancelLongPressCheck() {
-        longPressCheckRunnable?.let { volumeRestoreHandler.removeCallbacks(it) }
-        longPressCheckRunnable = null
+    private fun cancelGestureTimer() {
+        gestureTimerRunnable?.let { volumeRestoreHandler.removeCallbacks(it) }
+        gestureTimerRunnable = null
+    }
+
+    private fun onGestureEvent(event: VolumeGestureEvent) {
+        VolumeSessionBus.publish(event)
+        when (event) {
+            is VolumeGestureEvent.Triggered -> {
+                Log.i(TAG, "gesture_triggered voice=${event.voice} traceId=${event.traceId} holdMs=${event.holdMs}")
+                launchInputCard(event.traceId, voiceMode = event.voice)
+            }
+            is VolumeGestureEvent.KeyboardArmed -> Log.d(TAG, "gesture_keyboard_armed traceId=${event.traceId}")
+            is VolumeGestureEvent.Latched -> Log.i(TAG, "gesture_latched traceId=${event.traceId}")
+            is VolumeGestureEvent.KeyUp -> Log.d(
+                TAG,
+                "gesture_key_up traceId=${event.traceId} latched=${event.latched}"
+            )
+            is VolumeGestureEvent.StopTap -> Log.i(TAG, "gesture_stop_tap traceId=${event.traceId}")
+        }
+    }
+
+    private fun resolveVibrator(): Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(VIBRATOR_SERVICE) as? Vibrator
+        }
+
+    private fun performHaptic(haptic: VolumeHaptic) {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        try {
+            when (haptic) {
+                VolumeHaptic.DOWN ->
+                    v.vibrate(VibrationEffect.createOneShot(20, 120))
+                VolumeHaptic.KEYBOARD_ZONE ->
+                    v.vibrate(VibrationEffect.createOneShot(15, 200))
+                VolumeHaptic.TRIGGER ->
+                    v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 30, 70, 30), -1))
+                VolumeHaptic.LATCH ->
+                    v.vibrate(VibrationEffect.createOneShot(60, 255))
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "haptic_failed", t)
+        }
     }
 
     /**
@@ -205,9 +256,9 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         Log.w(TAG, "service_destroyed")
-        eventCollectJob?.cancel()
         settingsCollectJob?.cancel()
-        cancelLongPressCheck()
+        cancelGestureTimer()
+        gestureDetector.cancelCurrentPress()
         cancelWakeFallbackCheck()
         endVolumeGestureHold()
         if (instance === this) {
@@ -231,12 +282,12 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     /**
      * Launch the FlashNoteOverlayActivity (translucent floating overlay) as the
      * primary trigger target. Falls back to a wake notification if the activity
-     * cannot be started (e.g. app is in the background).
+     * cannot be started.
      *
-     * When volumeHoldAutorecordArmMs > 0, also passes hold-to-talk extras so the
-     * overlay can auto-start voice capture after the arm delay.
+     * [voiceMode] = true：语音会话（FSM Triggered，录音即刻开始语义由浮层承担）；
+     * false：键盘输入模式（FSM KB_ARMED 后松手）。
      */
-    private fun launchInputCard(traceId: String) {
+    private fun launchInputCard(traceId: String, voiceMode: Boolean) {
         val resolvedTraceId = traceId.ifBlank { UUID.randomUUID().toString() }
         val intent = Intent(this, FlashNoteOverlayActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -244,15 +295,13 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_VOLUME_KEY)
             putExtra(EXTRA_TRIGGER_TRACE_ID, resolvedTraceId)
-            if (volumeHoldAutorecordArmMs > 0L) {
-                putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, volumeHoldAutorecordArmMs)
-                val sessionId = VolumeHoldVoiceNotifier.allocateSessionForLaunch()
-                putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, sessionId)
-                putExtra(EXTRA_VOLUME_HOLD_VOICE, true)
-            }
+            putExtra(EXTRA_VOLUME_HOLD_VOICE, voiceMode)
+            putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, allocateSessionId())
+            // 录音即刻开始（手势状态机在服务端计时），arm 延迟路径废弃，传 0 走兼容分支
+            putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L)
         }
         try {
-            Log.i(TAG, "launch_flashnote_overlay start traceId=$resolvedTraceId")
+            Log.i(TAG, "launch_flashnote_overlay start traceId=$resolvedTraceId voiceMode=$voiceMode")
             startActivity(intent)
             scheduleWakeFallbackCheck(resolvedTraceId)
         } catch (_: Exception) {
@@ -286,6 +335,10 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         private const val EVENT_TIME_MAX_DRIFT_MS = 60_000L
         private const val EVENT_TIME_FUTURE_TOLERANCE_MS = 5_000L
         private const val WAKE_FALLBACK_CHECK_DELAY_MS = 900L
+
+        private val sessionIdGen = AtomicLong(0L)
+
+        fun allocateSessionId(): Long = sessionIdGen.incrementAndGet()
 
         @Volatile
         var instance: VolumeKeyAccessibilityService? = null

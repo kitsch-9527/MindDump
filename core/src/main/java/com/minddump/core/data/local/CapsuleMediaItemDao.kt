@@ -30,42 +30,8 @@ interface CapsuleMediaItemDao {
     fun deleteById(id: Long): Int
 
     @Query(
-        "UPDATE capsule_media_items SET remotePath = :remotePath, updatedAt = :updatedAt WHERE id = :id",
-    )
-    fun updateRemotePathWithTimestamp(id: Long, remotePath: String, updatedAt: Long): Int
-
-    @Query("UPDATE capsule_media_items SET remotePath = :remotePath WHERE id = :id")
-    fun updateRemotePath(id: Long, remotePath: String): Int
-
-    @Query("SELECT * FROM capsule_media_items WHERE remotePath IS NOT NULL")
-    fun listAllWithRemotePath(): List<CapsuleMediaItemEntity>
-
-    @Query(
-        "SELECT * FROM capsule_media_items WHERE remotePath = :remotePath AND capsuleId = :capsuleId",
-    )
-    fun getByRemotePath(capsuleId: String, remotePath: String): CapsuleMediaItemEntity?
-
-    @Query(
         """
-        UPDATE capsule_media_items
-        SET uri = :uri, mimeType = :mimeType, width = :width,
-            height = :height, sizeBytes = :sizeBytes, updatedAt = :updatedAt
-        WHERE id = :id
-        """,
-    )
-    fun updateDownloadedMedia(
-        id: Long,
-        uri: String,
-        mimeType: String,
-        width: Int?,
-        height: Int?,
-        sizeBytes: Long?,
-        updatedAt: Long,
-    ): Int
-
-    @Query(
-        """
-        SELECT m.capsuleId AS capsuleId, m.uri AS uri, m.remotePath AS remotePath
+        SELECT m.capsuleId AS capsuleId, m.uri AS uri
         FROM capsule_media_items m
         INNER JOIN flash_capsules c ON c.id = m.capsuleId
         WHERE c.deletedAt IS NULL
@@ -80,8 +46,7 @@ interface CapsuleMediaItemDao {
 
     @Query(
         """
-        SELECT m.capsuleId AS capsuleId, m.id AS mediaId, m.uri AS uri, m.mimeType AS mimeType,
-               m.remotePath AS remotePath
+        SELECT m.capsuleId AS capsuleId, m.id AS mediaId, m.uri AS uri, m.mimeType AS mimeType
         FROM capsule_media_items m
         INNER JOIN flash_capsules c ON c.id = m.capsuleId
         WHERE c.deletedAt IS NULL

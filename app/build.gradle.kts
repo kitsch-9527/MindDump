@@ -44,6 +44,15 @@ val buildWebFrontend by tasks.registering(Exec::class) {
     description = "Build Svelte frontend with Vite"
     workingDir = webDir
     commandLine("/opt/homebrew/bin/npm", "run", "build")
+    // SPA 改动检测：Exec 任务不声明 inputs 时会被 UP-TO-DATE 跳过（实测教训）。
+    inputs.dir("src/web/src")
+    inputs.file("src/web/package.json")
+    inputs.file("src/web/vite.config.ts")
+    inputs.file("src/web/index.html")
+    inputs.file("src/web/package-lock.json")
+    inputs.file("src/web/svelte.config.js")
+    inputs.file("src/web/tsconfig.json")
+    outputs.dir("src/main/assets/web")
 }
 
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
@@ -63,6 +72,9 @@ dependencies {
     implementation(libs.androidx.hilt.android)
     ksp(libs.androidx.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.androidx.webkit)
+    implementation(libs.androidx.window)
+    implementation(libs.haze)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     testImplementation("io.mockk:mockk:1.13.12")

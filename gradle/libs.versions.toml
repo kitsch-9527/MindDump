@@ -4,6 +4,9 @@ kotlin = "2.1.10"
 hilt = "2.53.1"
 hilt-navigation-compose = "1.2.0"
 room = "2.6.1"
+webkit = "1.12.1"
+androidxWindow = "1.1.0"
+haze = "1.6.10"
 ksp = "2.1.10-1.0.29"
 compose-bom = "2025.02.00"
 activity-compose = "1.10.0"
@@ -30,6 +33,9 @@ androidx-compose-material-icons-extended = { group = "androidx.compose.material"
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+androidx-window = { group = "androidx.window", name = "window", version.ref = "androidxWindow" }
+haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 androidx-hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
 androidx-hilt-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }

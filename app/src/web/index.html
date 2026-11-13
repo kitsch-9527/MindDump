@@ -7,6 +7,8 @@
 </head>
 <body>
   <div id="app"></div>
+  <!-- Early height fix: runs synchronously after #app exists, before deferred bundle.js. -->
+  <script>document.documentElement.style.height=window.innerHeight+'px';var a=document.getElementById('app');a&&(a.style.height=window.innerHeight+'px')</script>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>

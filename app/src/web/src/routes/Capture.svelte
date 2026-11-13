@@ -1,39 +1,25 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { Native } from "../bridge/native";
   import QuickInputBar from "../components/QuickInputBar.svelte";
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
+  import { routeState, navigate } from "../stores/routeStore";
 
-  export let source: string = "home";
-  export let traceId: string = "";
+  // β1：保活挂载 —— source/traceId 来自顶层 trigger 事件写入的路由参数
+  $: source = $routeState.params.get("source") || "home";
+  $: traceId = $routeState.params.get("traceId") || "";
 
   let capsuleTypeValue: string = "BLUE";
-
-  onMount(() => {
-    const unsub = Native.on("trigger", (payload) => {
-      traceId = payload.traceId;
-      source = payload.source;
-    });
-    return unsub;
-  });
 
   async function handleSubmit(e: CustomEvent<string>) {
     const text = e.detail;
     try {
-      const capsule = {
-        id: "",
+      await Native.saveCapsule({
         content: text,
         capsuleType: capsuleTypeValue,
-        tags: [],
-        source,
-        attributionSource: null,
-        todoItems: [],
-        mediaItems: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      await Native.saveCapsule(capsule);
-      location.hash = "#/home";
+        source: source || "home",
+        inputMethod: "manual",
+      });
+      navigate("#/home");
     } catch (err) {
       console.error("Save failed", err);
     }
@@ -42,7 +28,7 @@
 
 <div class="capture">
   <header class="top-bar">
-    <button class="back-btn" on:click={() => location.hash = "#/home"} aria-label="Back">←</button>
+    <button class="back-btn" on:click={() => navigate("#/home")} aria-label="Back">←</button>
     <h1 class="title">Quick Capture</h1>
   </header>
   <div class="capture-body">

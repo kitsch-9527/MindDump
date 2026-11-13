@@ -5,7 +5,9 @@ import android.net.Uri
 import android.util.Log
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.TodoLineDraft
+import com.minddump.core.data.MediaDraft
 import com.minddump.core.data.local.CapsuleType
+import com.minddump.core.data.local.CapsuleTypeValues
 import com.minddump.core.data.local.ContentModeValues
 import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.data.media.AttachmentStore
@@ -15,7 +17,8 @@ import com.minddump.service.flashnote.ui.FlashTodoEditorRow
 import com.minddump.core.voice.VoicePcmHelper
 import com.minddump.service.flashnote.voice.VoiceRecognitionManager
 import com.minddump.service.flashnote.voice.VoiceRecordingWaveformDecoder
-import com.minddump.service.VolumeHoldVoiceNotifier
+import com.minddump.core.trigger.data.VolumeSessionBus
+import com.minddump.core.trigger.domain.VolumeGestureEvent
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -152,7 +155,7 @@ class FlashNoteSessionManager(
                 _state.update {
                     it.copy(
                         draft = capsule.content,
-                        capsuleType = capsule.capsuleType,
+                        capsuleType = CapsuleType.fromDbValue(capsule.capsuleType)?.name ?: capsule.capsuleType,
                         editorMode = capsule.contentMode,
                     )
                 }
@@ -174,7 +177,6 @@ class FlashNoteSessionManager(
                                 id = m.id, uri = m.uri, mimeType = m.mimeType,
                                 sortOrder = i, isPersisted = true, altText = "图片${i + 1}",
                                 width = m.width, height = m.height, sizeBytes = m.sizeBytes,
-                                remotePath = m.remotePath,
                             )
                         },
                     )}
@@ -450,14 +452,10 @@ class FlashNoteSessionManager(
             volumeHoldSessionId = if (volumeHoldVoiceRequested) sessionId else -1L,
         )}
         if (!volumeHoldVoiceRequested || !enableOverlayAutoSave) return
+        // P1 FSM：按键释放经 VolumeSessionBus.KeyUp 广播（R-04 单会话由 FSM 仲裁，无需 id 匹配）
         volumeHoldReleaseCollectJob = scope.launch {
-            if (VolumeHoldVoiceNotifier.consumeKeyUpIfMatches(volumeHoldSessionId)) {
-                val active = synchronized(volumeHoldStartGate) { overlayVolumeHoldActive }
-                if (active) onVolumeHoldKeyReleased()
-                else markHoldKeyUpBeforeRecording()
-            }
-            VolumeHoldVoiceNotifier.volumeKeyReleased.collect { sid ->
-                if (sid == volumeHoldSessionId) {
+            VolumeSessionBus.events.collect { event ->
+                if (event is VolumeGestureEvent.KeyUp) {
                     val active = synchronized(volumeHoldStartGate) { overlayVolumeHoldActive }
                     if (active) onVolumeHoldKeyReleased()
                     else markHoldKeyUpBeforeRecording()
@@ -729,7 +727,7 @@ class FlashNoteSessionManager(
 
     private suspend fun persistOverlayDraft() {
         val mode = s().editorMode
-        val ctype = s().capsuleType
+        val ctype = CapsuleType.fromName(s().capsuleType)?.dbValue ?: CapsuleTypeValues.BLUE
         val inputMethod = resolveInputMethod()
         val id = activeNoteId
 
@@ -784,8 +782,10 @@ class FlashNoteSessionManager(
         if (pending.isEmpty()) return
         val persisted = mutableSetOf<String>()
         for (item in pending) {
-            capsuleRepository.addMedia(capsuleId, item.uri, item.mimeType, item.sizeBytes)
-                .onSuccess { persisted.add(item.uri) }
+            capsuleRepository.appendMediaItems(
+                capsuleId,
+                listOf(MediaDraft(uri = item.uri, mimeType = item.mimeType, sizeBytes = item.sizeBytes)),
+            ).onSuccess { persisted.add(item.uri) }
         }
         if (persisted.isEmpty()) return
         _state.update { st ->

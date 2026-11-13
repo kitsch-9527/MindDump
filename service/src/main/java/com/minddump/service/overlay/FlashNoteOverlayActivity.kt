@@ -68,6 +68,14 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Restore camera output state after config change / process death
+        savedInstanceState?.let { state ->
+            val uri = state.getString(STATE_CAMERA_URI)
+            cameraOutputUri = uri?.let { Uri.parse(it) }
+            val path = state.getString(STATE_CAMERA_FILE)
+            cameraOutputFile = path?.let { File(it) }
+        }
+
         val voiceCapture = try { SherpaOfflineVoiceCapture(this) } catch (_: Exception) { null }
 
         manager = FlashNoteSessionManager(
@@ -223,13 +231,19 @@ class FlashNoteOverlayActivity : ComponentActivity() {
     override fun onDestroy() {
         manager.setSpeechRecognizerHost(null)
         manager.dispose()
-        discardPendingCameraOutput()
+        if (isFinishing) discardPendingCameraOutput()
         super.onDestroy()
     }
 
     override fun onStop() {
         runBlocking { manager.flushOverlayDraftNow() }
         super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        cameraOutputFile?.absolutePath?.let { outState.putString(STATE_CAMERA_FILE, it) }
+        cameraOutputUri?.toString()?.let { outState.putString(STATE_CAMERA_URI, it) }
     }
 
     private fun configureWindow() {
@@ -296,6 +310,11 @@ class FlashNoteOverlayActivity : ComponentActivity() {
         cameraOutputFile?.delete()
         cameraOutputUri = null
         cameraOutputFile = null
+    }
+
+    companion object {
+        private const val STATE_CAMERA_URI = "camera_output_uri"
+        private const val STATE_CAMERA_FILE = "camera_output_file"
     }
 
     private fun pulseTriggerFeedback() {

@@ -57,6 +57,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.core.ktx)
@@ -75,4 +79,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation("org.json:json:20231013")
+    // DB v24 迁移/schema 单测（α0）：Room MigrationTestHelper + 导出的 schema JSON
+    testImplementation("androidx.room:room-testing:2.6.1")
 }

@@ -1,12 +1,11 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
-  import { capsuleDisplayLabel } from "../stores/capsuleStore";
 
   export let compact: boolean = false;
   export let selected: string = "ALL";
 
   const dispatch = createEventDispatcher();
-  const types = ["ALL", "RED", "ORANGE", "BLUE", "GREEN", "PURPLE"];
+  const types = ["ALL", "RED", "ORANGE", "BLUE", "GREEN", "YELLOW"];
 
   function select(t: string) {
     dispatch("change", t);
@@ -20,7 +19,7 @@
       class:active={selected === t}
       on:click={() => select(t)}
     >
-      {t === "ALL" ? "全部" : capsuleDisplayLabel(t)}
+      {t === "ALL" ? "All" : t}
     </button>
   {/each}
 </div>

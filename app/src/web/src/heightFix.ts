@@ -3,23 +3,32 @@
  *
  * This overcomes a Chromium 148+ WebView bug on file:// URIs where
  * `height: 100%` / `100vh` on `<html>` can resolve to 0px (stretch-sizing),
- * collapsing the entire height chain and clipping normal-flow content.
- *
- * Because `overflow: hidden` must be absent from #app (see capsule-types.css),
- * any content that overflows the explicit height remains visible instead of
- * being clipped — FAB excepted since it uses `position: fixed`.
+ * collapsing the entire height chain.
  *
  * Fallback cascade:
- *   window.innerHeight  →  screen.availHeight  →  480px
+ *   window.innerHeight  ->  screen.availHeight  ->  480px
  */
-export function setupHeightFix(): void {
+export function fixAppHeight(): void {
   const h = Math.max(
     window.innerHeight,
     window.screen?.availHeight || 0,
     480,
   );
-  const root = document.documentElement;
-  root.style.height = `${h}px`;
+  document.documentElement.style.height = h + "px";
   const app = document.getElementById("app");
-  if (app) app.style.height = `${h}px`;
+  if (app) app.style.height = h + "px";
+}
+
+/**
+ * Call once at app startup.  Runs fixAppHeight immediately and wires
+ * up listeners so it re-applies on resize, orientation, or keyboard events.
+ */
+export function setupHeightFix(): void {
+  fixAppHeight();
+  window.addEventListener("resize", fixAppHeight);
+  window.addEventListener("load", fixAppHeight);
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => fixAppHeight());
+    ro.observe(document.documentElement);
+  }
 }

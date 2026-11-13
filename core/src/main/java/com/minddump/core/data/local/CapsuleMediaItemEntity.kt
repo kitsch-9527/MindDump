@@ -5,6 +5,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/**
+ * DB v24 基线（19 号 T3）：删除 `remotePath`（同步遗留），新增 `extensions` 前向兼容 JSON。
+ * `uri` 仍为本地 URI；未来同步重新引入远端列时走迁移。
+ */
 @Entity(
     tableName = "capsule_media_items",
     foreignKeys = [
@@ -31,14 +35,13 @@ data class CapsuleMediaItemEntity(
     val sortOrder: Int,
     val createdAt: Long,
     val updatedAt: Long,
-    /** Vault-relative path on the server for upload/download; null until synced. */
-    val remotePath: String? = null,
+    /** 前向兼容 JSON 对象（默认 NULL；schema 冻结期承接新字段）。 */
+    val extensions: String? = null,
 )
 
 data class CapsuleFirstMediaRow(
     val capsuleId: String,
     val uri: String,
-    val remotePath: String?,
 )
 
 data class CapsuleActiveMediaRow(
@@ -46,5 +49,4 @@ data class CapsuleActiveMediaRow(
     val mediaId: Long,
     val uri: String,
     val mimeType: String,
-    val remotePath: String?,
 )

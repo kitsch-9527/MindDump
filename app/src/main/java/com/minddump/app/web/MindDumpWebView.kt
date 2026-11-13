@@ -1,12 +1,16 @@
 package com.minddump.app.web
 
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import java.io.File
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -53,9 +59,12 @@ fun MindDumpWebView(
     bridge: MindDumpWebBridge,
     initialHash: String = "#/home",
 ) {
+    val initialHashSuffix = initialHash.trimStart().let { h -> if (h.startsWith("#")) h else "#$h" }
     val installState by bridge.modelInstallState.collectAsState()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var filePathCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var cameraOutputUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraOutputFile by remember { mutableStateOf<File?>(null) }
     val activity = LocalContext.current as ComponentActivity
 
     val showOverlay = installState is ModelInstallState.Installing ||
@@ -68,6 +77,21 @@ fun MindDumpWebView(
             if (uris.isNotEmpty()) uris.toTypedArray() else null,
         )
         filePathCallback = null
+    }
+
+    val takeCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val uri = cameraOutputUri
+        val file = cameraOutputFile
+        if (success && uri != null && file?.exists() == true) {
+            filePathCallback?.onReceiveValue(arrayOf(uri))
+        } else {
+            filePathCallback?.onReceiveValue(null)
+        }
+        filePathCallback = null
+        cameraOutputUri = null
+        cameraOutputFile = null
     }
 
     BackHandler {
@@ -98,17 +122,23 @@ fun MindDumpWebView(
                     }
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.allowFileAccess = true
-                    settings.allowContentAccess = true
                     addJavascriptInterface(bridge, "__mdBridge")
 
+                    // Bridge v2：事件经 window.__mdEvent 分发；rpc 回填经 window.__mdBridgeResult
+                    bridge.onEvaluateJs = { script ->
+                        post { evaluateJavascript(script, null) }
+                    }
                     bridge.eventDispatcher = { event, payload ->
                         post {
                             evaluateJavascript(
-                                "Native.emit('$event', $payload)",
+                                "window.__mdEvent && window.__mdEvent(${org.json.JSONObject.quote(event)}, ${org.json.JSONObject.quote(payload)})",
                                 null,
                             )
                         }
+                    }
+                    // α2：pickMedia rpc → 真 ActivityResult（复用下方 filePickerLauncher）
+                    bridge.mediaPicker = {
+                        filePickerLauncher.launch("*/*") // GetMultipleContents 接收单一 mime 输入；类型由系统选择器承载
                     }
 
                     webChromeClient = object : WebChromeClient() {
@@ -119,6 +149,39 @@ fun MindDumpWebView(
                         ): Boolean {
                             filePathCallback?.onReceiveValue(null)
                             filePathCallback = callback
+                            if (fileChooserParams?.isCaptureEnabled == true) {
+                                // Direct camera capture via TakePicture
+                                return try {
+                                    if (!activity.packageManager.hasSystemFeature(
+                                            PackageManager.FEATURE_CAMERA_ANY,
+                                        )
+                                    ) throw Exception("no camera")
+                                    val dir = File(activity.cacheDir, "webview_camera")
+                                        .apply { mkdirs() }
+                                    val file = File(
+                                        dir,
+                                        "IMG_${System.currentTimeMillis()}.jpg",
+                                    )
+                                    file.createNewFile()
+                                    val uri = FileProvider.getUriForFile(
+                                        activity,
+                                        "${activity.packageName}.fileprovider",
+                                        file,
+                                    )
+                                    cameraOutputUri = uri
+                                    cameraOutputFile = file
+                                    takeCameraLauncher.launch(uri)
+                                    true
+                                } catch (_: Exception) {
+                                    // Fallback to file picker
+                                    val mimeType =
+                                        fileChooserParams?.getAcceptTypes()
+                                            ?.firstOrNull { it.isNotBlank() }
+                                            ?: "*/*"
+                                    filePickerLauncher.launch(mimeType)
+                                    true
+                                }
+                            }
                             val mimeType = fileChooserParams?.getAcceptTypes()
                                 ?.firstOrNull { it.isNotBlank() }
                                 ?: "*/*"
@@ -127,13 +190,31 @@ fun MindDumpWebView(
                         }
                     }
 
+                    val assetLoader = WebViewAssetLoader.Builder()
+                        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
+                        .build()
                     webViewClient = object : WebViewClient() {
+                        // 应用内资产随构建更新，禁用 HTTP 缓存避免旧 index.html/bundle 被复用。
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                        ): WebResourceResponse? {
+                            val requestUrl = request?.url ?: return null
+                            val response = assetLoader.shouldInterceptRequest(requestUrl) ?: return null
+                            val headers = (response.responseHeaders ?: emptyMap()).toMutableMap()
+                            headers["Cache-Control"] = "no-store"
+                            response.responseHeaders = headers
+                            return response
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                         }
                     }
 
-                    loadUrl("file:///android_asset/web/index.html")
+                    // https 源（appassets.androidplatform.net）保证 fetch/XHR 可用，
+                    // Vditor 离线资源（./vditor/**）随之可用。
+                    loadUrl("https://appassets.androidplatform.net/assets/web/index.html$initialHashSuffix")
                     webView = this
                 }
             },

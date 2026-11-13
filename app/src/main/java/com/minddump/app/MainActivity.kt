@@ -17,7 +17,6 @@ import com.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.minddump.app.ui.theme.MindDumpTheme
 import com.minddump.app.web.MindDumpWebBridge
 import com.minddump.app.web.MindDumpWebView
-import com.minddump.core.trigger.domain.TriggerRouter
 import com.minddump.service.a11y.recovery.BootRecoveryCoordinator
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
@@ -27,7 +26,6 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var webBridge: MindDumpWebBridge
-    @Inject lateinit var triggerRouter: TriggerRouter
     @Inject lateinit var bootRecoveryCoordinator: BootRecoveryCoordinator
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +46,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+
+        // PostureBus 喂入（16 号 §2：MainActivity 是 SPA 姿态源）
+        lifecycle.addObserver(
+            com.minddump.app.ui.fold.PostureBus.attach(this, source = "main")
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -68,14 +71,16 @@ class MainActivity : ComponentActivity() {
     private fun handleTriggerIntent(intent: Intent?) {
         val source = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: return
         val traceId = intent.getStringExtra(EXTRA_TRIGGER_TRACE_ID) ?: UUID.randomUUID().toString()
+        // R-08：握手前 Native 缓存、握手后重放（Bridge v2）
         webBridge.emit("trigger", """{"source":"$source","traceId":"$traceId"}""")
-        triggerRouter.routeFromTrigger(source = source, traceId = traceId)
     }
 
     private fun handleOpenCapsuleDetail(intent: Intent?) {
         val args = consumeOpenCapsuleDetailArgs(intent) ?: return
-        webBridge.emit("dataChanged", """{"reason":"openDetail"}""")
-        triggerRouter.requestOpenCapsuleDetail(args.id)
+        webBridge.emit(
+            "dataChanged",
+            """{"reason":"openDetail","capsuleIds":["${args.id}"]}""",
+        )
     }
 
     private fun consumeOpenCapsuleDetailArgs(intent: Intent?): OpenCapsuleDetailArgs? {

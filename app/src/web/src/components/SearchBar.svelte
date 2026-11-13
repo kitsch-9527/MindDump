@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { searchQuery } from "../stores/capsuleStore";
+  import { setSearchQuery } from "../stores/capsuleStore";
 
   let value = "";
-  $: searchQuery.set(value);
+  // 250ms 防抖 + FTS 优先搜索（capsuleStore.setSearchQuery）
+  $: setSearchQuery(value);
 </script>
 
 <div class="search-bar">
