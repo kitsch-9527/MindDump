@@ -10,7 +10,6 @@
   <button class="tb-btn" on:click={() => dispatch("back")} aria-label="Back">←</button>
   <span class="tb-title">Edit</span>
   <div class="tb-actions">
-    <button class="tb-btn" on:click={() => dispatch("bold")} aria-label="Bold">B</button>
     <button class="tb-btn" on:click={() => dispatch("attach")} aria-label="Attach">📎</button>
     <button class="tb-btn primary" on:click={() => dispatch("done")} aria-label="Done">Done</button>
   </div>

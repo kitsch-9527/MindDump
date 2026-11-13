@@ -67,8 +67,24 @@
       value: initialMarkdown,
       placeholder,
       cache: { enable: false },
-      // 顶部操作保留 EditorToolbar（back/attach/Done），内置工具栏隐藏
-      toolbar: [],
+      // 工具栏按 15/05 号基线定稿集（UI 审计 P0-1：替代自研死按钮 B）
+      // undo/redo | bold/italic/strike | list/ordered-list/check | quote/code
+      toolbar: [
+        { name: "undo", tipPosition: "s" },
+        { name: "redo", tipPosition: "s" },
+        "|",
+        { name: "bold", tipPosition: "s" },
+        { name: "italic", tipPosition: "s" },
+        { name: "strike", tipPosition: "s" },
+        "|",
+        { name: "list", tipPosition: "s" },
+        { name: "ordered-list", tipPosition: "s" },
+        { name: "check", tipPosition: "s" },
+        "|",
+        { name: "quote", tipPosition: "s" },
+        { name: "code", tipPosition: "s" },
+      ],
+      toolbarConfig: { pin: true },
       minHeight: 240,
       input: (value: string) => scheduleChange(value),
       after: () => {
@@ -105,7 +121,22 @@
     border: none;
     border-radius: 0;
   }
+  /* 工具栏可见（Vditor 内置），按 15 §① 命中 ≥44px 补 padding */
   .siyuan-editor :global(.vditor-toolbar) {
-    display: none;
+    border-bottom: 1px solid var(--md-divider);
+    background: var(--md-canvas);
+  }
+  .siyuan-editor :global(.vditor-toolbar__item) {
+    min-width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--md-secondary);
+  }
+  .siyuan-editor :global(.vditor-toolbar__item:hover),
+  .siyuan-editor :global(.vditor-toolbar__item--current) {
+    color: var(--md-accent);
+    background: transparent;
   }
 </style>
