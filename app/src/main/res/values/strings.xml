@@ -5,4 +5,8 @@
     <string name="accessibility_service_label">MindDump Volume Key</string>
     <string name="trigger_smart_sidebar_handle_label">显示边缘把手</string>
     <string name="trigger_smart_sidebar_handle_hint">无障碍服务运行时显示把手入口（M05 EdgeHandle，开发中）</string>
+    <string name="share_ingress_image_only_placeholder">分享的图片</string>
+    <string name="share_ingress_saved">已保存到闪念</string>
+    <string name="share_ingress_failed_empty">没有可保存的内容</string>
+    <string name="share_ingress_failed_save">保存失败</string>
 </resources>
