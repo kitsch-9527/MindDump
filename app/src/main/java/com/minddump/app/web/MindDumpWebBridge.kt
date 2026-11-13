@@ -38,7 +38,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -646,18 +645,21 @@ class MindDumpWebBridge @Inject constructor(
     private fun startVoiceCaptureRpc(): JSONObject {
         val vc = sherpaVoiceCapture ?: return errJson("voice_capture_not_available")
         if (!vc.isModelInstalled()) return errJson("model_not_installed")
-        mainHandler.post {
+        // TA-04：引擎加载移到 IO 协程（原 runBlocking 在 Main 上会卡 UI 数秒）；录音本身在主线程启动。
+        scope.launch {
             runCatching {
-                runBlocking { vc.ensureEngineLoaded() }
-                vc.startRecording(
-                    onPartialText = { text -> emit("voicePartial", """{"text":${JSONObject.quote(text)}}""") },
-                    onFinalText = { text -> emit("voiceFinal", """{"text":${JSONObject.quote(text)}}""") },
-                    onError = { emit("voiceError", """{"error":"recognition_failed"}""") },
-                    onInputLevel = { level -> emit("voiceLevel", """{"level":$level}""") },
-                    onInputPcmSamples = null,
-                    pcmPreviewSamples = 0,
-                    pcmOutputFile = null,
-                )
+                vc.ensureEngineLoaded()
+                mainHandler.post {
+                    vc.startRecording(
+                        onPartialText = { text -> emit("voicePartial", """{"text":${JSONObject.quote(text)}}""") },
+                        onFinalText = { text -> emit("voiceFinal", """{"text":${JSONObject.quote(text)}}""") },
+                        onError = { emit("voiceError", """{"error":"recognition_failed"}""") },
+                        onInputLevel = { level -> emit("voiceLevel", """{"level":$level}""") },
+                        onInputPcmSamples = null,
+                        pcmPreviewSamples = 0,
+                        pcmOutputFile = null,
+                    )
+                }
             }.onFailure { Log.e(TAG, "startVoiceCapture failed", it) }
         }
         return JSONObject()
@@ -674,7 +676,7 @@ class MindDumpWebBridge @Inject constructor(
 
     private fun ensureVoiceEngineRpc(): JSONObject {
         val vc = sherpaVoiceCapture ?: return errJson("voice_capture_not_available")
-        mainHandler.post { runCatching { runBlocking { vc.ensureEngineLoaded() } } }
+        scope.launch { runCatching { vc.ensureEngineLoaded() } }
         return JSONObject()
     }
 
@@ -716,7 +718,7 @@ class MindDumpWebBridge @Inject constructor(
             .put("todoTotalCount", todoTotalCount)
             .put("todoCompletedCount", todoCompletedCount)
             .put("mediaCount", mediaCount)
-            .put("firstMediaUri", firstMediaUri ?: JSONObject.NULL)
+            .put("firstMediaUri", firstMediaUri?.let { sameOriginMediaUrl(it) } ?: JSONObject.NULL)
             .put("hasVoice", hasVoice)
     }
 
@@ -750,6 +752,17 @@ class MindDumpWebBridge @Inject constructor(
             .put("completed", completed)
             .put("order", order)
 
+    /** file://（filesDir/attachments/…）→ 同源 /media/<fileName>，供 WebView <img> 直接加载。 */
+    private fun sameOriginMediaUrl(uri: String): String {
+        val base = context.filesDir.canonicalPath
+        val attachmentsRoot = java.io.File(context.filesDir, "attachments").canonicalPath
+        val path = runCatching { android.net.Uri.parse(uri).path }.getOrNull() ?: return uri
+        val canonical = runCatching { java.io.File(path).canonicalPath }.getOrNull() ?: return uri
+        if (!canonical.startsWith(attachmentsRoot + java.io.File.separator)) return uri
+        val name = canonical.removePrefix(attachmentsRoot + java.io.File.separator)
+        return "/media/" + java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+    }
+
     private fun mediaToJson(
         id: Long,
         uri: String,
@@ -761,7 +774,7 @@ class MindDumpWebBridge @Inject constructor(
     ): JSONObject =
         JSONObject()
             .put("id", id)
-            .put("uri", uri)
+            .put("uri", sameOriginMediaUrl(uri))
             .put("mimeType", mimeType)
             .put("width", width ?: JSONObject.NULL)
             .put("height", height ?: JSONObject.NULL)

@@ -190,8 +190,37 @@ fun MindDumpWebView(
                         }
                     }
 
+                    // /media/ → filesDir 私有媒体（附件/录音），解决 SPA 从 https 源加载时
+                    // file:// 图片被 WebView 拦截的问题（TA-19，M-M4 前 P0）。
+                    val mediaPathHandler = object : WebViewAssetLoader.PathHandler {
+                        override fun handle(path: String): WebResourceResponse? {
+                            val rel = java.net.URLDecoder.decode(path, "UTF-8")
+                            val root = java.io.File(ctx.filesDir, "attachments").canonicalFile
+                            val target = java.io.File(root, rel).canonicalFile
+                            if (!target.path.startsWith(root.path + java.io.File.separator)) return null
+                            if (!target.isFile) return null
+                            val mime = when (target.extension.lowercase()) {
+                                "png" -> "image/png"
+                                "webp" -> "image/webp"
+                                "gif" -> "image/gif"
+                                "jpg", "jpeg" -> "image/jpeg"
+                                "mp4" -> "video/mp4"
+                                "webm" -> "video/webm"
+                                "wav" -> "audio/wav"
+                                "mp3" -> "audio/mpeg"
+                                "pdf" -> "application/pdf"
+                                else -> "application/octet-stream"
+                            }
+                            return WebResourceResponse(
+                                mime,
+                                null,
+                                java.io.FileInputStream(target),
+                            )
+                        }
+                    }
                     val assetLoader = WebViewAssetLoader.Builder()
                         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
+                        .addPathHandler("/media/", mediaPathHandler)
                         .build()
                     webViewClient = object : WebViewClient() {
                         // 应用内资产随构建更新，禁用 HTTP 缓存避免旧 index.html/bundle 被复用。

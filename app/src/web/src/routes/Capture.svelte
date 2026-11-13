@@ -26,7 +26,7 @@
   }
 </script>
 
-<div class="capture">
+<div class="capture" data-testid="quick-capture-sheet">
   <header class="top-bar">
     <button class="back-btn" on:click={() => navigate("#/home")} aria-label="Back">←</button>
     <h1 class="title">Quick Capture</h1>

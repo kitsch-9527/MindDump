@@ -68,10 +68,10 @@
 
 <div class="home">
   <header class="top-bar">
-    <h1 class="title">MindDump</h1>
+    <h1 class="title" data-testid="home-header">MindDump</h1>
     <div class="top-actions">
-      <button class="icon-btn" on:click={openTrash} aria-label="Trash">🗑</button>
-      <button class="icon-btn" on:click={openSettings} aria-label="Settings">⚙</button>
+      <button class="icon-btn" on:click={openTrash} aria-label="Trash" data-testid="nav-trash">🗑</button>
+      <button class="icon-btn" on:click={openSettings} aria-label="Settings" data-testid="nav-settings">⚙</button>
     </div>
   </header>
   <SearchBar />
@@ -79,7 +79,7 @@
   <main class="list-container" bind:this={listContainer}>
     <CapsuleList bind:groups />
   </main>
-  <button class="fab" on:click={openCapture} aria-label="New capsule">+</button>
+  <button class="fab" on:click={openCapture} aria-label="New capsule" data-testid="quick-capture-btn">+</button>
 </div>
 
 <style>

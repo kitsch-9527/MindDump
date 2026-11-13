@@ -71,7 +71,7 @@
   }
 </script>
 
-<div class="settings">
+<div class="settings" data-testid="settings-page">
   <header class="top-bar">
     <button class="back-btn" on:click={goBack} aria-label="Back">←</button>
     <h1 class="title">Settings</h1>
