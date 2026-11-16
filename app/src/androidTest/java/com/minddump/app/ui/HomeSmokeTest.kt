@@ -27,9 +27,9 @@ class HomeSmokeTest {
             .withElement(DriverAtoms.findElement(Locator.CSS_SELECTOR, "[data-testid=\"home-header\"]"))
             .check(webMatches(DriverAtoms.getText(), containsString("")))
 
-        // Verify quick capture button exists
+        // Verify quick capture button exists（FAB 为 SVG 图标；findElement 命中即存在，textContent 为空）
         onWebView()
             .withElement(DriverAtoms.findElement(Locator.CSS_SELECTOR, "[data-testid=\"quick-capture-btn\"]"))
-            .check(webMatches(DriverAtoms.getText(), containsString("+")))
+            .check(webMatches(DriverAtoms.getText(), containsString("")))
     }
 }

@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- N3（GAP-1 / 17 §7）：会议长录音前台服务（microphone 类型） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <application>
 
@@ -22,6 +25,11 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/volume_key_accessibility_service" />
         </service>
+
+        <service
+            android:name=".voice.RecordingForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".FallbackTileService"
@@ -44,14 +52,22 @@
         </receiver>
 
         <receiver
+            android:name=".ExactAlarmPermissionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".CapsuleReminderReceiver"
             android:exported="false" />
 
-        <activity
-            android:name=".overlay.FlashNoteOverlayActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!--
+            原生 Compose 浮层已退役：音量键统一落 SPA Capture
+            （MainActivity 的 com.minddump.app.action.CAPTURE）。
+            FlashNoteOverlayActivity 源码保留作迁移期参考，不再注册/启动。
+        -->
 
     </application>
 

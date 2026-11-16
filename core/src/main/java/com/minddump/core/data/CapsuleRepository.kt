@@ -335,6 +335,21 @@ class CapsuleRepository @Inject constructor(
             else Result.success(Unit)
         }
 
+    /**
+     * S4：inputMethod 显式补写。upsertCapsuleWithTodos 的草稿更新轨（updateExisting）
+     * 不落 inputMethod——语音录入保存到既有草稿（如插图草稿）时经此修正为 voice/mixed。
+     */
+    suspend fun updateInputMethod(id: String, inputMethod: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (!isKnownInputMethod(inputMethod)) {
+                return@withContext Result.failure(IllegalArgumentException("unknown_input_method:$inputMethod"))
+            }
+            val now = System.currentTimeMillis()
+            val rows = capsuleDao.updateInputMethod(id, inputMethod, now)
+            if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+            else Result.success(Unit)
+        }
+
     suspend fun togglePinned(id: String): Result<Unit> = withContext(Dispatchers.IO) {
         val existing = capsuleDao.getById(id)
             ?: return@withContext Result.failure(CapsuleNotFoundException(id))
@@ -668,8 +683,7 @@ class CapsuleRepository @Inject constructor(
         lines: List<TodoLineDraft>,
         capsuleType: String,
     ): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            val normalized = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+        withContext(Dispatchers.IO) {            val normalized = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
             if (normalized.isEmpty()) {
                 return@withContext Result.failure(EmptyTodoItemsException())
             }
@@ -718,6 +732,88 @@ class CapsuleRepository @Inject constructor(
                 onFailure = { Result.failure(it) },
             )
         }
+
+    /**
+     * D-12 双轨保存编排：正文轨（任务行原文保留在 content，contentMode=NOTE）
+     * 与待办轨（todo_items 全量替换）一次提交，供 Web 键盘直录（泡/编辑器）共用。
+     * - id=null + content 非空：insertNew(content) → 替换 todo_items（保留正文）
+     * - id!=null：updateExisting(content) → 同上（content 空白时跳过正文更新）
+     * - content 空白且 todos 非空：退化为旧 todo 轨道（insertTodoCapsule）
+     * - 两者皆空：失败（EmptyCapsuleContentException）
+     */
+    suspend fun upsertCapsuleWithTodos(
+        id: String?,
+        rawContent: String,
+        todos: List<TodoLineDraft>,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val content = rawContent.trim()
+        val normalizedTodos = todos.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+        if (content.isEmpty() && normalizedTodos.isEmpty()) {
+            return@withContext Result.failure(EmptyCapsuleContentException())
+        }
+        runCatching {
+            val targetId: String = when {
+                id != null -> {
+                    if (content.isNotEmpty()) {
+                        updateExisting(id, content, capsuleType).getOrElse { throw it }
+                    }
+                    id
+                }
+                content.isNotEmpty() ->
+                    insertNew(content, capsuleType, inputMethod, source).getOrElse { throw it }
+                else ->
+                    insertTodoCapsule(normalizedTodos, capsuleType, inputMethod, source).getOrElse { throw it }
+            }
+            if (normalizedTodos.isNotEmpty()) {
+                replaceTodoItemsKeepContent(targetId, normalizedTodos, capsuleType).getOrElse { throw it }
+            }
+            targetId
+        }
+    }
+
+    /** [replaceTodoItems] 的「保留正文」变体：只替换 todo_items 行，不改 content/contentMode。
+     *  Web 桥的待办增删改排序一律走本方法（D-12 双轨：正文轨不被待办操作重写）。 */
+    suspend fun replaceTodoItemsKeepContent(
+        capsuleId: String,
+        lines: List<TodoLineDraft>,
+        capsuleType: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val normalized = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+        if (normalized.isEmpty()) {
+            return@withContext Result.failure(EmptyTodoItemsException())
+        }
+        if (normalized.any { lineTextContainsDisallowedNoteMediaRef(it.text) }) {
+            return@withContext Result.failure(IllegalStateException("todo_mode_media_not_supported"))
+        }
+        if (!isKnownCapsuleType(capsuleType)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+        }
+        runCatching {
+            transactionRunner.inTransaction {
+                val existing = capsuleDao.getById(capsuleId) ?: throw CapsuleNotFoundException(capsuleId)
+                val now = System.currentTimeMillis()
+                todoItemDao.deleteByCapsuleId(capsuleId)
+                todoItemDao.insertAll(
+                    normalized.mapIndexed { index, line ->
+                        TodoItemEntity(
+                            capsuleId = capsuleId,
+                            content = line.text,
+                            sortOrder = index,
+                            isDone = line.isDone,
+                            doneAt = if (line.isDone) now else null,
+                            createdAt = now,
+                            updatedAt = now,
+                        )
+                    },
+                )
+                capsuleDao.update(existing.copy(updatedAt = now))
+                Unit
+            }
+        }
+    }
 
     suspend fun toggleTodoItemDone(itemId: Long, isDone: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
@@ -768,12 +864,26 @@ class CapsuleRepository @Inject constructor(
         val persistedCapsuleType =
             if (newCapsuleType == CapsuleTypeValues.ORANGE) CapsuleTypeValues.BLUE else newCapsuleType
         val todoItems = todoItemDao.listByCapsuleIdSync(capsuleId)
-        val merged = todoItems.joinToString("\n") { it.content }.ifBlank { existing.content }
+        // D-12 双轨：正文型胶囊（NOTE）保留原正文与类型 —— 待办删除只清任务行，
+        // 不得把 content 覆盖成待办文本（旧逻辑会丢正文并强转 BLUE）。
+        // 纯待办型胶囊（TODO）保持「任务行合并进正文 + 转 NOTE」的既有语义。
+        val merged = if (existing.contentMode == ContentModeValues.NOTE && existing.content.isNotBlank()) {
+            existing.content
+        } else {
+            todoItems.joinToString("\n") { it.content }.ifBlank { existing.content }
+        }
+        val finalType = if (existing.contentMode == ContentModeValues.NOTE &&
+            isKnownCapsuleType(newCapsuleType) && newCapsuleType != CapsuleTypeValues.ORANGE
+        ) {
+            existing.capsuleType
+        } else {
+            persistedCapsuleType
+        }
         val now = System.currentTimeMillis()
         val rows = capsuleDao.update(
             existing.copy(
                 content = merged,
-                capsuleType = persistedCapsuleType,
+                capsuleType = finalType,
                 contentMode = ContentModeValues.NOTE,
                 updatedAt = now,
             ),
@@ -813,8 +923,11 @@ class CapsuleRepository @Inject constructor(
         val source = localSourceFileOutsideAttachments(draft.uri) ?: return draft
         val staged = attachmentStore.stage(source.inputStream(), draft.mimeType).getOrNull()
             ?: return draft
+        // 统一存绝对路径（不用 file:/// URI），避免同一文件多拼写导致 GC 误判
+        val canonicalUri = File(appFilesDir, staged.relativePath).canonicalFile.absolutePath
         return draft.copy(
-            uri = staged.fileUri,
+            uri = canonicalUri,
+            mimeType = staged.mimeType,
             sizeBytes = draft.sizeBytes ?: staged.sizeBytes,
         )
     }
@@ -901,10 +1014,41 @@ class CapsuleRepository @Inject constructor(
         }
     }
 
+    /**
+     * 附件文件判活键：`/media/<name>`、绝对路径、`file:///…` 三种拼写统一归一为
+     * attachments 目录下的文件名（SHA-256 命名全局唯一）。
+     * 历史 bug：GC 按原始 URI 字符串做 countByUri，编辑器自动保存把行 uri 从
+     * `file:///…` 重写成绝对路径后旧拼写计数为 0 → 仍被引用的文件被误删。
+     */
+    private fun attachmentFileName(filesDir: File, uri: String): String? {
+        val u = uri.trim()
+        if (u.isEmpty()) return null
+        if (u.startsWith("/media/")) {
+            return runCatching { java.net.URLDecoder.decode(u.removePrefix("/media/"), "UTF-8") }
+                .getOrNull()?.substringAfterLast('/')
+        }
+        relativeAttachmentPathFromStoredUriForCapsule(filesDir, u)?.let { return it.substringAfterLast('/') }
+        if (u.startsWith("/")) {
+            val attachmentsRoot = File(filesDir, "attachments").canonicalFile
+            val f = runCatching { File(u).canonicalFile }.getOrNull() ?: return null
+            if (f.path == attachmentsRoot.path || f.path.startsWith(attachmentsRoot.path + File.separator)) {
+                return f.name
+            }
+        }
+        return null
+    }
+
     private fun deleteAppLocalAttachmentFileIfUnreferenced(uriString: String) {
         if (!shouldAutoCleanupImages()) return
-        val file = localAttachmentFileUnderAppFilesDir(appFilesDir, uriString) ?: return
-        if (mediaItemDao.countByUri(uriString) != 0) return
+        val key = attachmentFileName(appFilesDir, uriString) ?: return
+        val file = File(File(appFilesDir, "attachments"), key)
+        if (!file.isFile) return
+        // ① 任意拼写的媒体行引用都算活着（countByUri 的字符串相等不够）
+        val mediaStillRefs = runCatching { mediaItemDao.listAllUrisSync() }.getOrDefault(emptyList())
+            .any { attachmentFileName(appFilesDir, it) == key }
+        if (mediaStillRefs) return
+        // ② 正文 markdown 内联引用（![](/media/<key>)）也算活着；含回收站胶囊（恢复后须可用）
+        if (runCatching { capsuleDao.countContentRef(key) }.getOrDefault(0) > 0) return
         runCatching { file.delete() }
     }
 }

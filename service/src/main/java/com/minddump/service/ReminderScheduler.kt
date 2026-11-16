@@ -17,29 +17,31 @@ class ReminderScheduler(private val appContext: Context) {
     private val alarmManager: AlarmManager
         get() = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    fun schedule(reminderId: Long, triggerAtMillis: Long) {
+    fun schedule(reminderId: Long, triggerAtMillis: Long): AlarmStrategy {
         val pi = pendingIntentFor(reminderId, ReminderActions.FIRE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (!alarmManager.canScheduleExactAlarms()) {
-                val launchIntent = appContext.packageManager
-                    .getLaunchIntentForPackage(appContext.packageName) ?: Intent()
-                val show = PendingIntent.getActivity(
-                    appContext,
-                    ALARM_CLOCK_SHOW_RC,
-                    launchIntent,
-                    pendingFlags(),
-                )
-                val info = AlarmManager.AlarmClockInfo(triggerAtMillis, show)
-                alarmManager.setAlarmClock(info, pi)
-                return
-            }
-        }
-        alarmManager.setExactAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            triggerAtMillis,
-            pi,
+        val strategy = ExactAlarmPolicy.choose(
+            apiLevel = Build.VERSION.SDK_INT,
+            canScheduleExact = canScheduleExactAlarms(),
         )
+        when (strategy) {
+            AlarmStrategy.EXACT -> alarmManager.setExactAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMillis,
+                pi,
+            )
+
+            AlarmStrategy.INEXACT_WINDOW -> alarmManager.setWindow(
+                AlarmManager.RTC_WAKEUP,
+                triggerAtMillis,
+                INEXACT_WINDOW_MS,
+                pi,
+            )
+        }
+        return strategy
     }
+
+    private fun canScheduleExactAlarms(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
 
     fun cancel(reminderId: Long) {
         alarmManager.cancel(pendingIntentFor(reminderId, ReminderActions.FIRE))
@@ -68,6 +70,7 @@ class ReminderScheduler(private val appContext: Context) {
     }
 
     private companion object {
-        private const val ALARM_CLOCK_SHOW_RC = 9_001
+        /** 非精确降级窗口；Android 12+ 小于 10 分钟会被系统钳制到 10 分钟。 */
+        private const val INEXACT_WINDOW_MS = 10 * 60 * 1000L
     }
 }

@@ -1,8 +1,10 @@
 package com.minddump.app.web
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -14,6 +16,7 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -36,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +54,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.minddump.app.permission.PermissionRequestHost
 import java.io.File
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -58,54 +64,160 @@ import java.io.File
 fun MindDumpWebView(
     bridge: MindDumpWebBridge,
     initialHash: String = "#/home",
+    /** 悬浮宿主（CaptureHostActivity）：SPA 内浮层先关，随后直接退出宿主（不回 SPA history）。 */
+    onHostExit: (() -> Unit)? = null,
+    /** WebView 背景透明：宿主卡片先显骨架，SPA 首帧自绘背景后再覆盖（避免深色主题白闪）。 */
+    transparentBackground: Boolean = false,
 ) {
     val initialHashSuffix = initialHash.trimStart().let { h -> if (h.startsWith("#")) h else "#$h" }
     val installState by bridge.modelInstallState.collectAsState()
     var webView by remember { mutableStateOf<WebView?>(null) }
     var filePathCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    /** 当前系统选择器的去向：桥 pickMedia（相册）或 WebChromeClient 文件选择。 */
+    var pickerTarget by remember { mutableStateOf(PickerTarget.NONE) }
+    // pickMedia(source=camera) 的挂起标记（复用 takeCameraLauncher，结果走 mediaPicked）
+    var pendingMediaPickCamera by remember { mutableStateOf(false) }
     var cameraOutputUri by remember { mutableStateOf<Uri?>(null) }
     var cameraOutputFile by remember { mutableStateOf<File?>(null) }
+    // 系统选择器返回时部分 ROM 会向宿主补发一次 back，导致 SPA 路由退一级；
+    // 选择器打开期间 + 返回后的短暂窗口内抑制 BackHandler。
+    var pickerBackSuppressUntil by remember { mutableStateOf(0L) }
     val activity = LocalContext.current as ComponentActivity
+
+    // 多宿主通道（MindDumpWebBridge.WebChannel）：本 WebView 的 rpc 回发/事件投递/launcher 闭包
+    // 全部隔离在本通道；MainActivity 与悬浮宿主并存时互不串台。
+    val channel = remember { bridge.createChannel() }
+    // 宿主前台门控：trigger/voice*/volumeSession 只投前台通道（后台 SPA 不抢触发）。
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, channel) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> channel.resumed = true
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> channel.resumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 权限运行时申请（06 号计划 A4）：ActivityResult 留在 Composable，Bridge 只持有 host。
+    val permissionHost = remember(activity) {
+        PermissionRequestHost(activity, bridge.runtimePermissionHistory)
+    }
+    val requestPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted -> permissionHost.onResult(granted) }
+
+    DisposableEffect(permissionHost, channel) {
+        permissionHost.bind { permission -> requestPermissionLauncher.launch(permission) }
+        channel.permissionHost = permissionHost
+        onDispose {
+            permissionHost.dispose()
+            if (channel.permissionHost === permissionHost) channel.permissionHost = null
+        }
+    }
+
+    fun discardPendingCameraOutput() {
+        cameraOutputFile?.delete()
+        cameraOutputUri = null
+        cameraOutputFile = null
+    }
+
+    fun markPickerLaunch() {
+        pickerBackSuppressUntil = SystemClock.uptimeMillis() + PICKER_BACK_SUPPRESS_MAX_MS
+    }
+
+    fun markPickerReturn() {
+        pickerBackSuppressUntil = SystemClock.uptimeMillis() + PICKER_BACK_SUPPRESS_RETURN_MS
+    }
+
+    /** 选择结果统一分发：系统照片选择器与文档选择器共用。 */
+    fun deliverPickedUris(uris: List<Uri>) {
+        markPickerReturn()
+        val target = pickerTarget
+        pickerTarget = PickerTarget.NONE
+        when (target) {
+            PickerTarget.BRIDGE_GALLERY -> {
+                // 空列表也要回传：SPA 需要知道用户取消，避免留下预创建的“图片”草稿胶囊
+                bridge.emitMediaPicked(uris.map { it.toString() })
+            }
+            PickerTarget.FILE_CHOOSER -> {
+                filePathCallback?.onReceiveValue(
+                    if (uris.isNotEmpty()) uris.toTypedArray() else null,
+                )
+                filePathCallback = null
+            }
+            PickerTarget.NONE -> Unit
+        }
+    }
 
     val showOverlay = installState is ModelInstallState.Installing ||
         installState is ModelInstallState.Failed
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents(),
-    ) { uris: List<Uri> ->
-        filePathCallback?.onReceiveValue(
-            if (uris.isNotEmpty()) uris.toTypedArray() else null,
-        )
-        filePathCallback = null
-    }
+    // 相册：系统照片选择器（Android Photo Picker；旧系统由 ActivityResult 自动回落）。
+    // 这是“原生相册”体验的唯一入口；不要再用 GetMultipleContents 承载图片。
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = remember { ActivityResultContracts.PickMultipleVisualMedia() },
+    ) { uris: List<Uri> -> deliverPickedUris(uris) }
+
+    // 文档/任意文件：保留文档选择器（vditor 的 <input type=file> 非图片场景）。
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = remember { ActivityResultContracts.GetMultipleContents() },
+    ) { uris: List<Uri> -> deliverPickedUris(uris) }
 
     val takeCameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { success ->
         val uri = cameraOutputUri
         val file = cameraOutputFile
-        if (success && uri != null && file?.exists() == true) {
+        val wasBridgePick = pendingMediaPickCamera
+        pendingMediaPickCamera = false
+        if (wasBridgePick) {
+            // 桥 pickMedia(source=camera) 路径：拍照/取消都必须回传，SPA 才能清掉挂起态
+            if (success && uri != null && file?.exists() == true) {
+                bridge.emitMediaPicked(listOf(uri.toString()))
+            } else {
+                bridge.emitMediaPicked(emptyList())
+            }
+        } else if (success && uri != null && file?.exists() == true) {
             filePathCallback?.onReceiveValue(arrayOf(uri))
+            filePathCallback = null
         } else {
             filePathCallback?.onReceiveValue(null)
+            filePathCallback = null
         }
-        filePathCallback = null
         cameraOutputUri = null
         cameraOutputFile = null
+        markPickerReturn()
     }
 
     BackHandler {
+        if (SystemClock.uptimeMillis() < pickerBackSuppressUntil) {
+            // 系统照片/相机选择器返回时部分 ROM 会补发一次 back，吞掉避免 SPA 路由退一级
+            Log.d("MindDumpWebView", "BackHandler suppressed after picker")
+            return@BackHandler
+        }
         val wv = webView
         Log.d("MindDumpWebView", "BackHandler triggered, webView=null? ${wv == null}")
         if (wv == null) {
             activity.finish()
             return@BackHandler
         }
+        // 返回优先级：先关 SPA 内浮层（图片查看器/图片列表/确认弹层），再走 hash 路由，最后才退出。
+        // 修复：PhotoSwipe 打开时按返回曾直接 finish() 回到桌面。
         wv.evaluateJavascript(
-            """(function(){var h=location.hash;if(h&&h!=='#/home'&&h!=='#/'){window.history.back();return'back'}return'home'})()""",
+            """(function(){
+                try { if (window.__mdHandleBack) { var r = window.__mdHandleBack(); if (r) return r; } } catch (e) {}
+                var h=location.hash;if(h&&h!=='#/home'&&h!=='#/'){window.history.back();return'back'}return'home'
+            })()""",
         ) { result ->
             Log.d("MindDumpWebView", "BackHandler callback result=$result")
-            if (result == null || result.trim('"').trim('\'') == "home") {
+            val normalized = result?.trim('"')?.trim('\'')
+            if (onHostExit != null) {
+                // 悬浮宿主：宿主初始即 /capture、无 history 可退；浮层已关（"overlay"）则留在窗内，否则关窗。
+                if (normalized != "overlay") onHostExit()
+            } else if (result == null || normalized == "home") {
                 activity.finish()
             }
         }
@@ -122,23 +234,51 @@ fun MindDumpWebView(
                     }
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    addJavascriptInterface(bridge, "__mdBridge")
+                    if (transparentBackground) {
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    }
+                    // 按通道注入 JS 句柄：rpc 响应回发到本通道（双 WebView 并存时 id 不串台）
+                    addJavascriptInterface(bridge.javascriptHandle(channel), "__mdBridge")
 
-                    // Bridge v2：事件经 window.__mdEvent 分发；rpc 回填经 window.__mdBridgeResult
-                    bridge.onEvaluateJs = { script ->
+                    // Bridge v2：事件经 window.__mdEvent 分发（桥按作用域广播到各通道）；rpc 回填经 window.__mdBridgeResult
+                    channel.evaluateJs = { script ->
                         post { evaluateJavascript(script, null) }
                     }
-                    bridge.eventDispatcher = { event, payload ->
-                        post {
-                            evaluateJavascript(
-                                "window.__mdEvent && window.__mdEvent(${org.json.JSONObject.quote(event)}, ${org.json.JSONObject.quote(payload)})",
-                                null,
+                    // α2：pickMedia rpc → 系统照片选择器（原生相册），结果转 mediaPicked 事件
+                    channel.mediaPicker = {
+                        pickerTarget = PickerTarget.BRIDGE_GALLERY
+                        try {
+                            markPickerLaunch()
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                             )
+                        } catch (e: Exception) {
+                            pickerTarget = PickerTarget.NONE
+                            pickerBackSuppressUntil = 0L
+                            Log.e("MindDumpWebView", "photo picker launch failed", e)
+                            // 回传空结果，避免 SPA 的 pickMedia 挂起态永远不结束
+                            bridge.emitMediaPicked(emptyList())
                         }
                     }
-                    // α2：pickMedia rpc → 真 ActivityResult（复用下方 filePickerLauncher）
-                    bridge.mediaPicker = {
-                        filePickerLauncher.launch("*/*") // GetMultipleContents 接收单一 mime 输入；类型由系统选择器承载
+                    // pickMedia(source=camera) → 系统相机（FileProvider 输出），结果走 mediaPicked
+                    channel.mediaPickerCamera = {
+                        discardPendingCameraOutput()
+                        pendingMediaPickCamera = true
+                        try {
+                            markPickerLaunch()
+                            val dir = File(activity.cacheDir, "capture_camera").apply { mkdirs() }
+                            pruneStaleTempFiles(dir)
+                            val file = File(dir, "IMG_${System.currentTimeMillis()}.jpg").apply { createNewFile() }
+                            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+                            cameraOutputUri = uri
+                            cameraOutputFile = file
+                            takeCameraLauncher.launch(uri)
+                        } catch (e: Exception) {
+                            pendingMediaPickCamera = false
+                            pickerBackSuppressUntil = 0L
+                            Log.e("MindDumpWebView", "camera launch failed", e)
+                            bridge.emitMediaPicked(emptyList())
+                        }
                     }
 
                     webChromeClient = object : WebChromeClient() {
@@ -149,15 +289,56 @@ fun MindDumpWebView(
                         ): Boolean {
                             filePathCallback?.onReceiveValue(null)
                             filePathCallback = callback
+                            val acceptTypes = fileChooserParams?.getAcceptTypes()
+                                ?.filter { it.isNotBlank() }
+                                .orEmpty()
+                            val mimeType = acceptTypes.firstOrNull() ?: "*/*"
+                            val imageOnly = acceptTypes.isNotEmpty() &&
+                                acceptTypes.all { it.startsWith("image/") }
+
+                            // 图片型文件选择统一走系统照片选择器；其他类型保留文档选择器
+                            fun launchPicker() {
+                                pickerTarget = PickerTarget.FILE_CHOOSER
+                                try {
+                                    markPickerLaunch()
+                                    if (imageOnly) {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(
+                                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                            ),
+                                        )
+                                    } else {
+                                        documentPickerLauncher.launch(mimeType)
+                                    }
+                                } catch (e: Exception) {
+                                    pickerTarget = PickerTarget.NONE
+                                    pickerBackSuppressUntil = 0L
+                                    Log.e("MindDumpWebView", "file picker launch failed", e)
+                                    filePathCallback?.onReceiveValue(null)
+                                    filePathCallback = null
+                                }
+                            }
+
                             if (fileChooserParams?.isCaptureEnabled == true) {
+                                // 相机权限缺失时回退选择器（06 号计划 A6），不直接启动相机。
+                                if (ContextCompat.checkSelfPermission(
+                                        activity,
+                                        Manifest.permission.CAMERA,
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    launchPicker()
+                                    return true
+                                }
                                 // Direct camera capture via TakePicture
                                 return try {
                                     if (!activity.packageManager.hasSystemFeature(
                                             PackageManager.FEATURE_CAMERA_ANY,
                                         )
                                     ) throw Exception("no camera")
+                                    discardPendingCameraOutput()
                                     val dir = File(activity.cacheDir, "webview_camera")
                                         .apply { mkdirs() }
+                                    pruneStaleTempFiles(dir)
                                     val file = File(
                                         dir,
                                         "IMG_${System.currentTimeMillis()}.jpg",
@@ -170,22 +351,16 @@ fun MindDumpWebView(
                                     )
                                     cameraOutputUri = uri
                                     cameraOutputFile = file
+                                    markPickerLaunch()
                                     takeCameraLauncher.launch(uri)
                                     true
                                 } catch (_: Exception) {
-                                    // Fallback to file picker
-                                    val mimeType =
-                                        fileChooserParams?.getAcceptTypes()
-                                            ?.firstOrNull { it.isNotBlank() }
-                                            ?: "*/*"
-                                    filePickerLauncher.launch(mimeType)
+                                    // Fallback to picker
+                                    launchPicker()
                                     true
                                 }
                             }
-                            val mimeType = fileChooserParams?.getAcceptTypes()
-                                ?.firstOrNull { it.isNotBlank() }
-                                ?: "*/*"
-                            filePickerLauncher.launch(mimeType)
+                            launchPicker()
                             return true
                         }
                     }
@@ -204,6 +379,9 @@ fun MindDumpWebView(
                                 "webp" -> "image/webp"
                                 "gif" -> "image/gif"
                                 "jpg", "jpeg" -> "image/jpeg"
+                                "heic" -> "image/heic"
+                                "heif" -> "image/heif"
+                                "avif" -> "image/avif"
                                 "mp4" -> "video/mp4"
                                 "webm" -> "video/webm"
                                 "wav" -> "audio/wav"
@@ -246,6 +424,17 @@ fun MindDumpWebView(
                     loadUrl("https://appassets.androidplatform.net/assets/web/index.html$initialHashSuffix")
                     webView = this
                 }
+            },
+            onRelease = { wv ->
+                // 先摘掉通道钩子再销毁：避免桥向已销毁 WebView evaluate；顺带修复组合销毁不回收的泄漏
+                channel.evaluateJs = null
+                channel.mediaPicker = null
+                channel.mediaPickerCamera = null
+                bridge.removeChannel(channel)
+                wv.stopLoading()
+                wv.loadUrl("about:blank")
+                wv.destroy()
+                webView = null
             },
         )
 
@@ -350,6 +539,25 @@ private fun InstallErrorOverlay(error: String, bridge: MindDumpWebBridge) {
             shape = RoundedCornerShape(8.dp),
         ) {
             Text("重试", fontSize = 15.sp)
+        }
+    }
+}
+
+/** 系统选择器去向：桥 pickMedia（相册）或 WebChromeClient 文件选择。 */
+private enum class PickerTarget { NONE, BRIDGE_GALLERY, FILE_CHOOSER }
+
+/** 选择器打开期间的最长 back 抑制窗口（防止结果永不返回时永久禁用返回）。 */
+private const val PICKER_BACK_SUPPRESS_MAX_MS = 120_000L
+
+/** 选择器返回后的 back 抑制窗口（覆盖 ROM 补发的返回事件）。 */
+private const val PICKER_BACK_SUPPRESS_RETURN_MS = 800L
+
+/** 清理相机临时目录中超过 24h 的残留文件（照片已被附件库拷贝后即可回收）。 */
+private fun pruneStaleTempFiles(dir: File, maxAgeMs: Long = 24 * 60 * 60 * 1000L) {
+    val cutoff = System.currentTimeMillis() - maxAgeMs
+    runCatching {
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) file.delete()
         }
     }
 }

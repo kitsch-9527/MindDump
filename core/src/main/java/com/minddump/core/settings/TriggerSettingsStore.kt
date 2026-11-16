@@ -3,6 +3,7 @@ package com.minddump.core.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -77,6 +78,43 @@ class TriggerSettingsStore @Inject constructor(
         }
     }
 
+    /** 智能侧边栏布局（21 号 §3.4）：侧边 / 把手垂直位；面板宽高自适应。 */
+    suspend fun setSmartSidebarSide(side: String) {
+        dataStore.edit { prefs ->
+            prefs[SMART_SIDEBAR_SIDE] = coerceSmartSidebarSide(side)
+        }
+    }
+
+    suspend fun setSmartSidebarHandleYPct(pct: Float) {
+        dataStore.edit { prefs ->
+            prefs[SMART_SIDEBAR_HANDLE_Y_PCT] = coerceSmartSidebarHandleYPct(pct).toDouble()
+        }
+    }
+
+    /** 外观：全局玻璃透明度（coerce 0.30–1.00；R-07 单源，写入后原生与 SPA 热生效）。 */
+    suspend fun setGlassAlpha(alpha: Float) {
+        val normalized = coerceGlassAlpha(alpha)
+        dataStore.edit { prefs ->
+            prefs[GLASS_ALPHA] = normalized.toDouble()
+        }
+    }
+
+    /** 外观：主题（auto|light|dark；非法值回 auto）。 */
+    suspend fun setTheme(theme: String) {
+        val normalized = coerceTheme(theme)
+        dataStore.edit { prefs ->
+            prefs[THEME] = normalized
+        }
+    }
+
+    /** 外观：新建胶囊默认类型（五色语义；非法值回 BLUE）。 */
+    suspend fun setDefaultCapsuleType(type: String) {
+        val normalized = coerceDefaultCapsuleType(type)
+        dataStore.edit { prefs ->
+            prefs[DEFAULT_CAPSULE_TYPE_KEY] = normalized
+        }
+    }
+
     /**
      * JSON 通道（getSettings/updateSettings 契约，03 号变更记录）。
      * v24 瘦身：仅热字段，无 FNS 同步组。
@@ -108,6 +146,22 @@ class TriggerSettingsStore @Inject constructor(
             if (overrides.has("showSmartSidebarHandle")) {
                 prefs[SHOW_SMART_SIDEBAR_HANDLE] = overrides.getBoolean("showSmartSidebarHandle")
             }
+            if (overrides.has("smartSidebarSide") && !overrides.isNull("smartSidebarSide")) {
+                prefs[SMART_SIDEBAR_SIDE] = coerceSmartSidebarSide(overrides.optString("smartSidebarSide"))
+            }
+            if (overrides.has("smartSidebarHandleYPct") && !overrides.isNull("smartSidebarHandleYPct")) {
+                prefs[SMART_SIDEBAR_HANDLE_Y_PCT] =
+                    coerceSmartSidebarHandleYPct(overrides.getDouble("smartSidebarHandleYPct").toFloat()).toDouble()
+            }
+            if (overrides.has("glassAlpha") && !overrides.isNull("glassAlpha")) {
+                prefs[GLASS_ALPHA] = coerceGlassAlpha(overrides.getDouble("glassAlpha").toFloat()).toDouble()
+            }
+            if (overrides.has("theme") && !overrides.isNull("theme")) {
+                prefs[THEME] = coerceTheme(overrides.optString("theme"))
+            }
+            if (overrides.has("defaultCapsuleType") && !overrides.isNull("defaultCapsuleType")) {
+                prefs[DEFAULT_CAPSULE_TYPE_KEY] = coerceDefaultCapsuleType(overrides.optString("defaultCapsuleType"))
+            }
         }
     }
 }
@@ -119,6 +173,11 @@ private val VOLUME_HOLD_AUTORECORD_ARM_MS = longPreferencesKey("volumeHoldAutore
 private val VOLUME_KEY_KEYBOARD_THRESHOLD_MS = longPreferencesKey("volumeKeyKeyboardThresholdMs")
 private val AUTO_CLEANUP_IMAGES = booleanPreferencesKey("autoCleanupImages")
 private val SHOW_SMART_SIDEBAR_HANDLE = booleanPreferencesKey("showSmartSidebarHandle")
+private val SMART_SIDEBAR_SIDE = stringPreferencesKey("smartSidebarSide")
+private val SMART_SIDEBAR_HANDLE_Y_PCT = doublePreferencesKey("smartSidebarHandleYPct")
+private val GLASS_ALPHA = doublePreferencesKey("glassAlpha")
+private val THEME = stringPreferencesKey("theme")
+private val DEFAULT_CAPSULE_TYPE_KEY = stringPreferencesKey("defaultCapsuleType")
 
 private fun Preferences.toTriggerSettings(): TriggerSettings = TriggerSettings(
     isVolumeTriggerEnabled = this[IS_VOLUME_TRIGGER_ENABLED] ?: false,
@@ -134,4 +193,10 @@ private fun Preferences.toTriggerSettings(): TriggerSettings = TriggerSettings(
         .coerceIn(MIN_VOLUME_KEY_KEYBOARD_THRESHOLD_MS, MAX_VOLUME_KEY_KEYBOARD_THRESHOLD_MS),
     autoCleanupImages = this[AUTO_CLEANUP_IMAGES] ?: true,
     showSmartSidebarHandle = this[SHOW_SMART_SIDEBAR_HANDLE] ?: false,
+    smartSidebarSide = coerceSmartSidebarSide(this[SMART_SIDEBAR_SIDE]),
+    smartSidebarHandleYPct =
+        coerceSmartSidebarHandleYPct((this[SMART_SIDEBAR_HANDLE_Y_PCT] ?: DEFAULT_SMART_SIDEBAR_HANDLE_Y_PCT.toDouble()).toFloat()),
+    glassAlpha = coerceGlassAlpha((this[GLASS_ALPHA] ?: DEFAULT_GLASS_ALPHA.toDouble()).toFloat()),
+    theme = coerceTheme(this[THEME]),
+    defaultCapsuleType = coerceDefaultCapsuleType(this[DEFAULT_CAPSULE_TYPE_KEY]),
 )

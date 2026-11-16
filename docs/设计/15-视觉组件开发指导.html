@@ -123,8 +123,10 @@
   body:not(.light-demo) .np-audio{background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.12);}
 
   /* Edge handle */
-  .edge{position:absolute; right:0; top:36px; width:24px; padding:12px 3px; border-radius:13px 0 0 13px; display:flex; flex-direction:column; align-items:center; gap:6px; font-size:9px; color:#fff; z-index:5;}
-  body.light-demo .edge{color:#333;}
+  .edge{position:absolute; right:20px; top:50%; transform:translateY(-50%); width:40px; height:96px; display:flex; align-items:center; justify-content:flex-end; z-index:5;}
+  .edge::before{content:""; width:6px; height:64px; border-radius:999px;
+    background:linear-gradient(180deg, rgba(247,247,250,.90), rgba(216,216,223,.55));
+    border:1px solid rgba(255,255,255,.45); box-shadow:0 4px 10px rgba(0,0,0,.18); opacity:.85;}
   .edge .cnt{font-size:9.5px; font-weight:800; background:var(--accent); color:#fff; border-radius:99px; padding:1px 6px;}
 
   /* AI box */
@@ -466,12 +468,12 @@ WaveformView(
     <p class="note">TypeChip = 输入泡操作行的类型选择（圆形 24/34dp，sel 外描边）；FilterChip = 浮层过滤条（M3 FilterChip 语义，UI 中文语义名 + 色点）。色名 RED/ORANGE 不出现在 UI 文案。</p>
   </div>
 
-  <h3>4.5 EdgeHandle · 边缘把手</h3>
+  <h3>4.5 EdgeHandle · 边缘把手（v2 全局悬浮）</h3>
   <div class="demo-bg" style="min-height:190px">
-    <div class="edge glass" style="--ga:.85">‖<span class="cnt">12</span></div>
-    <div style="position:absolute; left:16px; bottom:14px; font-size:11px; color:var(--fg2);">轻点=胶囊浮层 · 上滑=全屏便签 · 双击=快速录音 · 拖动吸边+位置记忆（自研，对标 FloatingX 行为）</div>
+    <div class="edge"></div>
+    <div style="position:absolute; left:16px; bottom:14px; font-size:11px; color:var(--fg2);">轻点 / 右滑 ≥24dp = 智能侧栏面板（轻震）· 垂直拖拽 = 位置记忆 · 长按 = 重置 · 全局常驻（面板打开时隐藏）</div>
   </div>
-  <table class="spec"><tr><th>规格</th><td>宽 24dp · 圆角左缘 13dp · 数量徽标 accent · 把手 alpha 恒 0.85（不跟全局滑块，避免消失）· SPA 前台时隐藏</td></tr></table>
+  <table class="spec"><tr><th>规格</th><td>视觉 6×64dp 淡灰玻璃胶囊（#F7F7FA→#D8D8DF，1dp 白 45% 描边，6dp 阴影）· 热区 40×96dp · 外缘距屏幕边缘 max(16dp, systemGestureInset+6dp) · alpha 恒 0.85 · 全局常驻，面板打开时隐藏 · 不做 ±160dp 透明感应带</td></tr></table>
 
   <h3>4.6 PaperCard / PaperChecklist / AudioPill · 便签卡件</h3>
   <div class="paper paper-fs" style="border-radius:18px; display:flex; flex-direction:column; gap:8px;">

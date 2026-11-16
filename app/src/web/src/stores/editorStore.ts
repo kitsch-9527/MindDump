@@ -1,6 +1,7 @@
 import { writable, get } from "svelte/store";
 import { Native } from "../bridge/native";
 import type { CapsuleJson, TodoItemJson, MediaItemJson } from "../bridge/native";
+import { isTodoLine, rewriteTodoLine } from "../lib/todomd";
 
 export const capsule = writable<CapsuleJson | null>(null);
 export const markdown = writable("");
@@ -97,6 +98,52 @@ mediaItems.subscribe(() => scheduleSave());
 
 // ── todo 轨道（α2/C-2+C-4 修复：原生即时落库，不再硬编码 ORANGE） ────────────────
 
+/**
+ * 双轨收敛（05 §6.5 / D-12）：待办轨道变更后把正文里的任务行同步为相同状态。
+ * 以「第 k 个任务行 ↔ 第 k 条待办」按序对应；增行插入末尾任务行之后，删行移除多余任务行。
+ * 400ms 防抖：待办文本输入逐字符触发时避免 vditor 反复 setValue 抖动。
+ */
+let todoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleTodoMarkdownSync() {
+  if (todoSyncTimer) clearTimeout(todoSyncTimer);
+  todoSyncTimer = setTimeout(() => {
+    todoSyncTimer = null;
+    syncTodoMarkdownNow();
+  }, 400);
+}
+
+function syncTodoMarkdownNow() {
+  const md = get(markdown);
+  const items = get(todoItems);
+  const lines = md.split("\n");
+  const taskLineIdx: number[] = [];
+  lines.forEach((l, i) => {
+    if (isTodoLine(l)) taskLineIdx.push(i);
+  });
+  const out = [...lines];
+  // 1) 同步已有任务行（文本 + 勾选态）
+  items.forEach((t, k) => {
+    const li = taskLineIdx[k];
+    if (li !== undefined && t.text) out[li] = rewriteTodoLine(out[li], t.text, t.completed);
+  });
+  // 2) 新增待办 → 追加任务行
+  if (items.length > taskLineIdx.length) {
+    const insertAt = taskLineIdx.length ? taskLineIdx[taskLineIdx.length - 1] + 1 : out.length;
+    const extra = items
+      .slice(taskLineIdx.length)
+      .filter((t) => t.text.trim())
+      .map((t) => `- [${t.completed ? "x" : " "}] ${t.text}`);
+    out.splice(insertAt, 0, ...extra);
+  }
+  // 3) 待办减少 → 移除多余任务行（从后往前删）
+  if (items.length < taskLineIdx.length) {
+    taskLineIdx.slice(items.length).sort((a, b) => b - a).forEach((i) => out.splice(i, 1));
+  }
+  const next = out.join("\n");
+  if (next !== md) markdown.set(next);
+}
+
 export async function addTodo(text: string) {
   if (!currentId || !text.trim()) return;
   todoItems.update((items) => [...items, { text: "", completed: false, order: items.length }]);
@@ -104,6 +151,7 @@ export async function addTodo(text: string) {
     await Native.addTodoItem(currentId, text.trim());
     const { items: fresh } = await Native.getTodoItems(currentId);
     todoItems.set(fresh.map((t, i) => ({ ...t, order: t.order ?? i })));
+    scheduleTodoMarkdownSync();
   } catch (e) {
     todoItems.update((items) => items.slice(0, -1));
     console.error("addTodo failed", e);
@@ -117,6 +165,7 @@ export async function toggleTodo(index: number) {
   );
   try {
     await Native.toggleTodoItem(currentId, index);
+    scheduleTodoMarkdownSync();
   } catch (e) {
     console.error("toggleTodo failed", e);
   }
@@ -127,6 +176,7 @@ export async function updateTodoText(index: number, text: string) {
   todoItems.update((items) => items.map((t, i) => (i === index ? { ...t, text } : t)));
   try {
     await Native.updateTodoItem(currentId, index, text);
+    scheduleTodoMarkdownSync();
   } catch (e) {
     console.error("updateTodo failed", e);
   }
@@ -138,6 +188,7 @@ export async function removeTodo(index: number) {
   todoItems.update((items) => items.filter((_, i) => i !== index));
   try {
     await Native.deleteTodoItem(currentId, index);
+    scheduleTodoMarkdownSync();
   } catch (e) {
     if (removed) todoItems.update((items) => [...items.slice(0, index), removed, ...items.slice(index)]);
     console.error("removeTodo failed", e);
@@ -154,6 +205,7 @@ export async function reorderTodos(from: number, to: number) {
   });
   try {
     await Native.reorderTodoItems(currentId, from, to);
+    scheduleTodoMarkdownSync();
   } catch (e) {
     console.error("reorderTodos failed", e);
   }

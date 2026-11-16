@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -57,6 +59,82 @@ val buildWebFrontend by tasks.registering(Exec::class) {
 
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
     dependsOn(buildWebFrontend)
+}
+
+/**
+ * 模拟器测试 APK：完整 debug 包含 163MB 语音模型 + 四套 ABI，低磁盘 AVD 无法安装。
+ * 该任务在完整包基础上剥离语音模型与非 arm64 ABI，并用 debug keystore 重签，
+ * 输出 build/outputs/apk/emulator/app-emulator-debug.apk。
+ *
+ * 用法：./gradlew :app:emulatorTestApk
+ * 注意：包内无语音模型，语音/模型安装相关用例不可用；组件调试页仍可用。
+ */
+val emulatorTestApk by tasks.registering {
+    group = "verification"
+    description = "Build a slim arm64 debug APK for low-storage Android emulators"
+    dependsOn("assembleDebug")
+    val sdkDir = android.sdkDirectory
+    val fullApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+    val outDir = layout.buildDirectory.dir("outputs/apk/emulator")
+    inputs.file(fullApk)
+    outputs.file(outDir.map { it.file("app-emulator-debug.apk") })
+    doLast {
+        fun run(vararg command: String) {
+            val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            val code = process.waitFor()
+            check(code == 0) { "Command failed ($code): ${command.joinToString(" ")}\n$output" }
+        }
+
+        val apk = fullApk.get().asFile
+        require(apk.isFile) { "debug APK missing: ${apk.absolutePath}" }
+        val out = outDir.get().asFile.apply { mkdirs() }
+        val unsigned = File(out, "app-emulator-unsigned.apk")
+        val aligned = File(out, "app-emulator-aligned.apk")
+        val signed = File(out, "app-emulator-debug.apk")
+        unsigned.delete()
+        aligned.delete()
+        signed.delete()
+        apk.copyTo(unsigned, overwrite = true)
+
+        // 去掉语音模型与非 arm64 ABI（AVD 为 arm64；低磁盘模拟器只装得下瘦身包）
+        run(
+            "zip", "-d", unsigned.absolutePath,
+            "assets/models/*",
+            "lib/x86/*",
+            "lib/x86_64/*",
+            "lib/armeabi-v7a/*",
+        )
+
+        val buildTools = sdkDir.resolve("build-tools")
+            .listFiles()
+            ?.filter { it.isDirectory }
+            ?.maxByOrNull { it.name }
+            ?: error("Android build-tools not found under $sdkDir")
+        run(
+            File(buildTools, "zipalign").absolutePath,
+            "-f", "4", unsigned.absolutePath, aligned.absolutePath,
+        )
+
+        val keystore = File(System.getProperty("user.home"), ".android/debug.keystore")
+        require(keystore.isFile) { "debug keystore not found: ${keystore.absolutePath}" }
+        run(
+            File(buildTools, "apksigner").absolutePath,
+            "sign",
+            "--ks", keystore.absolutePath,
+            "--ks-pass", "pass:android",
+            "--key-pass", "pass:android",
+            "--ks-key-alias", "androiddebugkey",
+            "--out", signed.absolutePath,
+            aligned.absolutePath,
+        )
+
+        unsigned.delete()
+        aligned.delete()
+        logger.lifecycle(
+            "Emulator test APK: ${signed.absolutePath} (${signed.length() / 1024 / 1024} MB)",
+        )
+    }
 }
 
 dependencies {

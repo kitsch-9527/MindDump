@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>UI 重构设计统一方案 · MindDump Design Unification Blueprint</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   本文档自身即按「统一 Token 体系」排版 —— 它是方案的活样例。
+   Token 来源：docs/设计/15-视觉组件开发指导.html §①（唯一基线）。
+   ═══════════════════════════════════════════════════════════════ */
+:root {
+  /* ── 五色语义（15 §①）── */
+  --md-red: #E5484D;
+  --md-orange: #FF9F0A;
+  --md-yellow: #FFD60A;
+  --md-green: #30D158;
+  --md-blue: #0A84FF;
+  --md-accent: #0A84FF;
+
+  /* ── 中性 / 材质（浅色）── */
+  --canvas: #F2F3F5;
+  --surface: #FFFFFF;
+  --surface-2: rgba(255,255,255,.62);
+  --paper: #F5F3EE;
+  --ink: #33363C;
+  --fg: #1C1C1E;
+  --fg2: #555555;
+  --fg3: #8A8A8E;
+  --line: rgba(0,0,0,.08);
+  --line-strong: rgba(0,0,0,.14);
+  --glass-tint-rgb: 250, 250, 252;
+  --glass-stroke: rgba(0,0,0,.10);
+  --glass-shadow: 0 14px 44px rgba(0,0,0,.18);
+  --paper-shadow: 0 1px 3px rgba(80,60,20,.10);
+  --code-bg: rgba(10,132,255,.06);
+
+  /* ── 字阶 ── */
+  --t-titleL: 700 16px/22px;
+  --t-body: 400 14px/20px;
+  --t-bodyInput: 400 15px/22px;
+  --t-micro: 500 10px/14px;
+
+  /* ── 圆角 ── */
+  --r-bubble: 26px;
+  --r-sheet: 22px;
+  --r-card: 16px;
+  --r-paper-card: 12px;
+  --r-pill: 999px;
+
+  /* ── 间距（8pt 栅格）── */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+
+  /* ── 动效 ── */
+  --d-fast: 140ms; --d-medium: 240ms; --d-slow: 320ms;
+  --ease-standard: cubic-bezier(.2,0,0,1);
+  --ease-decelerate: cubic-bezier(.05,.7,.1,1);
+
+  --glass-alpha: .78;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI", Roboto, sans-serif;
+}
+html[data-theme="dark"] { --canvas:#0B0D10; --surface:#14161B; --surface-2:rgba(255,255,255,.055);
+  --paper:#1F232A; --ink:#D7DBE2; --fg:#E9EBEE; --fg2:#9AA0AB; --fg3:#6B7280;
+  --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14);
+  --glass-tint-rgb: 19, 21, 27; --glass-stroke: rgba(255,255,255,.13);
+  --glass-shadow: 0 14px 44px rgba(0,0,0,.45); --paper-shadow: 0 1px 3px rgba(0,0,0,.4);
+  --code-bg: rgba(10,132,255,.12);
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) { --canvas:#0B0D10; --surface:#14161B; --surface-2:rgba(255,255,255,.055);
+    --paper:#1F232A; --ink:#D7DBE2; --fg:#E9EBEE; --fg2:#9AA0AB; --fg3:#6B7280;
+    --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.14);
+    --glass-tint-rgb: 19, 21, 27; --glass-stroke: rgba(255,255,255,.13);
+    --glass-shadow: 0 14px 44px rgba(0,0,0,.45); --paper-shadow: 0 1px 3px rgba(0,0,0,.4);
+    --code-bg: rgba(10,132,255,.12);
+  }
+}
+*,*::before,*::after { box-sizing: border-box; margin:0; padding:0; }
+html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+body {
+  font: var(--t-body); font-family: var(--sans); color: var(--fg);
+  background: var(--canvas); -webkit-font-smoothing: antialiased;
+  transition: background var(--d-slow) var(--ease-standard), color var(--d-slow) var(--ease-standard);
+}
+::selection { background: rgba(10,132,255,.25); }
+
+/* ── 顶栏 ── */
+.topbar {
+  position: fixed; inset: 0 0 auto 0; z-index: 90;
+  display: flex; align-items: center; gap: var(--s3);
+  height: 56px; padding: 0 var(--s5);
+  background: rgb(var(--glass-tint-rgb) / var(--glass-alpha));
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  border-bottom: 1px solid var(--line);
+}
+.topbar .brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; display:flex; align-items:center; gap:10px; }
+.topbar .brand .logo { width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(135deg, var(--md-blue), var(--md-green)); display:inline-flex; align-items:center; justify-content:center; color:#fff; }
+.topbar .meta { font-size: 12px; color: var(--fg3); margin-left: auto; }
+.theme-switch { display:flex; border:1px solid var(--line-strong); border-radius: var(--r-pill); overflow:hidden; }
+.theme-switch button { border:none; background:none; color: var(--fg2); font-size:12px; padding: 5px 12px; cursor:pointer; min-height: 32px; }
+.theme-switch button.on { background: var(--md-accent); color:#fff; }
+
+/* ── 布局 ── */
+.layout { display: grid; grid-template-columns: 216px minmax(0,1fr); gap: var(--s6); max-width: 1180px; margin: 0 auto; padding: 84px var(--s5) 96px; }
+nav.toc { position: sticky; top: 84px; align-self: start; display:flex; flex-direction:column; gap:2px; max-height: calc(100vh - 108px); overflow:auto; }
+nav.toc a { color: var(--fg2); text-decoration:none; font-size:13px; padding: 6px 10px; border-radius: 8px; border-left: 2px solid transparent; }
+nav.toc a:hover { color: var(--fg); background: var(--surface-2); }
+nav.toc a.h2 { font-weight:600; }
+nav.toc a.h3 { padding-left: 22px; font-size:12px; }
+main { min-width: 0; }
+
+section { margin-bottom: 72px; }
+h1 { font-size: 30px; line-height: 1.25; font-weight: 800; letter-spacing: -.3px; margin-bottom: var(--s3); }
+h2 { font-size: 21px; font-weight: 700; margin-bottom: var(--s4); padding-top: var(--s2); display:flex; align-items:center; gap:10px; }
+h2 .no { font-size: 11px; font-weight: 600; color: var(--md-accent); border: 1px solid var(--md-accent); border-radius: var(--r-pill); padding: 2px 9px; letter-spacing: .5px; }
+h3 { font-size: 16px; font-weight: 700; margin: var(--s6) 0 var(--s3); }
+h4 { font-size: 14px; font-weight: 600; margin: var(--s4) 0 var(--s2); color: var(--fg); }
+p { margin-bottom: var(--s3); color: var(--fg2); max-width: 76ch; }
+p strong, li strong { color: var(--fg); }
+ul,ol { margin: 0 0 var(--s3) 1.4em; color: var(--fg2); }
+li { margin-bottom: 5px; }
+a { color: var(--md-accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code { font-family: var(--mono); font-size: 12.5px; background: var(--code-bg); color: var(--fg); border-radius: 5px; padding: 1.5px 6px; }
+pre { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--s4); overflow:auto; margin-bottom: var(--s4); }
+pre code { background: none; padding: 0; font-size: 12px; line-height: 1.65; }
+hr { border: none; border-top: 1px solid var(--line); margin: var(--s6) 0; }
+
+/* ── Hero ── */
+.hero { margin-bottom: 56px; }
+.hero .kicker { font-size: 12px; font-weight:600; letter-spacing: 2px; color: var(--md-accent); margin-bottom: var(--s3); }
+.hero .sub { font-size: 15px; line-height: 1.7; color: var(--fg2); max-width: 70ch; }
+.hero .chips { display:flex; flex-wrap:wrap; gap: var(--s2); margin-top: var(--s4); }
+.stat { background: var(--surface); border:1px solid var(--line); border-radius: var(--r-card); padding: 12px var(--s4); min-width: 128px; }
+.stat .v { font-size: 20px; font-weight: 800; }
+.stat .v.bad { color: var(--md-red); } .stat .v.good { color: var(--md-green); } .stat .v.warn { color: var(--md-orange); }
+.stat .k { font-size: 11px; color: var(--fg3); margin-top: 2px; }
+
+/* ── 表格 ── */
+table { width:100%; border-collapse: collapse; background: var(--surface); border:1px solid var(--line); border-radius: var(--r-card); overflow:hidden; margin-bottom: var(--s4); font-size: 13px; }
+th { text-align:left; font-weight:600; color: var(--fg2); font-size:12px; background: var(--surface-2); }
+th,td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom:none; }
+td code, th code { font-size: 11.5px; }
+.tag { display:inline-block; font-size:10.5px; font-weight:600; border-radius: var(--r-pill); padding: 2px 9px; letter-spacing:.2px; }
+.tag.p0 { background: rgba(229,72,77,.14); color: var(--md-red); }
+.tag.p1 { background: rgba(255,159,10,.16); color: var(--md-orange); }
+.tag.p2 { background: rgba(10,132,255,.14); color: var(--md-blue); }
+.tag.ok { background: rgba(48,209,88,.15); color: var(--md-green); }
+.tag.gap { background: rgba(229,72,77,.14); color: var(--md-red); }
+.tag.part { background: rgba(255,159,10,.16); color: var(--md-orange); }
+.tag.na { background: var(--surface-2); color: var(--fg3); }
+
+/* ── 卡片 / 提示框 ── */
+.card { background: var(--surface); border:1px solid var(--line); border-radius: var(--r-card); padding: var(--s4) var(--s5); margin-bottom: var(--s4); }
+.callout { border-left: 3px solid var(--md-accent); background: rgba(10,132,255,.07); border-radius: 0 var(--r-card) var(--r-card) 0; padding: var(--s3) var(--s4); margin-bottom: var(--s4); font-size: 13.5px; color: var(--fg2); }
+.callout.warn { border-color: var(--md-red); background: rgba(229,72,77,.07); }
+.callout.ok { border-color: var(--md-green); background: rgba(48,209,88,.07); }
+.grid2 { display:grid; grid-template-columns: repeat(auto-fit,minmax(300px,1fr)); gap: var(--s4); }
+.grid3 { display:grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: var(--s3); }
+
+/* ── 色板 ── */
+.swatches { display:grid; grid-template-columns: repeat(auto-fill,minmax(148px,1fr)); gap: var(--s3); margin-bottom: var(--s4); }
+.sw { border-radius: var(--r-card); overflow:hidden; border:1px solid var(--line); background: var(--surface); }
+.sw .chip { height: 64px; }
+.sw .info { padding: 8px 10px 10px; }
+.sw .nm { font-weight:600; font-size:12.5px; }
+.sw .hex { font-family:var(--mono); font-size:11px; color: var(--fg3); }
+.sw .use { font-size:11px; color: var(--fg2); margin-top:2px; }
+
+/* ── Demo 舞台（组件活样例）── */
+.stage { position:relative; border-radius: var(--r-card); border:1px solid var(--line); background:
+  linear-gradient(120deg, rgba(10,132,255,.10), rgba(48,209,88,.10) 45%, rgba(255,159,10,.12));
+  padding: var(--s6) var(--s5); margin-bottom: var(--s4); overflow:hidden; }
+html[data-theme="dark"] .stage { background: linear-gradient(120deg, rgba(10,132,255,.16), rgba(48,209,88,.13) 45%, rgba(255,159,10,.14)); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .stage { background: linear-gradient(120deg, rgba(10,132,255,.16), rgba(48,209,88,.13) 45%, rgba(255,159,10,.14)); } }
+.stage .stage-note { position:absolute; top:10px; right:12px; font-size:10px; color:var(--fg3); letter-spacing:.5px; }
+.demo-row { display:flex; flex-wrap:wrap; align-items:center; gap: var(--s3); }
+.demo-col { display:flex; flex-direction:column; gap: var(--s3); }
+
+/* 玻璃面板（唯一配方：blur 18 + saturate 1.4 + tint@α） */
+.glass { background: rgb(var(--glass-tint-rgb) / var(--glass-alpha));
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--glass-stroke); box-shadow: var(--glass-shadow); }
+
+/* ── 组件样例：按钮三级 ── */
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; border:none; cursor:pointer;
+  font: 600 14px/1 var(--sans); border-radius: var(--r-pill); min-height: 36px; padding: 0 18px;
+  transition: transform var(--d-fast) var(--ease-standard), filter var(--d-fast) var(--ease-standard); -webkit-tap-highlight-color: transparent; }
+.btn:active { transform: scale(.96); }
+.btn.primary { background: var(--md-accent); color:#fff; }
+.btn.ghost { background: transparent; color: var(--md-accent); }
+.btn.outline { background: transparent; color: var(--fg); border: 1px solid var(--line-strong); }
+.btn.destructive { background: transparent; color: var(--md-red); border:1px solid rgba(229,72,77,.4); }
+
+/* ── 组件样例：TypeChip / FilterChip ── */
+.typechip { width:34px; height:34px; border-radius:50%; border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; position:relative; background: var(--surface-2); }
+.typechip .dot { width:24px; height:24px; border-radius:50%; }
+.typechip.sel { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px currentColor; }
+.filterchip { display:inline-flex; align-items:center; gap:7px; min-height:44px; padding: 0 16px; border-radius: var(--r-pill);
+  border:1px solid var(--line-strong); background: var(--surface-2); color: var(--fg); font-size:13px; cursor:pointer; }
+.filterchip .dot { width:7px; height:7px; border-radius:50%; }
+.filterchip.sel { border-color: var(--md-accent); box-shadow: inset 0 0 0 1px var(--md-accent); font-weight:600; }
+
+/* ── 组件样例：CapsuleRow 彩环泡 ── */
+.capsule-row { display:flex; align-items:center; gap:10px; min-height:36px; padding: 0 14px; border-radius: var(--r-pill);
+  background: rgb(var(--glass-tint-rgb) / var(--glass-alpha));
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  border:1px solid var(--glass-stroke); }
+.capsule-row .ring { width:12px; height:12px; border-radius:50%; border:2.5px solid var(--c); flex:none; }
+.capsule-row .tx { font-size:13px; color: var(--fg); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.capsule-row .tm { font-size:10px; color: var(--fg3); margin-left:auto; flex:none; }
+
+/* ── 组件样例：玻璃内容卡 ── */
+.gcard { border-radius: var(--r-card); background: rgb(var(--glass-tint-rgb) / var(--glass-alpha));
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  border:1px solid var(--glass-stroke); box-shadow: var(--glass-shadow); padding: var(--s4); position:relative; }
+.gcard .stripe { position:absolute; left:0; top:12px; bottom:12px; width:4px; border-radius: 0 4px 4px 0; background: var(--c); }
+.gcard .meta { display:flex; align-items:center; gap:8px; font-size:11px; color: var(--fg3); margin-top:8px; }
+.badge { font-size:10px; font-weight:600; color:#fff; background: var(--c); border-radius: var(--r-pill); padding: 2px 8px; }
+.badge.on-glass { color: var(--c); background: transparent; border: 1px solid var(--c); }
+
+/* ── 组件样例：纸卡 ── */
+.paper-card { border-radius: var(--r-paper-card); background: var(--paper); color: var(--ink);
+  border: 1px solid rgba(128,132,140,.14); box-shadow: var(--paper-shadow); padding: var(--s4); position: relative; }
+.paper-card .ruled { background-image: linear-gradient(to bottom, transparent calc(100% - 1px), var(--ruled-line, rgba(0,0,0,.075)) 0);
+  background-size: 100% 28px; font: var(--t-bodyInput); line-height: 28px; }
+html[data-theme="dark"] .paper-card { --ruled-line: rgba(255,255,255,.08); }
+@media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .paper-card { --ruled-line: rgba(255,255,255,.08); } }
+.paper-card h5 { font-size:14px; font-weight:700; margin-bottom:6px; }
+.paper-card .meta { font-size:11px; color: var(--fg3); margin-top:8px; display:flex; gap:8px; align-items:center; }
+.paper-check { display:flex; align-items:flex-start; gap:10px; line-height:28px; }
+.paper-check input { width:18px; height:18px; margin-top:5px; accent-color: var(--md-orange); }
+
+/* ── 组件样例：AudioPill ── */
+.audio-pill { display:inline-flex; align-items:center; gap:8px; border-radius: var(--r-pill); padding: 7px 14px;
+  background: rgba(255,159,10,.16); border:1px solid rgba(255,159,10,.35); font-size:12px; color: var(--fg); cursor:pointer; }
+.wave-mini { display:flex; align-items:flex-end; gap:2px; height:12px; }
+.wave-mini i { width:2px; background: var(--md-orange); border-radius:1px; }
+
+/* ── 组件样例：输入泡 ── */
+.bubble { width:min(420px,100%); margin:0 auto; border-radius: var(--r-bubble); padding: var(--s4) var(--s5);
+  background: rgb(var(--glass-tint-rgb) / var(--glass-alpha));
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  border:1px solid var(--glass-stroke); box-shadow: var(--glass-shadow); }
+.bubble .status { display:flex; align-items:center; gap:8px; height: 24px; font-size:13px; font-weight:700; color: var(--fg); }
+.bubble .rec-dot { width:8px; height:8px; border-radius:50%; background: var(--md-red); animation: pulse 1.1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity:.35; } }
+.bubble .partial { font: var(--t-bodyInput); color: var(--fg); margin: 8px 0 12px; }
+.bubble .actions { display:flex; align-items:center; gap: var(--s3); }
+.bubble .grow { margin-left:auto; }
+.wave-live { display:flex; align-items:center; gap:2px; height:18px; }
+.wave-live i { width:3px; border-radius:1.5px; background: var(--md-blue); animation: wl 1s ease-in-out infinite; }
+@keyframes wl { 0%,100% { height:5px; } 50% { height:18px; } }
+@media (prefers-reduced-motion: reduce) { .bubble .rec-dot, .wave-live i { animation:none; } }
+
+/* ── EdgeHandle ── */
+.edge-handle { width:24px; border-radius: 13px 0 0 13px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+  background: rgb(var(--glass-tint-rgb) / .85);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  border:1px solid var(--glass-stroke); border-right:none; padding: 10px 0; }
+.edge-handle .grip { width:3px; height:16px; border-radius:2px; background: var(--fg2); }
+.edge-handle .cnt { min-width:16px; text-align:center; font-size:10px; font-weight:700; color:#fff; background: var(--md-accent); border-radius: var(--r-pill); padding:1px 4px; }
+
+/* ── AiSummaryCard ── */
+.ai-card { border-radius:14px; border:1px solid rgba(10,132,255,.45); background: rgba(10,132,255,.10); padding: var(--s4); }
+.ai-card .hd { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; color: var(--md-blue); margin-bottom:10px; }
+.ai-card .sec { font-size:11px; font-weight:600; color: var(--fg2); margin:10px 0 4px; letter-spacing:.5px; }
+.ai-card li { font-size:13px; color: var(--fg); margin-bottom:4px; }
+
+/* ── 图标 ── */
+.icon { width:22px; height:22px; fill: currentColor; flex:none; }
+.icon.sm { width:16px; height:16px; }
+.icon-grid { display:grid; grid-template-columns: repeat(auto-fill,minmax(84px,1fr)); gap: var(--s3); }
+.icon-cell { display:flex; flex-direction:column; align-items:center; gap:6px; padding: 12px 6px; border:1px solid var(--line); border-radius: var(--r-card); background: var(--surface); color: var(--fg2); font-size:11px; }
+
+/* ── Wireframe ── */
+.wire { font-family: var(--mono); font-size: 11.5px; line-height: 1.5; background: var(--surface); border:1px solid var(--line); border-radius: var(--r-card); padding: var(--s4); overflow:auto; color: var(--fg2); margin-bottom: var(--s4); }
+.wire b { color: var(--md-accent); font-weight:600; }
+
+/* ── 进度/路线图 ── */
+.phase { border-left: 2px solid var(--line-strong); padding: 2px 0 18px 20px; position:relative; margin-left: 8px; }
+.phase::before { content:""; position:absolute; left:-7px; top:2px; width:12px; height:12px; border-radius:50%; background: var(--md-accent); border: 2px solid var(--canvas); }
+.phase.done::before { background: var(--md-green); }
+.phase h4 { margin: 0 0 6px; font-size:14px; }
+.phase p, .phase li { font-size:13px; }
+.phase ul { margin-bottom: 0; }
+
+footer { color: var(--fg3); font-size: 12px; text-align:center; padding: var(--s6); border-top: 1px solid var(--line); }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; padding: 76px var(--s4) 64px; }
+  nav.toc { position: static; flex-direction: row; flex-wrap: wrap; max-height:none; margin-bottom: var(--s5); }
+  nav.toc a.h3 { display:none; }
+  h1 { font-size: 24px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand"><span class="logo"><svg class="icon sm" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg></span>MindDump · UI 重构设计统一方案</span>
+  <span class="meta">v1.0 · 2026-11-13 · 基线：15 号 / 12 号 / 13 号</span>
+  <div class="theme-switch" role="group" aria-label="演示底座切换">
+    <button id="th-auto" class="on">跟随系统</button>
+    <button id="th-light">浅色</button>
+    <button id="th-dark">深色</button>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="目录">
+  <a class="h2" href="#s0">0 · 摘要</a>
+  <a class="h2" href="#s1">1 · 现状调研</a>
+  <a class="h3" href="#s1-arch">1.1 双世界架构</a>
+  <a class="h3" href="#s1-inv">1.2 页面与组件盘点</a>
+  <a class="h3" href="#s1-mig">1.3 迁移状态</a>
+  <a class="h2" href="#s2">2 · 问题诊断</a>
+  <a class="h3" href="#s2-t">2.1 六大病灶</a>
+  <a class="h3" href="#s2-e">2.2 可用性硬伤清单</a>
+  <a class="h2" href="#s3">3 · 重构总纲</a>
+  <a class="h3" href="#s3-p">3.1 设计原则</a>
+  <a class="h3" href="#s3-m">3.2 材质判定与载体分工</a>
+  <a class="h2" href="#s4">4 · Token 体系</a>
+  <a class="h3" href="#s4-color">4.1 色彩</a>
+  <a class="h3" href="#s4-neutral">4.2 中性与材质</a>
+  <a class="h3" href="#s4-type">4.3 字阶 / 圆角 / 间距</a>
+  <a class="h3" href="#s4-motion">4.4 动效 / 触控 / 触觉</a>
+  <a class="h2" href="#s5">5 · 组件规范</a>
+  <a class="h2" href="#s6">6 · 页面重构方案</a>
+  <a class="h3" href="#p-home">Home</a>
+  <a class="h3" href="#p-capture">Capture</a>
+  <a class="h3" href="#p-editor">Editor</a>
+  <a class="h3" href="#p-settings">Settings</a>
+  <a class="h3" href="#p-trash">Trash</a>
+  <a class="h3" href="#p-overlay">原生悬浮三面</a>
+  <a class="h2" href="#s7">7 · 技术实施</a>
+  <a class="h2" href="#s8">8 · 路线图与验收</a>
+  <a class="h2" href="#s9">9 · 附录</a>
+</nav>
+
+<main>
+
+<!-- ═════════ 0 摘要 ═════════ -->
+<section class="hero" id="s0">
+  <div class="kicker">DESIGN UNIFICATION BLUEPRINT · v1.0 · 2026-11-13</div>
+  <h1>UI 重构设计统一方案</h1>
+  <p class="sub">本方案基于对 <strong>docs/设计/ 文档集（00–19）</strong>、<strong>ui-审计报告（117 项判定）</strong>、<strong>anzhuo-原生面清单（11 面）</strong>与 <strong>SPA / 原生全部 UI 源码</strong>的调研，回答一个问题：<strong>如何把「三套并行样式系统 + 各自为政的组件」收敛为一套 Token 驱动、双材质、全页面统一的设计体系</strong>。本文档自身即按该体系排版 —— 文中的组件样例全部由方案中的 Token 驱动，可直接作为实现参照。</p>
+  <div class="chips">
+    <div class="stat"><div class="v bad">3 套</div><div class="k">并行色彩体系（SPA / 原生模板紫 / 悬浮层旧 v1）</div></div>
+    <div class="stat"><div class="v bad">55 GAP</div><div class="k">SPA 审计 117 判定中的偏离项</div></div>
+    <div class="stat"><div class="v bad">0 实现</div><div class="k">把手 / 胶囊浮层 / 全屏便签 / PostureBus</div></div>
+    <div class="stat"><div class="v warn">6 处</div><div class="k">emoji 上屏（规范禁止）</div></div>
+    <div class="stat"><div class="v good">15 号</div><div class="k">视觉唯一基线已定稿（直接对齐，不新造）</div></div>
+  </div>
+  <div class="callout ok" style="margin-top:20px">
+    <strong>结论先行</strong>：设计意图（15 号基线）是完整且可执行的，问题全部出在 <strong>落地层没有 Token 单源</strong>。重构不需要新发明视觉语言，需要的是：<strong>① 一份双侧（CSS ↔ Kotlin）一一对应的 Token 层；② 按材质判定表重建 8 组基础组件；③ 逐页替换并接入玻璃/纸面/深色模式</strong>。实施分 5 个批次、约 3–4 周量，全部收拢在 §8 路线图。
+  </div>
+</section>
+
+<!-- ═════════ 1 现状调研 ═════════ -->
+<section id="s1">
+  <h2><span class="no">01</span>现状调研</h2>
+
+  <h3>1.0 产品与设计意图基线</h3>
+  <p>MindDump（暗琢）=「任何界面、任何时刻，一键留住闪念」。核心闭环：音量键触发 → 离线语音/键盘录入 → 五色语义胶囊（<span style="color:var(--md-red)">RED 重要</span> / <span style="color:var(--md-orange)">ORANGE 待办</span> / <span style="color:var(--md-yellow)">YELLOW 灵感</span> / <span style="color:var(--md-green)">GREEN 会议</span> / <span style="color:var(--md-blue)">BLUE 笔记</span>）→ 三大交互回看（输入泡 / 全屏便签 / 胶囊浮层）。设计总纲（12 号，已确认）定调 <strong>「胶囊玻璃」+ 纸面双材质</strong>，视觉唯一基线为 15 号（Token 取值、8 组组件、动效/触觉参数、Kotlin 接入入口均已定稿）。</p>
+
+  <h3 id="s1-arch">1.1 双世界架构（现状）</h3>
+  <pre class="wire">
+┌─────────────────────────── Android App（targetSdk 36, Kotlin 2.1 / Hilt）──────────────────────────┐
+│                                                                                                    │
+│  <b>世界 B · App 内界面（新，迁移已完成 M-M3）</b>              <b>世界 A · 原生悬浮层（旧，未接基线）</b>            │
+│  MainActivity → MindDumpWebView                            FlashNoteOverlayActivity (337 行)          │
+│   └─ WebViewAssetLoader (https://appassets…)                └─ FlashNoteOverlayContent (477 行)         │
+│       └─ Svelte SPA（app/src/web，Vite 构建 → assets/web）      材质: 不透明 M3 Surface ✗                  │
+│           ├─ routes: Home/Capture/Editor/Settings/Trash       色彩: 模板紫 colorScheme ✗                │
+│           ├─ 组件: 9 个 .svelte + capsule-types.css            波形: 自绘折线 ✗（基线=柱状）              │
+│           ├─ 编辑器: vditor 3.10.4（SiyuanEditor.svelte）      触觉: Vibrator 直调 ✗                    │
+│           └─ 桥: MindDumpWebBridge.rpc (v2 ✅) ↔ native.ts                                                │
+│                                                                                                    │
+│  <b>已迁入未接线</b>: MindDumpGlass(Haze) / Haptics / PostureBus / PaperTokens — service 悬浮层均未消费      │
+│  <b>0 实现</b>: EdgeHandle 把手 / CapsuleFloat 浮层 / PaperNotes 全屏便签（三大交互之二、三全缺）             │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘</pre>
+  <p>载体分工（12 号 §五决策 D1–D5，已确认）：<strong>悬浮层 = 原生 Compose</strong>（冷启动 &lt;100ms，P1 原则）；<strong>App 内 = SPA</strong>（完整编辑器 + 设置）。这一分工本身合理，重构<strong>不改变载体架构</strong>，只统一两者消费的 Token 与组件语言。</p>
+
+  <h3 id="s1-inv">1.2 页面与组件盘点</h3>
+  <table>
+    <tr><th>层</th><th>页面 / 组件</th><th>载体文件</th><th>行数</th><th>现状判定</th></tr>
+    <tr><td rowspan="5">SPA 路由</td><td>Home 列表</td><td><code>app/src/web/src/routes/Home.svelte</code></td><td>140</td><td><span class="tag part">结构对 / 样式偏</span> 顶栏棕色实底、emoji 图标、无限宽</td></tr>
+    <tr><td>Capture 快速录入</td><td><code>routes/Capture.svelte</code></td><td>65</td><td><span class="tag part">fallback 形态</span> 非玻璃、无语音占位</td></tr>
+    <tr><td>Editor 编辑器</td><td><code>routes/Editor.svelte</code> + <code>components/SiyuanEditor.svelte</code></td><td>156</td><td><span class="tag part">vditor 已换装</span> 样式未映射基线 token</td></tr>
+    <tr><td>Settings 设置</td><td><code>routes/Settings.svelte</code></td><td>280</td><td><span class="tag gap">功能缺</span> 无 glassAlpha 滑块 / 无主题项</td></tr>
+    <tr><td>Trash 回收站</td><td><code>routes/Trash.svelte</code></td><td>161</td><td><span class="tag gap">危险</span> 彻底删除无二次确认</td></tr>
+    <tr><td rowspan="4">SPA 组件</td><td>CapsuleCard / CapsuleList / TypePicker / SearchBar</td><td><code>components/*.svelte</code></td><td>263</td><td><span class="tag gap">语言分裂</span> 英文色名 chip、整块类型色填充、无圆角 token</td></tr>
+    <tr><td>TodoSection / EditorToolbar / AttachmentTray / QuickInputBar</td><td><code>components/*.svelte</code></td><td>296</td><td><span class="tag gap">规格缺</span> HTML5 拖拽触屏失效、AudioPill 缺、实底非玻璃</td></tr>
+    <tr><td>Token 层</td><td><code>styles/capsule-types.css</code></td><td>115</td><td><span class="tag part">P0 已纠偏</span> 五色四顺一偏，accent 仍棕、无字阶/圆角/玻璃/深色 token</td></tr>
+    <tr><td>桥接契约</td><td><code>bridge/native.ts</code> ↔ <code>MindDumpWebBridge.kt</code></td><td>—</td><td><span class="tag ok">rpc v2 已通</span> 缺 glassAlpha / theme 字段</td></tr>
+    <tr><td rowspan="3">原生面</td><td>悬浮输入泡（交互一）</td><td><code>service/.../FlashNoteOverlayContent.kt</code></td><td>477</td><td><span class="tag gap">全面偏离</span> 见原生面清单 N1-1~13</td></tr>
+    <tr><td>把手 / 胶囊浮层 / 全屏便签（交互二·三）</td><td>—</td><td>0</td><td><span class="tag gap">0 实现</span> N2/N3/N4</td></tr>
+    <tr><td>通知 / 瓷贴 / 宿主主题</td><td><code>service/TriggerNotificationEntry.kt</code> 等</td><td>—</td><td><span class="tag gap">无品牌</span> 系统图标；<b>Theme.kt 仍是模板紫 + dynamicColor</b></td></tr>
+  </table>
+
+  <h3 id="s1-mig">1.3 迁移状态（migration-nov-design 分支）</h3>
+  <table>
+    <tr><th>里程碑</th><th>内容</th><th>状态</th><th>证据</th></tr>
+    <tr><td>M-M1</td><td>全仓编译绿（APK 312MB）</td><td><span class="tag ok">✅</span></td><td>docs/管理/00-迁移进度追踪.md 执行记录</td></tr>
+    <tr><td>M-M2</td><td>单测绿 50/50（含 FSM 9 例）</td><td><span class="tag ok">✅</span></td><td>同上</td></tr>
+    <tr><td>M-M3</td><td>模拟器基本流绿（安装/保存/列表/编辑器/设置/回收站/分享）</td><td><span class="tag ok">✅</span></td><td>Pixel 6a 实测，截图归档</td></tr>
+    <tr><td>M-M4</td><td>Find N2 真机回归 15 项</td><td><span class="tag part">⏳</span></td><td>待执行</td></tr>
+    <tr><td>已落地</td><td>Bridge rpc v2（<code>MindDumpWebBridge.kt:166</code>）· AssetLoader https 源 · viewport-fit=cover · P0 token 纠偏（YELLOW 紫→黄等）· 死按钮消除 · vditor 锁 3.10.4</td><td><span class="tag ok">✅</span></td><td>源码核实 2026-11-13</td></tr>
+  </table>
+  <div class="callout"><strong>调研结论</strong>：迁移层（编译/桥/构建/编辑器）已基本走通，<strong>UI 一致性层完全没走</strong> —— 这正是「组件设计不统一、无法正常使用」的根因所在。重构窗口就在 M-M4 之前，现在动手成本最低。</div>
+</section>
+
+<!-- ═════════ 2 问题诊断 ═════════ -->
+<section id="s2">
+  <h2><span class="no">02</span>问题诊断：不统一与不可用的根因</h2>
+
+  <h3 id="s2-t">2.1 六大病灶</h3>
+
+  <div class="card">
+    <h4 style="margin-top:0">病灶 ① · Token 层残缺 —— 三套并行色彩体系 <span class="tag p0">P0 根因</span></h4>
+    <p>同一时刻，仓库里存在三套互不兼容的颜色真相：</p>
+    <table>
+      <tr><th>体系</th><th>位置</th><th>accent</th><th>灵感色</th><th>画布</th></tr>
+      <tr><td>SPA token（P0 纠偏后）</td><td><code>capsule-types.css:15,2,21</code></td><td><b style="color:#5D4D43">■ #5D4D43 棕</b>（应为蓝）</td><td style="color:var(--md-yellow)">■ #FFD60A ✓</td><td>#FDFBF7 旧纸白（应 #F2F3F5）</td></tr>
+      <tr><td>原生宿主主题</td><td><code>app/.../theme/Color.kt:5-11</code> + <code>Theme.kt</code></td><td><b style="color:#6650a4">■ 模板紫</b> + dynamicColor 随机取色</td><td>—</td><td>M3 默认</td></tr>
+      <tr><td>悬浮层旧 v1 语义</td><td><code>FlashNoteOverlayContent.kt:60-74</code></td><td>—</td><td><b style="color:#9B59B6">■ #9B59B6 紫</b>（INSPIRATION）</td><td>—</td></tr>
+    </table>
+    <p>后果：<strong>同一条胶囊在悬浮层显示「灵感·紫色」，在 Home 列表显示「灵感·黄色」</strong>（N-11 双轨分裂）；开启 App 的原生设置页时用户看到的是模板紫。五色中 RED 仍偏离基线（<code>#FF453A</code> ≠ <code>#E5484D</code>）。此外全站<strong>无字阶 / 圆角 / 玻璃 / 深色 token</strong>：SPA 裸值圆角 6/8/12/16/20px 五档混用；原生 sheet 20dp、输入框 14dp、图标钮 10dp 各自为政。</p>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">病灶 ② · 材质双轨脱节 —— 玻璃体系「原生有配方、无人消费」</h4>
+    <p>基线玻璃配方（15 §②：blur 18 + saturate 1.4 + tint@α 0.30–1.00 默认 0.78 + 描边 + 大投影）在原生侧已有正确实现 <code>MindDumpGlass.kt</code>（59 行，含全局 alpha 单源、把手恒 0.85），但：</p>
+    <ul>
+      <li><strong>悬浮层没用它</strong>：<code>FlashNoteOverlayContent.kt:104-109</code> 是不透明 <code>Surface(shadowElevation=8dp)</code>；</li>
+      <li><strong>SPA 没有对应物</strong>：QuickInputBar 是 16px 圆角实底 <code>--md-paper</code>（QI-1），全站无玻璃 token；</li>
+      <li><strong>设置链路断</strong>：桥 <code>AppSettingsJson</code> 无 <code>glassAlpha</code> 字段 → 15 §② 要求的「透明度滑块全局实时生效」整条链不存在。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">病灶 ③ · 组件语言分裂 —— 同一组件在两世界长得不一样</h4>
+    <table>
+      <tr><th>组件</th><th>基线规格（15 §④）</th><th>SPA 现状</th><th>原生现状</th></tr>
+      <tr><td>类型选择</td><td>TypeChip 圆形 24/34dp + 选中描边；FilterChip 中文语义名 + 7dp 色点；<b>色名不上 UI</b></td><td>整块类型色填充 chip + <b>英文色名 RED/ORANGE 直接上屏</b>（CP-1/2）</td><td>自绘 8dp 色点 + 独立 label，触控 32dp（N1-4）</td></tr>
+      <tr><td>波形</td><td>WaveformView 唯一入口，柱状 3dp/2dp，色=类型色</td><td>无（Settings 用 4px 宽度条，ST-6）</td><td>自绘 Canvas <b>折线</b>（N1-5）</td></tr>
+      <tr><td>按钮</td><td>三级：primary pill / ghost / outline（+destructive）</td><td>accent 体系分裂：FAB 棕、Done 蓝、radius 8px 裸值</td><td>M3 默认按钮</td></tr>
+      <tr><td>图标</td><td>单色线性 SVG，16/20/24dp，<b>禁止 emoji 上屏</b></td><td><b>6 处 emoji</b>（🗑 ⚙ 📎 🎙 🎤 📄）</td><td>通知用 <code>ic_dialog_info</code> 系统图标（N5-1）</td></tr>
+      <tr><td>触控</td><td>≥44dp（<code>--md-touch-min</code> 已定义）</td><td>定义后全站仅 1 处使用，10+ 处命中 24–34px</td><td>图标钮 36dp、删除钮 20dp（N1-10）</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">病灶 ④ · 三大交互的形态缺口 —— 核心产品体验 0 实现</h4>
+    <p>12 号定义的三大交互中，<strong>交互二（全屏便签）与交互三（胶囊浮层）合计 0 行代码</strong>；交互一的悬浮泡虽有实现但材质/动效/触觉全面未接基线（N1-1~13）；边缘把手（三交互总入口，含三手势语义）0 实现。App 内 SPA 的 Capture 页只是 fallback 形态，非玻璃材质、无语音入口占位。</p>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">病灶 ⑤ · 平台适配缺位 —— Android 15 edge-to-edge 将引爆存量缺陷</h4>
+    <ul>
+      <li>targetSdk 36 在 Android 15+ <strong>强制 edge-to-edge</strong>；MainActivity / MindDumpWebView <strong>零 insets 处理</strong>（N9-1）→ WebView 内容将顶入状态栏/手势条；</li>
+      <li>SPA 侧 Editor/Capture 内容区无底部 inset（E-8/C-5）→ 手势条设备上附件托盘/待办区被遮；</li>
+      <li>四姿态适配（16 号折叠屏矩阵）全缺，阻塞源 PostureBus 已迁入（152 行）但<strong>无人订阅</strong>；</li>
+      <li>深色模式：SPA 全站无 <code>prefers-color-scheme</code> 分支 → 深色系统下整屏亮白（T-8）。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">病灶 ⑥ · 可访问性系统性缺失</h4>
+    <ul>
+      <li>文字对比度：次要文字 3.3:1 / 弱化文字 2.6:1，均低于 AA 4.5:1（T-13）；类型徽标白字叠类型底 2.9–3.7:1；</li>
+      <li>TypePicker 无选中态语义（无 aria-pressed），Settings 三个滑块无 label 关联（ST-4）；</li>
+      <li>动效：输入泡出现、卡片 stagger、保存「长出来」反馈全缺；无 <code>prefers-reduced-motion</code> 处理。</li>
+    </ul>
+  </div>
+
+  <h3 id="s2-e">2.2 可用性硬伤清单（「无法正常使用」的直接证据）</h3>
+  <table>
+    <tr><th>#</th><th>问题</th><th>证据</th><th>级</th><th>状态</th></tr>
+    <tr><td>1</td><td>工具栏 Bold 死按钮（dispatch 无人监听）</td><td><code>Editor.svelte:100-105</code> ↔ <code>EditorToolbar.svelte:13</code></td><td><span class="tag p0">P0</span></td><td><span class="tag ok">已修（commit fda80857）</span></td></tr>
+    <tr><td>2</td><td>待办排序用 HTML5 draggable —— Android WebView 触屏不触发 dragstart，<b>移动端排序实际失效</b></td><td><code>TodoSection.svelte:32-35</code>（TD-2）</td><td><span class="tag p1">P1</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>3</td><td>回收站「彻底删除」无二次确认（不可逆）</td><td><code>Trash.svelte:91</code>（TR-2）</td><td><span class="tag p1">P1</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>4</td><td>卡片预览正则 <code>/[*#\-\d.]/g</code> 连数字一起删：「3点开会」→「点开会」</td><td><code>CapsuleCard.svelte:17</code>（CC-2）</td><td><span class="tag p1">P1</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>5</td><td>类型筛选 chip 显示英文色名（RED/ORANGE），规范明令禁止</td><td><code>CapsuleTypePicker.svelte:21-23</code>（CP-1）</td><td><span class="tag p1">P1</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>6</td><td>设置页无玻璃透明度滑块（基线 15 §② 核心交互，桥无字段）</td><td><code>Settings.svelte</code> 全文（ST-1）</td><td><span class="tag p1">P1</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>7</td><td>悬浮层保存反馈 = 系统 Toast「已保存」（应为胶囊「长出来」动效 + SUCCESS 触觉）</td><td><code>FlashNoteOverlayActivity.kt:204</code>（N1-8）</td><td><span class="tag p1">P1</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>8</td><td>10+ 触控目标 &lt;44dp（返回钮约 24×20px、删除钮 20px…）</td><td>审计 H-4/C-4/TD-3/AT-4 等</td><td><span class="tag p1">P1</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>9</td><td>edge-to-edge insets 全链路（原生容器 + SPA 内容区）未适配</td><td>N9-1 / E-8 / C-5</td><td><span class="tag p0">P0</span></td><td><span class="tag gap">未修</span></td></tr>
+    <tr><td>10</td><td>文案中英混杂（"Loading…" / "Capsule not found." / "Tasks"）</td><td>审计 E-9/TR-6/TD-5 等</td><td><span class="tag p2">P2</span></td><td><span class="tag gap">未修</span></td></tr>
+  </table>
+</section>
+
+<!-- ═════════ 3 重构总纲 ═════════ -->
+<section id="s3">
+  <h2><span class="no">03</span>重构总纲</h2>
+
+  <h3 id="s3-p">3.1 设计原则（沿 12 号五基调，重构期的裁决规则）</h3>
+  <div class="grid2">
+    <div class="card" style="margin-bottom:0"><h4 style="margin-top:0">P1 捕获无感</h4><p style="margin:0">悬浮层必须原生、冷启动 &lt;100ms；SPA 只承担键盘/全屏场景。<b>重构动作不得引入任何首帧延迟</b>（token 层用纯 CSS 变量，零运行时成本）。</p></div>
+    <div class="card" style="margin-bottom:0"><h4 style="margin-top:0">P2 工具退后，内容向前</h4><p style="margin:0">玻璃面半透明可调、文字层恒 100%。<b>任何 token 替换不得让可读性倒退</b>（对比度 AA 是硬门禁）。</p></div>
+    <div class="card" style="margin-bottom:0"><h4 style="margin-top:0">P3 一颗胶囊 = 一个念头</h4><p style="margin:0">五色语义是分类语言。<b>颜色只出现在色条/色点/彩环/徽标/把手描边，不做整卡填充</b>；类型语义全仓单源（消灭 N-11 双轨）。</p></div>
+    <div class="card" style="margin-bottom:0"><h4 style="margin-top:0">P4 身体记忆</h4><p style="margin:0">触觉五语义收口 <code>Haptics.kt</code>；触控 ≥44dp 是组件规格而非建议。<b>视觉只是辅助</b>——动效时长全部 ≤250ms（生长 ≤400ms）。</p></div>
+  </div>
+
+  <h3 id="s3-m">3.2 材质判定表（写任何组件前先查这张表）</h3>
+  <table>
+    <tr><th>材质</th><th>配方</th><th>适用面</th><th>透明度</th></tr>
+    <tr><td><b>玻璃</b><br><code>MindDumpGlassStyle</code> / CSS <code>.glass</code></td>
+        <td>tint rgb(250,250,252)·浅 / rgb(19,21,27)·深 @α<br>blur 18 + saturate 1.4<br>描边 black@10%·浅 / white@13%·深<br>投影 0 14 44 black@45%</td>
+        <td>胶囊输入泡（含 mini 条）· 胶囊浮层面板 · 会议详情面 · 边缘把手 · SPA QuickInputBar（新增玻璃化）</td>
+        <td>α = 全局滑块 0.30–1.00，默认 0.78；<b>把手恒 0.85</b></td></tr>
+    <tr><td><b>纸面</b><br><code>PaperTokens</code> / CSS <code>.paper-card</code></td>
+        <td>纸 #F5F3EE·浅 / #1F232A·深<br>墨 #33363C·浅 / #D7DBE2·深<br>横线 ink@7.5% / white@8%，步进 28dp<br>投影 0 1 3 rgba(80,60,20,.1)</td>
+        <td>全屏便签列表与详情 · PaperCard / PaperChecklist / AudioPill · SPA Editor 正文卡（vditor 内容面）</td>
+        <td><b>近不透明，不接滑块</b>（P2 例外层）</td></tr>
+    <tr><td><b>内容面</b></td><td>玻璃面之上再提亮一档<br>white 6% / black 5% 叠加</td><td>玻璃面板内的卡片、行条目</td><td>文字恒 100%</td></tr>
+  </table>
+  <div class="callout"><strong>载体分工不变</strong>（12 号 D1–D5）：悬浮层=原生 Compose（快），App 内=SPA（全）。重构只统一两世界消费的 Token 与组件规格，<strong>不引入新框架、不做「SPA 全原生」或「全 WebView」的架构摇摆</strong>。</div>
+
+  <h3>3.3 统一策略：一个 Token 单源，两个消费端</h3>
+  <pre class="wire">
+                 <b>Token 单源（人写一份）</b>
+   docs/设计/15 号 §① 取值表（唯一真相，本文档 §4 即其完整快照）
+                          │
+          ┌───────────────┴────────────────┐
+          ▼                                ▼
+  <b>CSS 变量层</b>（人写，115 行）            <b>Kotlin Token 层</b>（人写，约 90 行）
+  styles/tokens.css                    ui/theme/MindDumpTokens.kt
+  （替换 capsule-types.css :root）      （替换 Color.kt 模板紫；Theme.kt 映射 colorScheme）
+          │                                │
+          ▼                                ▼
+  SPA 9 组件 + 5 路由（全部只准       原生悬浮层 / 未来设置页 / 把手 / 浮层
+  引用 var(--md-*)，禁裸值）          （只准引用 MindDumpTokens.*，禁 colorScheme 猜色）
+          │                                │
+          └──────── 桥 glassAlpha/theme 字段（设置页滑块 → 两端热生效）────────┘</pre>
+  <p>约束规则：① 两端取值逐项相等（§4 表格即对照单）；② 新组件先查材质判定表再查 token 表，<strong>出现表外魔法值 = 审计 GAP</strong>；③ 颜色语义字符串（RED/ORANGE/…）只存在于 <code>core/.../CapsuleType</code> 一处，UI 侧一律显示中文语义名（重要/待办/灵感/会议/笔记）。</p>
+</section>
+
+<!-- ═════════ 4 Token 体系 ═════════ -->
+<section id="s4">
+  <h2><span class="no">04</span>Design Token 体系（唯一真相源 · 完整取值）</h2>
+  <p>以下全部取值与 15 号 §① 一致（本页即按它渲染）。命名规则：CSS <code>--md-*</code>；Kotlin <code>MindDumpTokens.</code> 前缀；两端一一对应。</p>
+
+  <h3 id="s4-color">4.1 五色语义（胶囊类型）</h3>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#E5484D"></div><div class="info"><div class="nm">RED · 重要</div><div class="hex">#E5484D</div><div class="use">紧急必须记住</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FF9F0A"></div><div class="info"><div class="nm">ORANGE · 待办</div><div class="hex">#FF9F0A</div><div class="use">唯一可挂待办的类型</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FFD60A"></div><div class="info"><div class="nm">YELLOW · 灵感</div><div class="hex">#FFD60A</div><div class="use">一闪而过的想法</div></div></div>
+    <div class="sw"><div class="chip" style="background:#30D158"></div><div class="info"><div class="nm">GREEN · 会议</div><div class="hex">#30D158</div><div class="use">长语音会议 + AI 总结</div></div></div>
+    <div class="sw"><div class="chip" style="background:#0A84FF"></div><div class="info"><div class="nm">BLUE · 笔记</div><div class="hex">#0A84FF</div><div class="use">默认类型 = 全局 accent</div></div></div>
+  </div>
+  <div class="callout warn"><strong>使用规则（P3）</strong>：颜色只出现在 色条 / 色点 / 彩环 / 徽标 / 把手描边，<strong>禁止整卡填充</strong>；<strong>色名英文（RED/ORANGE…）永不出现在 UI 文案</strong>，一律中文语义名 + 色点。当前 SPA 的 <code>md-chip-*</code>（整块填充 + 白字）与 TypePicker 英文色名均属违规，批次 2 重做。</div>
+
+  <h3 id="s4-neutral">4.2 中性色与材质（深浅双列）</h3>
+  <table>
+    <tr><th>Token</th><th>深色</th><th>浅色</th><th>用途</th><th>SPA 现值（差距）</th></tr>
+    <tr><td><code>canvas</code></td><td><code>#0B0D10</code></td><td><code>#F2F3F5</code></td><td>页面底</td><td><span class="tag gap">#FDFBF7 旧纸白，仅一档</span></td></tr>
+    <tr><td><code>glassTint</code></td><td><code>rgb(19,21,27)@α</code></td><td><code>rgb(250,250,252)@α</code></td><td>玻璃面（α=滑块）</td><td><span class="tag gap">无玻璃 token</span></td></tr>
+    <tr><td><code>glassStroke</code></td><td>white@13%</td><td>black@10%</td><td>玻璃描边 1dp</td><td><span class="tag gap">无</span></td></tr>
+    <tr><td><code>paper / ink</code></td><td><code>#1F232A / #D7DBE2</code></td><td><code>#F5F3EE / #33363C</code></td><td>便签纸面 / 墨色</td><td><span class="tag gap">无深档；SPA 用 #FDFBF7 冒充纸</span></td></tr>
+    <tr><td><code>fg / fg2 / fg3</code></td><td><code>#E9EBEE / #9AA0AB / #6B7280</code></td><td><code>#1C1C1E / #555555 / #8A8A8E</code></td><td>文字三层，恒 100%</td><td><span class="tag part">对应 --md-primary/#90887E(3.3:1)/#9E9E9E(2.6:1) 对比度 fail</span></td></tr>
+    <tr><td><code>ruledLine</code></td><td>white@8%</td><td>ink@7.5%</td><td>纸面横线（步进 28）</td><td><span class="tag na">无</span></td></tr>
+    <tr><td><code>error</code></td><td colspan="2"><code>#E5484D</code>（= RED，语义复用）</td><td>破坏性 / 错误</td><td><span class="tag gap">#C06052、#b3261e 裸值散落</span></td></tr>
+  </table>
+
+  <h3 id="s4-type">4.3 字阶 / 圆角 / 间距</h3>
+  <div class="grid2">
+    <div>
+      <table>
+        <tr><th>字阶</th><th>取值</th><th>用途</th></tr>
+        <tr><td><code>titleL</code></td><td><b style="font-size:16px">16sp / 22 · Bold</b></td><td>泡内计时、日期头</td></tr>
+        <tr><td><code>body</code></td><td><span style="font-size:14px">14sp / 20 · Regular</span></td><td>卡片摘要、列表</td></tr>
+        <tr><td><code>bodyInput</code></td><td><span style="font-size:15px">15sp / 22 · Regular</span></td><td>输入泡 partial / 键盘输入 / vditor 正文</td></tr>
+        <tr><td><code>micro</code></td><td><span style="font-size:10px;font-weight:500">10sp / 14 · Medium</span></td><td>徽标、时间戳、锁标</td></tr>
+      </table>
+    </div>
+    <div>
+      <table>
+        <tr><th>圆角</th><th>值</th><th>用途</th></tr>
+        <tr><td><code>rBubble</code></td><td>26dp</td><td>胶囊输入泡</td></tr>
+        <tr><td><code>rSheet</code></td><td>22dp</td><td>浮层面板 / 会议详情面</td></tr>
+        <tr><td><code>rCard</code></td><td>16dp</td><td>玻璃内容卡</td></tr>
+        <tr><td><code>rPaperCard</code></td><td>12dp</td><td>便签纸卡 / vditor 内容面</td></tr>
+        <tr><td><code>pill</code></td><td>999</td><td>chip / pill 按钮 / 胶囊泡行 / AudioPill</td></tr>
+      </table>
+    </div>
+  </div>
+  <p><strong>间距</strong>：唯一档位 <code>4 / 8 / 12 / 16 / 20 / 24</code>（8pt 栅格）。<strong>投影</strong>：玻璃 <code>0 14dp 44dp black@45%</code>；纸卡 <code>0 1px 3px rgba(80,60,20,.1)</code>。现状 SPA 五档裸圆角（6/8/12/16/20px）与原生三档裸值全部替换归档。</p>
+
+  <h3 id="s4-motion">4.4 动效 / 触控 / 触觉</h3>
+  <table>
+    <tr><th>类</th><th>Token</th><th>取值</th><th>规则</th></tr>
+    <tr><td rowspan="2">时长</td><td><code>duration-fast / medium / slow</code></td><td>140 / 240 / 320ms</td><td>入场/交互动效 ≤250ms；胶囊「长出来」保存反馈 ≤400ms</td></tr>
+    <tr><td><code>ease-standard / decelerate</code></td><td>cubic-bezier(.2,0,0,1) / (.05,.7,.1,1)</td><td>禁 linear / 无时长 :active（现状 Home FAB 违规）</td></tr>
+    <tr><td>触控</td><td><code>touch-min</code></td><td>44dp</td><td>所有可点目标硬门禁；现状 10+ 处违规、全站仅 EditorToolbar 达标</td></tr>
+    <tr><td>动效语义</td><td>输入泡出现 / 卡片 stagger / 保存生长</td><td>scale .92→1 + fade，spring(0.8)；stagger 间隔 30ms</td><td>全站必须处理 <code>prefers-reduced-motion</code></td></tr>
+    <tr><td rowspan="3">触觉<br>(Haptics.kt<br>五语义收口)</td><td>DOWN</td><td>20ms @ 120</td><td>按下</td></tr>
+    <tr><td>KEYBOARD_ZONE</td><td>15ms @ 200</td><td>键盘阈值</td></tr>
+    <tr><td>TRIGGER / LATCH / SUCCESS</td><td>(0,30,70,30) / 60ms@255 / 成功 pattern</td><td>触发 / 锁定 / 保存成功；现状悬浮层 Vibrator 直调 45ms 违规</td></tr>
+  </table>
+
+  <h3>4.5 双侧对照（可直接粘贴）</h3>
+  <div class="grid2">
+    <div>
+      <h4 style="margin-top:0">CSS（<code>styles/tokens.css</code>，替换现 :root）</h4>
+      <pre><code>:root {
+  /* 五色语义 */
+  --md-red:#E5484D; --md-orange:#FF9F0A;
+  --md-yellow:#FFD60A; --md-green:#30D158;
+  --md-blue:#0A84FF; --md-accent:var(--md-blue);
+  --md-error:var(--md-red);
+  /* 中性（浅） */
+  --md-canvas:#F2F3F5; --md-surface:#FFFFFF;
+  --md-paper:#F5F3EE; --md-ink:#33363C;
+  --md-fg:#1C1C1E; --md-fg2:#555; --md-fg3:#8A8A8E;
+  /* 玻璃 */
+  --md-glass-tint-rgb:250,250,252;
+  --md-glass-alpha:.78;      /* 桥 glassAlpha 写入 */
+  --md-glass-stroke:rgba(0,0,0,.10);
+  --md-glass-shadow:0 14px 44px rgba(0,0,0,.18);
+  --md-paper-shadow:0 1px 3px rgba(80,60,20,.1);
+  /* 字阶 */
+  --md-t-titleL:700 16px/22px; --md-t-body:400 14px/20px;
+  --md-t-input:400 15px/22px; --md-t-micro:500 10px/14px;
+  /* 圆角 / 间距 / 动效 / 触控 */
+  --md-r-bubble:26px; --md-r-sheet:22px;
+  --md-r-card:16px; --md-r-paper:12px; --md-r-pill:999px;
+  --md-s:4px 8px 12px 16px 20px 24px;  /* 按位取用 */
+  --md-d-fast:140ms; --md-d-med:240ms; --md-d-slow:320ms;
+  --md-ease:cubic-bezier(.2,0,0,1);
+  --md-touch:44px; --md-capsule-min-h:52px; --md-stripe-w:4px;
+}
+@media (prefers-color-scheme: dark) { /* 深色全量覆盖，见 §4.2 深列 */ }</code></pre>
+    </div>
+    <div>
+      <h4 style="margin-top:0">Kotlin（<code>ui/theme/MindDumpTokens.kt</code>，替换模板紫）</h4>
+      <pre><code>object MindDumpTokens {
+  // 五色语义（15 §①）
+  val Red = Color(0xFFE5484D);   val Orange = Color(0xFFFF9F0A)
+  val Yellow = Color(0xFFFFD60A); val Green = Color(0xFF30D158)
+  val Blue = Color(0xFF0A84FF);   val Accent = Blue
+  val Error = Red
+  // 中性 / 纸面（深浅）
+  val CanvasDark = Color(0xFF0B0D10); val CanvasLight = Color(0xFFF2F3F5)
+  val PaperDark  = Color(0xFF1F232A); val PaperLight  = Color(0xFFF5F3EE)
+  val InkDark    = Color(0xFFD7DBE2); val InkLight    = Color(0xFF33363C)
+  // 圆角 / 间距 / 触控
+  val RBubble = 26.dp; val RSheet = 22.dp
+  val RCard = 16.dp;   val RPaperCard = 12.dp; val Pill = 999.dp
+  val TouchMin = 44.dp; val CapsuleMinH = 52.dp
+  // 动效
+  val DurFast = 140; val DurMed = 240; val DurSlow = 320
+}
+// Theme.kt: lightColorScheme(primary = Accent,
+//   surface = CanvasLight, error = Error, …)
+// 悬浮层/把手一律引用 MindDumpTokens，
+// 玻璃一律经 MindDumpGlass（已有 59 行实现，接线即可）</code></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ═════════ 5 组件规范 ═════════ -->
+<section id="s5">
+  <h2><span class="no">05</span>组件规范（活样例 · 全部由 §4 Token 驱动）</h2>
+  <p>下面每个样例都是规格本身：换深浅色（右上角）验证「玻璃两种底层都可读」；样例代码即批次 2/3 的实现目标。</p>
+
+  <h3>5.1 材质舞台 · 玻璃配方 + 全局透明度滑块</h3>
+  <div class="stage" id="glass-stage">
+    <span class="stage-note">STAGE · 玻璃 blur18 + saturate1.4 + tint@α</span>
+    <div style="max-width:560px; margin:0 auto 14px;">
+      <label for="ga" style="font-size:12px;color:var(--fg2)">glassAlpha = <b id="ga-v">0.78</b>（全局滑块 0.30–1.00，默认 0.78 · 文字恒 100%）</label>
+      <input id="ga" type="range" min="0.30" max="1" step="0.01" value="0.78" style="width:100%; accent-color: var(--md-accent); min-height:44px;">
+    </div>
+    <div class="glass" style="border-radius:var(--r-sheet); padding:18px;">
+      <div style="font-size:13px;font-weight:700;margin-bottom:10px;color:var(--fg)">玻璃面演示 · 输入泡 / 浮层 / 把手 / QuickInputBar 共用同一配方</div>
+      <div class="demo-row">
+        <div class="glass" style="border-radius:var(--r-card); padding:10px 14px; font-size:13px;">内容面卡片（white 6% 再提亮一档）</div>
+        <div class="capsule-row" style="--c:var(--md-green); max-width:260px"><span class="ring"></span><span class="tx">📋 设计评审会 · AI 总结</span><span class="tm">14:20</span></div>
+      </div>
+    </div>
+  </div>
+  <p>实现要点：同一 <code>glassAlpha</code> 驱动原生（<code>MindDumpGlass.alpha</code> 已实现）与 SPA（<code>--md-glass-alpha</code>，经桥 <code>AppSettingsJson.glassAlpha</code> 下发）；把手恒 0.85 不跟滑块。</p>
+
+  <h3>5.2 按钮三级（+ destructive）</h3>
+  <div class="stage"><span class="stage-note">BTN-01 · pill 999 · 高 36dp · min-height 44dp 命中区</span>
+    <div class="demo-row">
+      <button class="btn primary"><svg class="icon sm" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>完成（primary）</button>
+      <button class="btn ghost">取消（ghost 文字）</button>
+      <button class="btn outline"><svg class="icon sm" viewBox="0 0 24 24"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.06-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg>↻ 重新总结（outline）</button>
+      <button class="btn destructive"><svg class="icon sm" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>删除（destructive）</button>
+    </div>
+  </div>
+
+  <h3>5.3 TypeChip（输入泡类型选择）与 FilterChip（过滤条）</h3>
+  <div class="stage"><span class="stage-note">CHIP-01 · 色名不上 UI · 中文语义名 + 色点</span>
+    <div class="demo-row" style="margin-bottom:16px">
+      <span style="font-size:11px;color:var(--fg3);width:86px">TypeChip 24/34dp</span>
+      <button class="typechip sel" style="color:var(--md-red)"><span class="dot" style="background:var(--md-red)"></span></button>
+      <button class="typechip" style="color:var(--md-orange)"><span class="dot" style="background:var(--md-orange)"></span></button>
+      <button class="typechip" style="color:var(--md-yellow)"><span class="dot" style="background:var(--md-yellow)"></span></button>
+      <button class="typechip" style="color:var(--md-green)"><span class="dot" style="background:var(--md-green)"></span></button>
+      <button class="typechip" style="color:var(--md-blue)"><span class="dot" style="background:var(--md-blue)"></span></button>
+    </div>
+    <div class="demo-row">
+      <span style="font-size:11px;color:var(--fg3);width:86px">FilterChip 44dp</span>
+      <button class="filterchip sel"><span class="dot" style="background:var(--md-blue)"></span>全部</button>
+      <button class="filterchip"><span class="dot" style="background:var(--md-red)"></span>重要</button>
+      <button class="filterchip"><span class="dot" style="background:var(--md-orange)"></span>待办</button>
+      <button class="filterchip"><span class="dot" style="background:var(--md-yellow)"></span>灵感</button>
+      <button class="filterchip"><span class="dot" style="background:var(--md-green)"></span>会议</button>
+      <button class="filterchip"><span class="dot" style="background:var(--md-blue)"></span>笔记</button>
+    </div>
+  </div>
+
+  <h3>5.4 CapsuleRow 彩环泡行（交互三列表条目）</h3>
+  <div class="stage"><span class="stage-note">ROW-01 · 高 36dp · 彩环 12dp/2.5dp · 左滑露 置顶/删除（56dp）</span>
+    <div class="demo-col" style="max-width:420px">
+      <div class="capsule-row" style="--c:var(--md-blue)"><span class="ring"></span><span class="tx">和 A 确认：胶囊列表做半宽模式</span><span class="tm">14:32</span></div>
+      <div class="capsule-row" style="--c:var(--md-orange)"><span class="ring"></span><span class="tx">☑ 周五采购清单（1/3）</span><span class="tm">12:40</span></div>
+      <div class="capsule-row" style="--c:var(--md-yellow)"><span class="ring"></span><span class="tx">锁屏按音量键就能记东西…</span><span class="tm">13:05</span></div>
+    </div>
+  </div>
+
+  <h3>5.5 胶囊卡（玻璃内容卡，Home 列表 / 浮层展开态）</h3>
+  <div class="stage"><span class="stage-note">CARD-01 · rCard 16 · 左缘色条 4dp · 内容面提亮一档</span>
+    <div style="max-width:420px">
+      <div class="gcard" style="--c:var(--md-orange)">
+        <span class="stripe"></span>
+        <div style="font-size:14px;color:var(--fg);font-weight:600">周五采购清单</div>
+        <div style="font-size:13px;color:var(--fg2);margin-top:4px">买牛奶、鸡蛋 · 预约周六牙医</div>
+        <div class="meta"><span class="badge on-glass" style="--c:var(--md-orange)">待办</span><span>今天 12:40</span><span>待办 1/3</span></div>
+      </div>
+    </div>
+  </div>
+
+  <h3>5.6 纸面 · PaperCard / PaperChecklist / AudioPill（交互二便签卡件）</h3>
+  <div class="stage"><span class="stage-note">PAPER-01 · 近不透明 · 横线 28dp 与行高严格对齐 · 勾选 accent=orange</span>
+    <div class="grid2" style="max-width:720px">
+      <div class="paper-card ruled">
+        <h5>和 A 确认胶囊列表方案</h5>
+        <div class="paper-check"><input type="checkbox"><span>半宽模式做默认，左侧保留原应用</span></div>
+        <div class="paper-check"><input type="checkbox" checked><span style="text-decoration:line-through;opacity:.5">确认半宽宽度 55%</span></div>
+        <div class="paper-check"><input type="checkbox"><span>找小王对交互稿排期</span></div>
+        <div class="meta"><span>🔵 笔记 · 今天 14:32</span></div>
+      </div>
+      <div class="demo-col">
+        <div class="paper-card">
+          <h5 style="margin-bottom:10px">录音产物统一形态</h5>
+          <button class="audio-pill"><svg class="icon sm" viewBox="0 0 24 24" style="color:var(--md-orange)"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>录音 0:42 · 点按回放</button>
+          <div style="display:flex;align-items:flex-end;gap:6px;margin-top:12px">
+            <svg class="icon sm" viewBox="0 0 24 24" style="color:var(--fg2)"><path d="M8 5v14l11-7z"/></svg>
+            <div class="wave-mini" style="height:24px">
+              <i style="height:30%"></i><i style="height:55%"></i><i style="height:80%;background:var(--md-accent)"></i><i style="height:100%;background:var(--md-accent)"></i><i style="height:65%"></i><i style="height:40%"></i><i style="height:70%"></i><i style="height:45%"></i><i style="height:90%"></i><i style="height:35%"></i><i style="height:60%"></i><i style="height:25%"></i>
+            </div>
+            <span style="font-size:10px;color:var(--fg3)">0:17 / 0:42</span>
+          </div>
+          <div class="meta">回放态 = WaveformView PLAYBACK：已播 accent · 未播 fg2@35% · 播放头 2dp red</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>5.7 胶囊输入泡（三态同一只泡 · 交互一核心）</h3>
+  <div class="stage"><span class="stage-note">BUBBLE-01 · rBubble 26 · 宽 = 屏宽-32 · 下 1/3 居中</span>
+    <div class="bubble">
+      <div class="status"><span class="rec-dot"></span><span style="color:var(--md-red)">●</span><span>录音中 0:12</span><span class="badge on-glass" style="--c:var(--md-blue)">笔记</span><span style="margin-left:auto;font-size:10px;color:var(--fg3)">⏱ 已锁定 · 松手不停</span></div>
+      <div class="partial">今天下午三点 和设计团队对齐新版的胶囊视觉稿…</div>
+      <div class="actions">
+        <div class="wave-live" aria-hidden="true"><i style="animation-delay:0s"></i><i style="animation-delay:.1s"></i><i style="animation-delay:.2s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.4s"></i><i style="animation-delay:.5s"></i></div>
+        <span style="font-size:11px;color:var(--fg3)">WaveformView LIVE · 40ms 刷新 · 柱色=类型色</span>
+        <span class="grow"></span>
+        <button class="btn ghost">取消</button>
+        <button class="btn primary">✓ 完成</button>
+      </div>
+    </div>
+  </div>
+
+  <h3>5.8 EdgeHandle 边缘把手 + AiSummaryCard（会议）</h3>
+  <div class="stage"><span class="stage-note">HANDLE-01 / AI-01 · 把手 α 恒 0.85 · 三手势：轻点浮层 / 上滑便签 / 双击录音</span>
+    <div style="display:flex; gap:20px; align-items:stretch">
+      <div style="display:flex; justify-content:flex-end; min-width:60px">
+        <div class="edge-handle"><span class="grip"></span><span class="cnt">12</span></div>
+      </div>
+      <div style="flex:1; min-width:260px">
+        <div class="ai-card">
+          <div class="hd"><svg class="icon sm" viewBox="0 0 24 24"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>AI 总结<span style="font-weight:400;color:var(--fg3)">gpt-4o-mini · 3.2k 字</span></div>
+          <div class="sec">决议</div>
+          <ul><li>评审时间定在今天 15:00，地点大会议室</li><li>胶囊列表采用半宽模式为默认形态</li></ul>
+          <div class="sec">行动项</div>
+          <ul>
+            <li><input type="checkbox" style="accent-color:var(--md-orange)" checked> <span style="text-decoration:line-through;opacity:.5">小王：周四前出新版交互稿</span></li>
+            <li><input type="checkbox" style="accent-color:var(--md-orange)"> 阿明：把排期同步给开发组</li>
+          </ul>
+          <div style="margin-top:10px"><button class="btn primary" style="min-height:32px;padding:0 14px;font-size:13px">行动项 → 待办胶囊</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h3>5.9 图标集（单色线性 SVG · 禁 emoji 上屏）</h3>
+  <div class="icon-grid">
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>mic</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>keyboard</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>trash</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>settings</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>search</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>back</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>add</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>check</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>star</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>pin</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>more</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.66 1.34-3 3-3s3 1.34 3 3v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg>attach</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>undo</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.06-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg>redo</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M15.6 10.79c.97-.67 1.65-1.77 1.65-2.79 0-2.26-1.75-4-4-4H7v14h6.85c2.16 0 3.9-1.72 3.9-3.9 0-1.62-.94-2.96-2.15-3.31zM10 6.5h3c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-3v-3zm3.5 9H10v-3h3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5z"/></svg>bold</div>
+    <div class="icon-cell"><svg class="icon" viewBox="0 0 24 24"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>ai</div>
+  </div>
+  <p style="margin-top:12px">替换映射：Home 🗑→trash / ⚙→settings，FAB 文本「+」→add，Editor 📎→attach，AttachmentTray 🎤→mic、📄→attach（文件另设 file 图标），CapsuleCard 🎙→mic（micro 级）。全部内联 SVG path，尺寸 16/20/24 三档。</p>
+
+  <h3>5.10 组件库总表（重构后 SPA 与原生共用的组件语言）</h3>
+  <table>
+    <tr><th>组件</th><th>规格出处</th><th>载体</th><th>现状</th><th>批次</th></tr>
+    <tr><td>CapsuleInputBubble 输入泡（三态）</td><td>15 §4.1</td><td>原生悬浮层</td><td>有实现、未接基线（N1）</td><td><span class="tag p1">N-B1</span></td></tr>
+    <tr><td>WaveformView（LIVE / PLAYBACK）</td><td>15 §4.2</td><td>原生 + SPA 测试页</td><td>原生折线自绘 / SPA 无</td><td><span class="tag p1">N-B1</span></td></tr>
+    <tr><td>CapsuleRow 彩环泡行</td><td>15 §4.3</td><td>原生浮层</td><td><b>0 实现</b></td><td><span class="tag p1">N-B3</span></td></tr>
+    <tr><td>TypeChip / FilterChip</td><td>15 §4.4</td><td>泡操作行 / 过滤条</td><td>两端均违规（英文色名 / 自绘）</td><td><span class="tag p1">B2</span></td></tr>
+    <tr><td>EdgeHandle 边缘把手</td><td>15 §4.5</td><td>原生（无障碍悬浮窗）</td><td><b>0 实现</b>（05 号计划：全局把手 + 21 号侧栏）</td><td><span class="tag p1">N-B2</span></td></tr>
+    <tr><td>PaperCard / PaperChecklist / AudioPill</td><td>15 §4.6</td><td>原生全屏便签 / SPA 编辑器</td><td>0 实现（SPA 侧为 vditor 内容面）</td><td><span class="tag p1">N-B4</span></td></tr>
+    <tr><td>AiSummaryCard</td><td>15 §4.7</td><td>会议详情面</td><td>0 实现</td><td><span class="tag p2">N-B4</span></td></tr>
+    <tr><td>Button 三级</td><td>15 §4.8</td><td>全站</td><td>accent 分裂、裸圆角</td><td><span class="tag p1">B1-B2</span></td></tr>
+    <tr><td>CapsuleCard（SPA 列表卡）</td><td>04 §2 + 本案 §5.5</td><td>SPA Home</td><td>结构对、圆角/动效/预览正则违规</td><td><span class="tag p1">B3</span></td></tr>
+  </table>
+</section>
+
+<!-- ═════════ 6 页面重构方案 ═════════ -->
+<section id="s6">
+  <h2><span class="no">06</span>页面级重构方案</h2>
+
+  <h3 id="p-home">6.1 Home · 信息列表</h3>
+  <table><tr><th width="30%">维度</th><th>内容</th></tr>
+    <tr><td>现状问题</td><td>顶栏棕色实底（<code>#5D4D43</code>，基线无此色）；🗑⚙ emoji；icon-btn 命中 34×26px；FAB 棕色 + 裸投影；无限宽容器（折叠屏爆版）；卡片无入场动效；TypePicker 英文色名</td></tr>
+    <tr><td>目标结构</td><td>canvas 底 + 中性玻璃感顶栏（无实底色块）→ SearchBar（rPaperCard + leading search 图标）→ FilterChip 行（44dp）→ 日期头（titleL）+ CapsuleCard 列表（stagger 入场）→ FAB（accent 蓝pill，SVG add 图标）</td></tr>
+    <tr><td>关键改动</td><td>① 顶栏去棕色走 canvas/中性体系 ② 图标 SVG 化 + 44dp ③ 圆角/投影 token 化 ④ 640dp 限宽容器（一行 CSS，先行）⑤ CapsuleCard 预览正则修正（保留数字，仅去 MD 符号）⑥ stagger 入场 + reduced-motion</td></tr>
+  </table>
+  <pre class="wire">
+┌──────────────────────────────┐
+│ <b>MindDump</b>            [trash][gear] │ ← 中性顶栏（canvas 同色，滚动后玻璃）
+│ ┌──────────────────────────┐ │
+│ │ ⌕ 搜索胶囊…              │ │ ← rPaperCard 12 + fg3 图标
+│ └──────────────────────────┘ │
+│ (●重要)(●待办)(●灵感)(●会议)(●笔记)│ ← FilterChip 44dp · 中文+色点
+│ 今天                              │ ← titleL 日期头
+│ ┌──────────────────────────┐ │
+│ │▐ 周五采购清单            │ │ ← CapsuleCard：左缘 4dp 色条
+│ │▐ 买牛奶、鸡蛋 · 预约…    │ │   rCard 16 · stagger 入场
+│ │▐ [待办] 今天12:40 · 1/3  │ │
+│ └──────────────────────────┘ │
+│                        ⊞ FAB │ ← accent · 56dp · SVG add
+└──────────────────────────────┘
+  折叠屏 P2/P3：列表限宽 640dp 居中（P3 双栏后续立项）</pre>
+
+  <h3 id="p-capture">6.2 Capture · 快速录入（SPA fallback 形态）</h3>
+  <table><tr><th width="30%">维度</th><th>内容</th></tr>
+    <tr><td>定位</td><td>App 内 FAB 进入的键盘优先录入页（语音主链路由<strong>原生悬浮泡</strong>承载 —— 载体分工不变）</td></tr>
+    <tr><td>目标形态</td><td>页面即一张 <strong>QuickInputBar 玻璃泡</strong>（rBubble 26、glassAlpha 接滑块）：类型 TypeChip 行 + bodyInput 输入区 + 「🎤 切语音」禁用占位（指向原生入口提示）+ primary pill 发送</td></tr>
+    <tr><td>关键改动</td><td>① 实底 → 玻璃材质（P1-2）② back/add 图标 SVG + 44dp ③ 类型沿用设置「默认类型」（经桥 defaultCapsuleType）④ 保存成功 = 胶囊「长出来」动效 ≤400ms（scale .92→1 反向弹出）→ 返回 Home</td></tr>
+  </table>
+
+  <h3 id="p-editor">6.3 Editor · 编辑器（vditor 内容面）</h3>
+  <table><tr><th width="30%">维度</th><th>内容</th></tr>
+    <tr><td>现状问题</td><td>vditor 官方 classic 主题色与基线无映射；工具栏缺 undo/redo/语音追加；save-error 裸色；正文区无底部 inset</td></tr>
+    <tr><td>目标形态</td><td>顶部工具栏（undo/redo | bold/italic/strike | list/ol/check | quote/code | attach | mic 占位）—— 全 44dp、SVG；正文 = <strong>纸面内容卡</strong>（rPaperCard 12、纸 token、bodyInput 15sp）；AttachmentTray 缩略图 + <strong>AudioPill</strong>；TodoSection 仅 ORANGE 或有遗留待办时显示</td></tr>
+    <tr><td>关键改动</td><td>① 按 <code>vditor-编辑器视觉规格.md</code> 做官方主题 → <code>--md-*</code> 全量 CSS 变量覆盖（颜色零硬编码）② 工具栏按钮集对齐 05 §2 ③ 深浅双模式同检（浅=暖白纸、深=#1F232A）④ flush-on-leave 保持（已绿）⑤ 底部 safe-area inset</td></tr>
+  </table>
+
+  <h3 id="p-settings">6.4 Settings · 设置</h3>
+  <table><tr><th width="30%">维度</th><th>内容</th></tr>
+    <tr><td>现状问题</td><td><strong>无玻璃透明度滑块</strong>（ST-1，基线核心设置）；无主题项（ST-2）；三个 range 无 label 关联（ST-4）；radius/触控违规</td></tr>
+    <tr><td>目标结构</td><td>「外观」组（新增）：<b>玻璃透明度滑块 0.30–1.00 默认 0.78</b>（实时预览小玻璃块）· 主题（跟随系统/浅/深）· 默认胶囊类型（五色 TypeChip）；「语音触发」组（已有，补 label 关联）；分组卡 rPaperCard、滑块 accent 蓝、行高 ≥44dp</td></tr>
+    <tr><td>桥接依赖</td><td><code>AppSettingsJson</code> 增 <code>glassAlpha / theme / defaultCapsuleType</code> 字段（原生侧批次 0，两世界热生效）</td></tr>
+  </table>
+
+  <h3 id="p-trash">6.5 Trash · 回收站</h3>
+  <table><tr><th width="30%">维度</th><th>内容</th></tr>
+    <tr><td>关键改动</td><td>① 「彻底删除」加确认弹层（destructive 按钮，TR-2 硬伤）② action-btn/back 触控 44dp ③ 预览去 MD 正则修正 ④ danger 色统一 <code>--md-error</code> ⑤ 文案中文化</td></tr>
+  </table>
+
+  <h3 id="p-overlay">6.6 原生悬浮三面（交互一/二/三 · 最大的形态缺口）</h3>
+  <pre class="wire">
+<b>交互一 · 输入泡（已有面，接基线改造 N-B1）</b>          <b>交互三 · 胶囊浮层（0 实现 N-B3）</b>
+┌────────────────────────────┐            ┌──────────────┬─────────────┐
+│ ● 录音中 0:12   [○○○○○] ⏱锁 │ ← 玻璃     │ 底层应用可见  │ ‖12 胶囊·全部 │ ← 右 64% 玻璃面板
+│ 「今天下午三点 和设计团队…」  │   rBubble  │ (可操作)      │ (●重要)(●待办)│   rSheet 22
+│ [TypeChips] 取消  ✓完成     │   26       │              │ ◯ 和A确认…14:32│   CapsuleRow
+└────────────────────────────┘            │              │ ◯ ☑采购…12:40 │   左滑置顶/删
+   入场 spring scale .92→1 ≤250ms          │              │ ◯ 录音… 13:05 │   删除带撤销
+   保存 = 胶囊长出来 ≤400ms + SUCCESS      └──────────────┴─────────────┘
+   触觉：DOWN/TRIGGER/LATCH/SUCCESS
+                                            <b>交互二 · 全屏便签（0 实现 N-B4）</b>
+<b>边缘把手（计划 N-B2 · 智能侧栏入口）</b>      ┌──────────────────────────┐
+┃‖12┃ ← 全局淡灰玻璃 · 恒α0.85          │ ‹ 返回  🔵 笔记 · 今天 14:32 │ ← 纸面近不透明
+┃   ┃   轻点/右滑=21 号侧栏              │ ┌────────────────────────┐ │   #F5F3EE/#1F232A
+┃   ┃   上滑/双击待 M06/M07              │ │ 和 A 确认胶囊列表方案    │ │   横线 28dp 对齐行高
+                                         │ │ ☑ 半宽模式做默认…      │ │   PaperCard 12dp 圆角
+                                         │ │ 🎙 录音 0:42 ▶ 0:17/0:42│ │   AudioPill + Playback
+                                         │ └────────────────────────┘ │
+                                         │ [按住说话 ●●●○○ 捕获条]    │ ← 底部常驻
+                                         └──────────────────────────┘</pre>
+  <table>
+    <tr><th>批次</th><th>内容</th><th>依据</th></tr>
+    <tr><td>N-B1 悬浮泡接基线</td><td>Surface→MindDumpGlass 玻璃；MindDumpTokens 色；TypeChip 规格；WaveformView 柱状；入场动效 + 触觉五语义收口</td><td>原生面清单 N1 改造顺序 1–5</td></tr>
+    <tr><td>N-B2 EdgeHandle</td><td>淡灰玻璃把手 + 轻点/右滑打开 21 号侧栏 + 吸边位置记忆 + 全局常驻 + 系统手势避让（上滑/双击待 M06/M07）</td><td>15 §4.5 / 16 §4.1 / 21 §3</td></tr>
+    <tr><td>N-B3 胶囊浮层</td><td>右 64% 玻璃面板（展开 320dp 定宽）+ CapsuleRow + FilterChip + 左滑操作</td><td>13 §ix3 / 16 §9 Q9</td></tr>
+    <tr><td>N-B4 全屏便签 + 会议卡</td><td>纸面全屏 + PaperCard/checklist + AudioPill + 捕获条 + AiSummaryCard</td><td>13 §ix2 / 15 §③ §4.6-4.7</td></tr>
+    <tr><td>N-B5 平台基座</td><td>MindDumpTokens.kt 替换模板紫 → Theme.kt 映射；MainActivity insets（edge-to-edge）；通知品牌图标 ic_stat_minddump；PostureBus 接线喂四姿态</td><td>N8/N9/N5/N10</td></tr>
+  </table>
+</section>
+
+<!-- ═════════ 7 技术实施 ═════════ -->
+<section id="s7">
+  <h2><span class="no">07</span>技术实施要点</h2>
+
+  <div class="card">
+    <h4 style="margin-top:0">7.1 Token 单源管道</h4>
+    <ul>
+      <li><strong>CSS</strong>：新建 <code>app/src/web/src/styles/tokens.css</code>（约 120 行，含深色分支），<code>capsule-types.css</code> 只留组件语义类（stripe/chip 映射到 token）；Vite 构建链不变。</li>
+      <li><strong>Kotlin</strong>：新建 <code>ui/theme/MindDumpTokens.kt</code>；<code>Theme.kt</code> 删除 <code>dynamicColor</code>（品牌一致性优先于 Material You）并映射 colorScheme；<code>Color.kt</code> 模板紫全部删除。</li>
+      <li><strong>一致性门禁</strong>：回归脚本加两条静态守卫 —— SPA 源码 grep 禁止 <code>#[0-9a-fA-F]{6}</code> 出现在 .svelte <code>&lt;style&gt;</code>（token 文件除外）；原生 grep 禁止 <code>Color(0xFF</code> 出现在 theme 目录之外。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">7.2 玻璃与透明度链路（两端一条链）</h4>
+    <p>Settings 滑块 → <code>native.ts setSetting('glassAlpha', v)</code> → 桥 → <code>TriggerSettings</code> 持久化 → ① 原生 <code>MindDumpGlass.alpha</code> 热生效（已实现单源）；② 桥回推事件 → SPA 写 <code>document.documentElement.style.setProperty('--md-glass-alpha', v)</code>。低版本回退：API&lt;31 Haze 自动 scrim（原生）；SPA 用 <code>@supports not (backdrop-filter)</code> 降级为 tint 实底。</p>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">7.3 Android 15 edge-to-edge（M-M4 前必须落地）</h4>
+    <ul>
+      <li>原生：MainActivity 根布局施加 <code>WindowInsets.safeDrawing</code> padding（或 insets listener 转 padding），状态栏透明；</li>
+      <li>SPA：viewport 已有 <code>viewport-fit=cover</code> ✅；补齐 Editor/Capture 底部 <code>env(safe-area-inset-bottom)</code>；</li>
+      <li>验证：Android 15 模拟器「列表滚到底 + 编辑器键盘弹出」两项目视检查。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">7.4 深色模式策略</h4>
+    <p>SPA：<code>tokens.css</code> 用 <code>@media (prefers-color-scheme: dark)</code> 全量覆盖 + 设置页手动覆盖项（<code>html[data-theme]</code> 属性，桥下发）。原生：Theme.kt darkColorScheme 映射深色列。验收基线：13 §sys「玻璃组件两种底层都可读」—— 本文档右上角切换即按此验收。</p>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">7.5 交互缺陷的技术替代方案</h4>
+    <table>
+      <tr><th>缺陷</th><th>替代实现</th></tr>
+      <tr><td>Todo 排序 HTML5 拖拽触屏失效（TD-2）</td><td>行右侧常驻 drag_handle 握把 + Touch 行为模拟排序（pointermove 换位）；或降级为「上移/下移」长按菜单。桥需补 todo 稳定 id（TD-6 同修：keyed each 改用 id）</td></tr>
+      <tr><td>Trash 不可逆删除</td><td>确认弹层（复用 destructive 按钮）；未来统一 Dialog 组件</td></tr>
+      <tr><td>保存反馈缺位</td><td>SPA：Capture 保存后卡片在 Home「长出来」（列表首项 scaleIn）；原生：泡弹出成胶囊 ≤400ms + SUCCESS pattern</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h4 style="margin-top:0">7.6 不做什么（防止重构发散）</h4>
+    <ul>
+      <li><strong>不换 UI 框架</strong>：不引入 Compose Multiplatform / Capacitor / 重写 SPA；Svelte + WebView 与 Compose 双载体分工是 12 号已确认决策；</li>
+      <li><strong>不引入重型组件库</strong>：SPA 侧继续手写组件（共 9 个，规模小），只统一 token 与规格；原生侧 M3 组件仅作行为基座，视觉一律覆写为基线规格；</li>
+      <li><strong>不做 P3 双栏 / P4 悬停分支</strong>：16 号 §7 自列「后续单独立项」，本轮只做 640dp 限宽；</li>
+      <li><strong>不动数据层</strong>：DB v24 / 仓库 / 触发链路已绿，重构严格限定在 UI 层（app/src/web + app/ui + service/overlay 可见面）。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ═════════ 8 路线图 ═════════ -->
+<section id="s8">
+  <h2><span class="no">08</span>路线图与验收</h2>
+  <p>原则（18 号 §0）：任何门禁红不进下一批。与 <code>ui-审计报告.md §7</code> 批次衔接：批次 0/1 大部分已完成（✅ 标注），本路线图为<strong>剩余工作的完整排期</strong>。</p>
+
+  <div class="phase done">
+    <h4>批次 0 · 原生前置（已完成）</h4>
+    <ul><li>✅ Bridge rpc v2（<code>MindDumpWebBridge.kt:166</code>）· AssetLoader https 源 · viewport-fit=cover · P0 token 纠偏（五色四处对齐 + YELLOW 语义修正）· Bold 死按钮消除 · vditor 锁 3.10.4</li></ul>
+  </div>
+
+  <div class="phase">
+    <h4>批次 1 · Token 层一次到位（SPA 0.5 天 + 原生 1 天）<span class="tag p0">P0</span></h4>
+    <ul>
+      <li>SPA：<code>tokens.css</code> 落地（RED #FF453A→#E5484D、canvas→#F2F3F5、accent→蓝、补字阶/圆角/玻璃/深色全量 token）——其余所有批次都在此之上；</li>
+      <li>原生：<code>MindDumpTokens.kt</code> + Theme.kt 去模板紫去 dynamicColor（N8）；MainActivity insets 适配（N9，M-M4 硬前置）。</li>
+    </ul>
+  </div>
+
+  <div class="phase">
+    <h4>批次 2 · 视觉基线四大件（2–3 天）<span class="tag p1">P1</span></h4>
+    <ul>
+      <li>深色模式全量（改动面最大，先做）→ 玻璃 token + QuickInputBar 玻璃化 → TypeChip/FilterChip 重做（中文语义名 + 色点 + 44dp + aria）→ emoji→SVG（6 处）→ 触控目标统一 44dp（10+ 处）；</li>
+      <li>原生并行 N-B1：悬浮泡接玻璃 + Haptics 收口 + 入场动效（悬浮层改造与 SPA 不冲突，可并行）。</li>
+    </ul>
+  </div>
+
+  <div class="phase">
+    <h4>批次 3 · 一致性收尾（2 天）<span class="tag p1">P1</span></h4>
+    <ul>
+      <li>圆角 token 全替换 → 顶栏去棕 → accent 统一（FAB/Done 全蓝）→ Settings 外观组（glassAlpha 滑块 + 主题 + 默认类型，桥三字段）→ Trash 确认弹层 → Todo 拖拽替代 → previewText 正则 → 文案中文化；</li>
+      <li>vditor 主题映射校准（按 <code>vditor-编辑器视觉规格.md</code> 全表）。</li>
+    </ul>
+  </div>
+
+  <div class="phase">
+    <h4>批次 N · 三大交互形态补全（原生，2 周量，可与 3 并行）<span class="tag p1">P1</span></h4>
+    <ul>
+      <li>N-B2 EdgeHandle → N-B3 胶囊浮层 → N-B4 全屏便签 + AiSummaryCard → N-B5 通知品牌图标 + PostureBus 接线；每步过「玻璃两种底层可读 + 四步回归」。</li>
+    </ul>
+  </div>
+
+  <div class="phase">
+    <h4>批次 4 · 增强与打磨（按余量）<span class="tag p2">P2</span></h4>
+    <ul><li>640dp 限宽（可先行，一行 CSS）→ stagger/保存动效 + reduced-motion → AudioPill（SPA 编辑器）→ 对比度微调 → 四姿态双栏（另立项）。</li></ul>
+  </div>
+
+  <h3>验收门禁</h3>
+  <table>
+    <tr><th>门</th><th>通过标准</th></tr>
+    <tr><td>视觉回归四步（批次 1–3 后）</td><td>① 深色系统直启 → Home 可读 ② 编辑器加粗生效 + undo/redo 在位 ③ 设置拖 glassAlpha → QuickInputBar 实时变、文字恒 100% ④ Trash 彻底删除有确认</td></tr>
+    <tr><td>原生三步（批次 N 每步后）</td><td>① 玻璃两种底层都可读（深浅截图）② 把手三手势正确分派 ③ 悬浮泡入场动效 + 触觉五语义与 15 §⑦ 一致</td></tr>
+    <tr><td>静态门禁（进回归脚本）</td><td>SPA .svelte 内零裸 hex（token 文件除外）；原生 theme 目录外零 <code>Color(0xFF</code>；三 Manifest 联查保持绿</td></tr>
+    <tr><td>可访问性抽查</td><td>对比度 AA（fg2/fg3 文字 ≥4.5:1）；全部可点目标 ≥44dp；TypeChip 有选中态语义；系统「减弱动态效果」开启时无动效</td></tr>
+    <tr><td>总门（M-M4 前）</td><td>以上全部 + 真机 Find N2 回归 15 项绿 → 方可合并 dev（M-M5）</td></tr>
+  </table>
+</section>
+
+<!-- ═════════ 9 附录 ═════════ -->
+<section id="s9">
+  <h2><span class="no">09</span>附录 · 证据与关联文档索引</h2>
+  <table>
+    <tr><th>来源</th><th>路径</th><th>本方案引用</th></tr>
+    <tr><td>视觉唯一基线</td><td><code>docs/设计/15-视觉组件开发指导.html</code></td><td>§4 全部 Token、§5 组件规格、材质判定表</td></tr>
+    <tr><td>产品总纲</td><td><code>docs/设计/12-整体设计方针与三大交互设计.md</code></td><td>§3 原则 P1–P5、载体分工 D1–D5、三大交互</td></tr>
+    <tr><td>三交互 UI 稿</td><td><code>docs/设计/13-三大交互UI设计稿.html</code></td><td>§6.6 形态、深浅底座验收规则</td></tr>
+    <tr><td>SPA 审计</td><td><code>docs/设计/ui/ui-审计报告.md</code></td><td>§2 全部 GAP 证据（T/S/H/E/C/ST/TR/CC/CP/TD/ET/AT/QI 编号）</td></tr>
+    <tr><td>修复清单</td><td><code>docs/设计/ui/ui-修复清单.md</code></td><td>§8 批次衔接（P0 已执行部分）</td></tr>
+    <tr><td>原生面清单</td><td><code>docs/设计/ui/anzhuo-原生面清单.md</code></td><td>§2 病灶①②④、§6.6 N-B 批次（N1–N11）</td></tr>
+    <tr><td>编辑器规格</td><td><code>docs/设计/ui/vditor-编辑器视觉规格.md</code></td><td>§6.3 工具栏集与主题映射</td></tr>
+    <tr><td>迁移进度</td><td><code>docs/管理/00-迁移进度追踪.md</code></td><td>§1.3 里程碑状态</td></tr>
+    <tr><td>源码核实</td><td><code>app/src/web/src/*</code> · <code>app/.../ui/theme|glass|haptics|fold/*</code> · <code>service/.../flashnote/*</code>（2026-11-13）</td><td>现状判定全部以代码为准</td></tr>
+  </table>
+  <div class="callout"><strong>维护规则</strong>：本方案落定后，为 docs/设计/ui/ 的第四件套（审计 → 修复清单 → 原生面清单 → <b>统一方案</b>）。实施中以本文 §4 Token 表与 §5 组件表为验收对照；取值若与 15 号冲突，以 15 号为准并回改本文。</div>
+</section>
+
+</main>
+</div>
+
+<footer>MindDump · UI 重构设计统一方案 v1.0 · 2026-11-13 · 本文档自渲染即验收样例（深浅切换 / 玻璃滑块实时可调）</footer>
+
+<script>
+(function () {
+  var html = document.documentElement;
+  var btns = { auto: document.getElementById('th-auto'), light: document.getElementById('th-light'), dark: document.getElementById('th-dark') };
+  function setTheme(mode) {
+    if (mode === 'auto') { html.removeAttribute('data-theme'); }
+    else { html.setAttribute('data-theme', mode); }
+    for (var k in btns) btns[k].classList.toggle('on', k === mode);
+    try { localStorage.setItem('md-doc-theme', mode); } catch (e) {}
+  }
+  for (var k in btns) btns[k].addEventListener('click', function () { setTheme(this.id.slice(3)); });
+  try { var saved = localStorage.getItem('md-doc-theme'); if (saved) setTheme(saved); } catch (e) {}
+
+  // 玻璃透明度滑块 → 只改 --glass-alpha 一处（演示「透明度可调」单源）
+  var ga = document.getElementById('ga');
+  var gaV = document.getElementById('ga-v');
+  var stage = document.getElementById('glass-stage');
+  ga.addEventListener('input', function () {
+    var v = this.value;
+    stage.style.setProperty('--glass-alpha', v);
+    gaV.textContent = (+v).toFixed(2);
+  });
+})();
+</script>
+</body>
+</html>

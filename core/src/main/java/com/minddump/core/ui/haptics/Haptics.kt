@@ -1,4 +1,4 @@
-package com.minddump.app.ui.haptics.ui.haptics
+package com.minddump.core.ui.haptics
 
 import android.content.Context
 import android.os.Build

@@ -1,39 +1,418 @@
 <script lang="ts">
+  import { onMount, onDestroy } from "svelte";
   import { Native } from "../bridge/native";
-  import QuickInputBar from "../components/QuickInputBar.svelte";
-  import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
+  import SiyuanEditor from "../components/SiyuanEditor.svelte";
+  import SystemHealthBanner from "../components/SystemHealthBanner.svelte";
   import { routeState, navigate } from "../stores/routeStore";
+  import { lastVoiceFinal, type VoiceFinalPayload } from "../stores/voiceCaptureStore";
+  import { extractTodoLines } from "../lib/todomd";
+  import { toast } from "../lib/toast";
 
-  // β1：保活挂载 —— source/traceId 来自顶层 trigger 事件写入的路由参数
+  // β1：保活挂载 —— source/traceId/mode 来自顶层 trigger 事件写入的路由参数
   $: source = $routeState.params.get("source") || "home";
-  $: traceId = $routeState.params.get("traceId") || "";
+  $: mode = $routeState.params.get("mode") || "keyboard";
+  // host=1：由悬浮宿主（CaptureHostActivity）承载 → 保存/返回请求关窗，而非回应用内 Home
+  $: isHostCapture = $routeState.params.get("host") === "1";
 
+  // S5（D-12）：键盘泡 = vditor 通用编辑器（与 #/editor 同一组件）
   let capsuleTypeValue: string = "BLUE";
+  let editorRef: SiyuanEditor;
+  let saving = false;
 
-  async function handleSubmit(e: CustomEvent<string>) {
-    const text = e.detail;
+  // 音量键语音：Native 在 Activity onStart 提前开录，SPA 只做状态/文本落地。
+  let voiceRecording = false;
+  let voiceStarting = false;
+  let voiceLatched = false;
+  let voicePartial = "";
+  let voiceLevel = 0;
+  let pendingVoiceStop = false;
+  // S4 产物标注：本次录入有语音贡献 → inputMethod=mixed（旧链路语义），桥随保存补挂 WAV。
+  let voiceContributed = false;
+  /** 已消费的 voiceFinal traceId（""=尚未消费）：避免事件流与 getVoiceCaptureState 兜底双插。 */
+  let lastConsumedFinalTrace: string = "";
+
+  // 保活路由：每次进入 #/capture（含音量键/磁贴重复触发）清空上一会话残留，避免串内容。
+  // 判定用「路由边沿」而非 key 相等：首页→录入的 route 参数与上次完全相同也要重置。
+  let prevRoute = "";
+  let prevTrace = "";
+  $: {
+    const route = $routeState.route;
+    const trace = $routeState.params.get("traceId") || "";
+    const nowOnCapture = route === "/capture";
+    const wasOnCapture = prevRoute === "/capture";
+    if (nowOnCapture && (!wasOnCapture || (trace !== "" && trace !== prevTrace))) {
+      void resetForNewCapture(wasOnCapture);
+    } else if (!nowOnCapture && wasOnCapture) {
+      // 离开录入页：停止仍在进行的语音，避免后台录音
+      stopVoiceCapture(true);
+    }
+    prevRoute = route;
+    prevTrace = trace;
+  }
+
+  async function resetForNewCapture(stopExistingVoice: boolean) {
+    const currentMode = $routeState.params.get("mode") || "keyboard";
+    if (stopExistingVoice) {
+      stopVoiceCapture(true);
+      // 等旧会话 stopRecording 完成，避免新会话启动撞上旧的 finalize
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    voiceRecording = false;
+    voiceStarting = false;
+    voiceLatched = false;
+    voicePartial = "";
+    voiceLevel = 0;
+    pendingVoiceStop = false;
+    voiceContributed = false;
+    lastConsumedFinalTrace = "";
+    draftId = null;
+    draftCreatedForAttach = false;
+    editorRef?.resetMediaSession();
+    editorRef?.setMarkdown("");
     try {
-      await Native.saveCapsule({
-        content: text,
+      const s = await Native.getSettings();
+      capsuleTypeValue = s.defaultCapsuleType || "BLUE";
+    } catch {
+      capsuleTypeValue = "BLUE";
+    }
+    if (currentMode === "voice") {
+      void startVoiceCapture();
+    }
+  }
+
+  // 插图（06 §媒体 / D-09）：组件负责选图/入库/内联；本页只负责首次插图前落草稿。
+  let draftId: string | null = null;
+  let draftCreatedForAttach = false;
+
+  function currentMarkdown(): string {
+    return (editorRef?.getMarkdown() || "").trim();
+  }
+
+  /** SiyuanEditor 选图前回调：没有草稿胶囊时先创建一个（图片需要宿主 id）。 */
+  async function ensureMediaHost(): Promise<string | null> {
+    if (draftId) return draftId;
+    const content = currentMarkdown();
+    try {
+      const res = await Native.saveCapsule({
+        // 图片-only 胶囊：用占位正文落草稿（与分享入库的图片占位语义一致）
+        content: content || "图片",
         capsuleType: capsuleTypeValue,
         source: source || "home",
-        inputMethod: "manual",
-      });
-      navigate("#/home");
-    } catch (err) {
-      console.error("Save failed", err);
+        inputMethod: voiceContributed ? "mixed" : "manual",
+      } as any);
+      draftId = (res as any)?.id ?? null;
+      draftCreatedForAttach = !!draftId && content.length === 0;
+      return draftId;
+    } catch (err: any) {
+      toast("插图失败：" + String(err?.message || err));
+      return null;
     }
+  }
+
+  /** 用户取消选图：回收为插图临时创建且仍为空的草稿，避免留下“图片”空胶囊。 */
+  async function handleMediaCancelled(e: CustomEvent<{ capsuleId: string | null }>) {
+    const targetId = e.detail?.capsuleId;
+    if (!targetId) return;
+    if (draftCreatedForAttach && targetId === draftId && !currentMarkdown()) {
+      draftId = null;
+      await Native.permanentlyDeleteCapsule(targetId).catch((err: any) =>
+        console.error("cleanup draft failed", err),
+      );
+    }
+    draftCreatedForAttach = false;
+  }
+
+  function handleMediaChange() {
+    // 图片已入库：草稿不再是纯占位，后续取消不应回收
+    draftCreatedForAttach = false;
+  }
+
+  // ── 语音（音量键语音 / 切语音按钮） ──────────────────────────────────────────
+  async function startVoiceCapture() {
+    if (voiceRecording || voiceStarting) return;
+    voiceStarting = true;
+    const currentTrace = $routeState.params.get("traceId") || "";
+    try {
+      const state = await Native.getVoiceCaptureState(true).catch(() => null);
+      // 用户在 SPA 就绪前已松手：不启动幽灵录音，保持键盘输入
+      if (
+        mode === "voice" &&
+        state?.endedTraceId &&
+        currentTrace &&
+        state.endedTraceId === currentTrace
+      ) {
+        toast("已松开，转为键盘输入");
+        return;
+      }
+      // 宿主 WebView JS 未就绪期间派发的 voiceFinal 会被丢弃：从桥内兜底取回文本（一次性），
+      // 与事件流去重（同一 traceId 只消费一次），且不再重复开录。
+      if (
+        mode === "voice" &&
+        state?.lastFinalText &&
+        lastConsumedFinalTrace !== (state.lastFinalTraceId ?? "")
+      ) {
+        const recovered = String(state.lastFinalText).trim();
+        if (recovered) {
+          editorRef?.insertMarkdown(`${recovered}\n`);
+          voiceContributed = true;
+          voiceRecording = false;
+          voiceLatched = false;
+          voicePartial = "";
+          toast("已识别语音内容");
+          return;
+        }
+      }
+      if (state?.active) {
+        if (state.traceId && currentTrace && state.traceId !== currentTrace) {
+          // 旧会话仍在录：停掉后再起新会话
+          stopVoiceCapture(true);
+          await new Promise((r) => setTimeout(r, 250));
+        } else {
+          voiceRecording = true;
+          if (pendingVoiceStop) stopVoiceCapture();
+          return;
+        }
+      }
+      await Native.startVoiceCapture();
+      voiceRecording = true;
+      voicePartial = "";
+      if (pendingVoiceStop) stopVoiceCapture();
+    } catch (e: any) {
+      const msg = String(e?.message || e);
+      if (msg.includes("mic_permission_denied")) {
+        const res = await Native.requestPermission("microphone").catch(() => null);
+        if ((res as any)?.granted) {
+          voiceStarting = false;
+          await startVoiceCapture();
+          return;
+        }
+        toast("请允许麦克风权限");
+      } else if (msg.includes("model_not_installed")) {
+        toast("语音模型未安装");
+      } else {
+        toast("语音启动失败");
+      }
+    } finally {
+      voiceStarting = false;
+    }
+  }
+
+  function stopVoiceCapture(reset = false) {
+    voiceLatched = false;
+    voicePartial = "";
+    voiceLevel = 0;
+    if (voiceStarting) {
+      pendingVoiceStop = true;
+      return;
+    }
+    if (!voiceRecording && !reset) return;
+    voiceRecording = false;
+    void Native.stopVoiceCapture().catch(() => {});
+  }
+
+  function toggleVoice() {
+    if (voiceRecording || voiceLatched) stopVoiceCapture();
+    else void startVoiceCapture();
+  }
+
+  function goBack() {
+    stopVoiceCapture(true);
+    if (isHostCapture) {
+      // 悬浮宿主：关窗回到触发前的应用（rpc 失败兜底回 Home，避免卡死在无路由态）
+      void Native.closeCaptureHost().catch(() => navigate("#/home"));
+      return;
+    }
+    navigate("#/home");
+  }
+
+  /** Capture 可能晚于 voiceFinal 事件重放挂载：由全局 store 兜底消费。 */
+  $: consumeVoiceFinal($lastVoiceFinal);
+
+  function consumeVoiceFinal(payload: VoiceFinalPayload | null) {
+    if (!payload) return;
+    // 只在录入页消费；其他页面（含 Settings 手动语音）不抢文本
+    if ($routeState.route !== "/capture") return;
+    if (Date.now() - payload.createdAt > 30_000) {
+      lastVoiceFinal.set(null);
+      return;
+    }
+    const currentTrace = $routeState.params.get("traceId") || "";
+    if (payload.traceId && currentTrace && payload.traceId !== currentTrace) return;
+    lastVoiceFinal.set(null);
+    voiceRecording = false;
+    voiceLatched = false;
+    voicePartial = "";
+    const text = payload.text.trim();
+    if (text) {
+      editorRef?.insertMarkdown(`${text}\n`);
+      voiceContributed = true;
+    }
+    lastConsumedFinalTrace = payload.traceId ?? "";
+  }
+
+  onMount(() => {
+    const unsubs: Array<() => void> = [
+      Native.on("voicePartial", (p: any) => {
+        if (voiceRecording || voiceStarting) voicePartial = p.text || "";
+      }),
+      Native.on("voiceLevel", (p: any) => {
+        if (voiceRecording || voiceStarting) voiceLevel = p.level ?? 0;
+      }),
+      Native.on("voiceError", (p: any) => {
+        if ($routeState.route !== "/capture") return;
+        const code = String(p?.error || "");
+        voiceRecording = false;
+        voiceLatched = false;
+        voicePartial = "";
+        voiceLevel = 0;
+        if (code === "released_before_ready") toast("已松开，转为键盘输入");
+        else if (code === "mic_permission_denied") toast("请允许麦克风权限");
+        else if (code === "model_not_installed") toast("语音模型未安装");
+        else if (code === "recognition_failed") toast("语音识别失败");
+        else if (code === "voice_capture_not_available") toast("语音不可用");
+      }),
+      Native.on("volumeSession", (p: any) => {
+        const currentTrace = $routeState.params.get("traceId") || "";
+        if (p?.traceId && currentTrace && p.traceId !== currentTrace) return;
+        if (p?.type === "latched") {
+          voiceLatched = true;
+          return;
+        }
+        if (p?.type === "keyUp") {
+          if (p.latched) {
+            voiceLatched = true;
+            return;
+          }
+          voiceLatched = false;
+          if (voiceRecording || voiceStarting) stopVoiceCapture();
+          else pendingVoiceStop = true;
+        }
+        if (p?.type === "stopTap") {
+          voiceLatched = false;
+          stopVoiceCapture();
+        }
+      }),
+    ];
+    return () => unsubs.forEach((u) => u());
+  });
+
+  onDestroy(() => stopVoiceCapture(true));
+
+  onMount(async () => {
+    // D-11：默认类型 = 设置「默认胶囊类型」（FAB/磁贴/通知键盘优先入口）
+    try {
+      const s = await Native.getSettings();
+      capsuleTypeValue = s.defaultCapsuleType || "BLUE";
+    } catch {
+      /* 保底 BLUE */
+    }
+  });
+
+  function handleMarkdownChange(_e: CustomEvent<{ markdown: string }>) {
+    // 内容真相源 = vditor 实例，保存时取值（getMarkdown）
+  }
+
+  async function handleSave() {
+    if (saving) return;
+    if (voiceRecording || voiceLatched) {
+      stopVoiceCapture();
+      // 等定稿回调把最后一段转写插入编辑器
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    const content = (editorRef?.getMarkdown() || "").trim();
+    if (!content) {
+      toast("空内容不可保存");
+      return;
+    }
+    saving = true;
+    try {
+      // D-12 双轨：ORANGE 时任务行落 todo_items，正文轨保留原文（Repository 编排）
+      const todos = extractTodoLines(content).map((t) => ({
+        text: t.text,
+        completed: t.done,
+        order: t.line,
+      }));
+      await Native.saveCapsule({
+        id: draftId || undefined,
+        content,
+        capsuleType: capsuleTypeValue,
+        source: source || "home",
+        // S4：有语音贡献 → mixed（旧链路语义）；桥随保存把录音 WAV 补挂到 voiceRecordingPath
+        inputMethod: voiceContributed ? "mixed" : "manual",
+        todoItems: capsuleTypeValue === "ORANGE" && todos.length > 0 ? todos : undefined,
+      } as any);
+      toast("已保存");
+      if (isHostCapture) {
+        void Native.closeCaptureHost().catch(() => navigate("#/home"));
+      } else {
+        navigate("#/home");
+      }
+    } catch (err: any) {
+      toast("保存失败：" + String(err?.message || err));
+    } finally {
+      saving = false;
+    }
+  }
+
+  function handleVoiceHint() {
+    toggleVoice();
   }
 </script>
 
+<!-- S5（D-12）：键盘输入 = vditor 通用编辑器 —— 长文 / - [ ] 待办直录 / 拍照插图 / 类型即选。 -->
 <div class="capture" data-testid="quick-capture-sheet">
-  <header class="top-bar">
-    <button class="back-btn" on:click={() => navigate("#/home")} aria-label="Back">←</button>
-    <h1 class="title">Quick Capture</h1>
-  </header>
+  <SystemHealthBanner />
   <div class="capture-body">
-    <CapsuleTypePicker compact selected={capsuleTypeValue} on:change={(e) => capsuleTypeValue = e.detail} />
-    <QuickInputBar on:submit={handleSubmit} />
+    {#if voiceRecording || voiceLatched || voicePartial}
+      <div class="voice-strip" class:latched={voiceLatched} role="status">
+        <span class="voice-dot" aria-hidden="true"></span>
+        <span class="voice-text">
+          {voicePartial || (voiceLatched ? "持续录音中 · 点停止或轻按音量键" : "正在听…")}
+        </span>
+        {#if voiceLatched}
+          <button class="voice-stop" on:click={() => stopVoiceCapture()}>停止</button>
+        {/if}
+        <span
+          class="voice-level"
+          style={`width:${Math.round(Math.min(1, Math.max(0, voiceLevel)) * 100)}%`}
+        ></span>
+      </div>
+    {/if}
+    <div class="editor-shell">
+      <SiyuanEditor
+        bind:this={editorRef}
+        bind:capsuleType={capsuleTypeValue}
+        capsuleId={draftId}
+        ensureCapsuleId={ensureMediaHost}
+        initialMarkdown=""
+        placeholder=""
+        on:change={handleMarkdownChange}
+        on:mediaChange={handleMediaChange}
+        on:mediaCancelled={handleMediaCancelled}
+        on:voiceHint={handleVoiceHint}
+      >
+        <!-- 返回按钮与类型选择同一行（无标题行，卡片更紧凑） -->
+        <button class="back-btn" slot="typeLeading" on:click={goBack} aria-label="返回">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+        </button>
+      </SiyuanEditor>
+    </div>
+    <div class="actions">
+      <button
+        class="voice-btn"
+        class:recording={voiceRecording}
+        on:click={toggleVoice}
+        aria-label={voiceRecording ? "停止语音" : "切语音"}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
+        {voiceRecording ? "停止语音" : "切语音"}
+      </button>
+      <span class="hint">ORANGE 待办：「- [ ] 」行自动落待办清单</span>
+      <span class="grow"></span>
+      <button class="save-btn" on:click={handleSave} disabled={saving} aria-label="保存">
+        {saving ? "保存中…" : "保存"}
+      </button>
+    </div>
   </div>
 </div>
 
@@ -43,23 +422,137 @@
     flex-direction: column;
     height: 100%;
     background: var(--md-canvas);
-  }
-  .top-bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px;
-    padding-top: max(16px, env(safe-area-inset-top));
-    background: var(--md-top-bar-bg);
-    color: var(--md-top-bar-fg);
+    /* 原标题行承担的状态栏安全区移到页面根部（悬浮宿主内该值为 0，不受影响） */
+    padding-top: env(safe-area-inset-top);
   }
   .back-btn {
+    flex: none;
+    width: 36px;
+    height: 36px;
     background: none;
     border: none;
-    color: var(--md-top-bar-fg);
-    font-size: 20px;
+    color: var(--md-fg2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border-radius: 10px;
+  }
+  .back-btn svg { width: 20px; height: 20px; fill: currentColor; }
+  .back-btn:active { background: var(--md-divider); }
+  .capture-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .editor-shell {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--md-surface);
+    border: 1px solid var(--md-divider);
+    border-radius: var(--md-r-paper-card);
+    margin: 8px 16px;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 16px 0;
+  }
+  .voice-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: var(--md-r-pill);
+    border: 1px solid rgba(10, 132, 255, 0.35);
+    background: rgba(10, 132, 255, 0.10);
+    color: var(--md-accent);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .voice-btn svg { width: 16px; height: 16px; fill: currentColor; }
+  .voice-btn.recording {
+    background: rgba(255, 59, 48, 0.12);
+    border-color: rgba(255, 59, 48, 0.35);
+    color: var(--md-error);
+  }
+  .voice-strip {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 16px 0;
+    padding: 8px 12px 10px;
+    min-height: 44px;
+    border-radius: var(--md-r-paper-card);
+    background: rgba(10, 132, 255, 0.08);
+    border: 1px solid rgba(10, 132, 255, 0.22);
+    color: var(--md-fg);
+    font-size: 13px;
+    overflow: hidden;
+  }
+  .voice-strip.latched {
+    background: rgba(255, 59, 48, 0.10);
+    border-color: rgba(255, 59, 48, 0.30);
+  }
+  .voice-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--md-accent);
+    flex: none;
+  }
+  .voice-strip.latched .voice-dot { background: var(--md-error); }
+  .voice-text {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .voice-stop {
+    flex: none;
+    min-height: 32px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 999px;
+    background: var(--md-error);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
     cursor: pointer;
   }
-  .title { font-size: 18px; font-weight: 600; }
-  .capture-body { flex: 1; padding-top: 16px; }
+  .voice-level {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3px;
+    background: var(--md-accent);
+    transition: width 80ms linear;
+  }
+  .hint { font-size: 11px; color: var(--md-fg3); }
+  .grow { flex: 1; }
+  .save-btn {
+    min-height: 44px;
+    padding: 0 22px;
+    border: none;
+    border-radius: var(--md-r-pill);
+    background: var(--md-accent);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .save-btn:disabled { opacity: 0.6; }
 </style>

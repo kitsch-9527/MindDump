@@ -86,6 +86,31 @@ class AttachmentStoreTest {
     }
 
     @Test
+    fun `extensionForMime maps heic and heif before jpeg conversion`() {
+        assertEquals("heic", AttachmentStore.extensionForMime("image/heic"))
+        assertEquals("heif", AttachmentStore.extensionForMime("image/heif"))
+    }
+
+    @Test
+    fun `stage avif uses correct extension`() = runBlocking {
+        val result = store.stage(ByteArrayInputStream(byteArrayOf(0x00, 0x01)), "image/avif")
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrThrow().relativePath.endsWith(".avif"))
+    }
+
+    @Test
+    fun `stage large stream copies full content and leaves no temp file`() = runBlocking {
+        val data = ByteArray(2 * 1024 * 1024) { (it % 251).toByte() }
+        val result = store.stage(ByteArrayInputStream(data), "image/jpeg")
+
+        assertTrue(result.isSuccess)
+        val staged = result.getOrThrow()
+        assertEquals(data.size.toLong(), staged.sizeBytes)
+        val attachDir = File(tempDir, "attachments")
+        assertEquals(1, attachDir.listFiles()?.count { it.isFile })
+    }
+
+    @Test
     fun `stage from byte array works same as stream`() = runBlocking {
         val imageBytes = fakeJpegBytes()
         val fromStream = store.stage(ByteArrayInputStream(imageBytes), "image/jpeg")

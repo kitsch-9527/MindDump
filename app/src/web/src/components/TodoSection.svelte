@@ -23,7 +23,7 @@
 </script>
 
 <div class="todo-section">
-  <h3 class="todo-header">Tasks</h3>
+  <h3 class="todo-header">待办清单</h3>
   <ul class="todo-list">
     {#each items as item, idx (idx)}
       <li
@@ -35,12 +35,12 @@
         on:drop={() => drop(idx)}
       >
         <input type="checkbox" checked={item.completed} on:change={() => toggle(idx)} class="todo-checkbox" />
-        <input type="text" value={item.text} on:input={(e) => textChange(idx, e)} class="todo-text" placeholder="New task..." />
-        <button class="todo-delete" on:click={() => remove(idx)} aria-label="Delete">×</button>
+        <input type="text" value={item.text} on:input={(e) => textChange(idx, e)} class="todo-text" placeholder="新待办…" />
+        <button class="todo-delete" on:click={() => remove(idx)} aria-label="删除待办">×</button>
       </li>
     {/each}
   </ul>
-  <button class="todo-add" on:click={() => dispatch("add")}>+ Add task</button>
+  <button class="todo-add" on:click={() => dispatch("add")}>+ 添加待办</button>
 </div>
 
 <style>

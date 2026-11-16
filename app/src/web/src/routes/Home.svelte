@@ -10,6 +10,7 @@
   import SearchBar from "../components/SearchBar.svelte";
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
   import CapsuleList from "../components/CapsuleList.svelte";
+  import SystemHealthBanner from "../components/SystemHealthBanner.svelte";
   import { navigate } from "../stores/routeStore";
 
   let listContainer: HTMLElement;
@@ -66,20 +67,31 @@
   }
 </script>
 
+<!-- S3（H-1~H-11 修复）：中性顶栏（去棕底）、SVG 图标（禁 emoji）、44dp 命中、
+     FAB accent 蓝蓝 pill、640dp 限宽（16 §3.1 P2/P3）、stagger 入场。 -->
 <div class="home">
   <header class="top-bar">
     <h1 class="title" data-testid="home-header">MindDump</h1>
     <div class="top-actions">
-      <button class="icon-btn" on:click={openTrash} aria-label="Trash" data-testid="nav-trash">🗑</button>
-      <button class="icon-btn" on:click={openSettings} aria-label="Settings" data-testid="nav-settings">⚙</button>
+      <button class="icon-btn" on:click={openTrash} aria-label="回收站" data-testid="nav-trash">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+      </button>
+      <button class="icon-btn" on:click={openSettings} aria-label="设置" data-testid="nav-settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+      </button>
     </div>
   </header>
-  <SearchBar />
-  <CapsuleTypePicker selected={$typeFilter} on:change={handleTypeChange} />
-  <main class="list-container" bind:this={listContainer}>
-    <CapsuleList bind:groups />
-  </main>
-  <button class="fab" on:click={openCapture} aria-label="New capsule" data-testid="quick-capture-btn">+</button>
+  <div class="home-width">
+    <SystemHealthBanner />
+    <SearchBar />
+    <CapsuleTypePicker selected={$typeFilter} on:change={handleTypeChange} />
+    <main class="list-container" bind:this={listContainer}>
+      <CapsuleList bind:groups />
+    </main>
+  </div>
+  <button class="fab" on:click={openCapture} aria-label="新建胶囊" data-testid="quick-capture-btn">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+  </button>
 </div>
 
 <style>
@@ -91,27 +103,41 @@
     min-height: 100dvh;
     background: var(--md-canvas);
   }
+  /* 折叠屏限宽（16 §3.1）：内容列居中，窄屏自然满宽 */
+  .home-width {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    min-height: 0;
+  }
   .top-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--md-top-bar-bg);
-    color: var(--md-top-bar-fg);
-    padding: 16px;
+    background: var(--md-canvas);
+    color: var(--md-fg);
+    padding: 16px 16px 8px;
     padding-top: max(16px, env(safe-area-inset-top));
   }
-  .title { font-size: 20px; font-weight: 700; }
-  .top-actions { display: flex; gap: 8px; }
+  .title { font: var(--md-t-titleL); font-size: 20px; }
+  .top-actions { display: flex; gap: 4px; }
   .icon-btn {
+    width: 44px;
+    height: 44px;
     background: none;
     border: none;
-    color: var(--md-top-bar-fg);
-    font-size: 18px;
+    color: var(--md-fg2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
-    padding: 4px 8px;
-    border-radius: 6px;
+    border-radius: 12px;
   }
-  .icon-btn:active { background: rgba(255, 255, 255, 0.12); }
+  .icon-btn svg { width: 22px; height: 22px; fill: currentColor; }
+  .icon-btn:active { background: var(--md-divider); }
   .list-container {
     flex: 1;
     min-height: 0;
@@ -126,15 +152,16 @@
     height: 56px;
     border-radius: 50%;
     background: var(--md-accent);
-    color: var(--md-top-bar-fg);
+    color: #fff;
     border: none;
-    font-size: 28px;
     cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    box-shadow: 0 6px 18px rgba(10, 132, 255, 0.4);
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 10;
+    transition: transform var(--md-duration-fast) var(--md-ease-standard);
   }
-  .fab:active { transform: scale(0.95); }
+  .fab svg { width: 26px; height: 26px; fill: currentColor; }
+  .fab:active { transform: scale(0.94); }
 </style>

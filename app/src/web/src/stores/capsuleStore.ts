@@ -1,6 +1,7 @@
 import { writable, derived, get } from "svelte/store";
 import { Native } from "../bridge/native";
 import type { CapsuleListItemJson } from "../bridge/native";
+import { filterCapsules } from "../lib/grouping";
 
 export type { CapsuleListItemJson, TodoItemJson, MediaItemJson } from "../bridge/native";
 
@@ -32,33 +33,15 @@ let searchDebounce: ReturnType<typeof setTimeout> | null = null;
 export const filteredGroups = derived(
   [dateGroups, searchQuery, typeFilter, searchHitIds],
   ([$groups, $query, $typeFilter, $hitIds]) => {
+    // S3（D-10）：过滤逻辑收敛到 lib/filterCapsules 纯函数（类型 × FTS 命中 × 文本，AND）；
+    // 未加载组（capsules=null）原样保留，由懒加载接管。
     let result = $groups;
-    if ($typeFilter !== "ALL") {
-      // 未加载组（capsules=null）按计数保留；已加载组按类型过滤
-      result = result
-        .map((g) =>
-          g.capsules
-            ? { ...g, capsules: g.capsules.filter((c) => c.capsuleType === $typeFilter) }
-            : g,
-        )
-        .filter((g) => g.capsules === null || g.capsules.length > 0);
-    }
-    if ($query.trim()) {
-      const q = $query.toLowerCase();
-      const hitIds = $hitIds;
-      result = result
-        .map((g) => ({
-          ...g,
-          capsules:
-            g.capsules?.filter((c) => {
-              if (hitIds && !hitIds.includes(c.id)) return false;
-              return (
-                c.content.toLowerCase().includes(q) ||
-                c.tags.some((t) => t.toLowerCase().includes(q))
-              );
-            }) ?? null,
-        }))
-        .filter((g) => g.capsules === null || g.capsules.length > 0);
+    if ($typeFilter !== "ALL" || $query.trim()) {
+      result = result.map((g) =>
+        g.capsules
+          ? { ...g, capsules: filterCapsules(g.capsules, { type: $typeFilter, hitIds: $hitIds, query: $query }) }
+          : g,
+      ).filter((g) => g.capsules === null || g.capsules.length > 0);
     }
     return result;
   },

@@ -5,10 +5,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <!-- 悬浮录入宿主（CaptureHostActivity）：全出血半透明（对齐旧浮层，不用 floating——
+         floating 窗不延伸到系统栏后面，点外部关闭层无法铺满全屏）。 -->
     <style name="Theme.MindDump.Overlay" parent="Theme.MindDump">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowIsFloating">true</item>
     </style>
 </resources>

@@ -41,6 +41,9 @@ import org.junit.rules.TemporaryFolder
 private class FakeFlashCapsuleDao : FlashCapsuleDao {
     val entities = ConcurrentHashMap<String, FlashCapsuleEntity>()
 
+    override fun countContentRef(attachmentName: String): Int =
+        entities.values.count { it.content.contains(attachmentName) }
+
     override fun insert(entity: FlashCapsuleEntity): Long {
         entities[entity.id] = entity
         return 1L
@@ -97,6 +100,12 @@ private class FakeFlashCapsuleDao : FlashCapsuleDao {
     override fun updateVoiceRecordingPath(id: String, path: String?, updatedAt: Long): Int {
         val e = entities[id] ?: return 0
         entities[id] = e.copy(voiceRecordingPath = path, updatedAt = updatedAt)
+        return 1
+    }
+
+    override fun updateInputMethod(id: String, inputMethod: String, updatedAt: Long): Int {
+        val e = entities[id] ?: return 0
+        entities[id] = e.copy(inputMethod = inputMethod, updatedAt = updatedAt)
         return 1
     }
 
@@ -214,6 +223,8 @@ private class FakeCapsuleMediaItemDao : CapsuleMediaItemDao {
     override fun getById(id: Long): CapsuleMediaItemEntity? = items[id]
 
     override fun countByUri(uri: String): Int = items.values.count { it.uri == uri }
+
+    override fun listAllUrisSync(): List<String> = items.values.map { it.uri }
 
     override fun insertAll(items: List<CapsuleMediaItemEntity>): List<Long> =
         items.map { item ->
@@ -450,16 +461,84 @@ class CapsuleRepositoryTest {
         val rows = mediaDao.listByCapsuleIdSync(capsuleId)
         assertEquals(2, rows.size)
         val stagedRow = rows.first { it.mimeType == "image/png" }
-        assertTrue(stagedRow.uri.startsWith(File(tmp.root, "attachments").toURI().toString()))
-        assertTrue(File(java.net.URI(stagedRow.uri)).isFile)
+        // 统一存绝对路径（不再用 file:/// URI）
+        val attachmentsRoot = File(tmp.root, "attachments").canonicalFile
+        assertTrue(stagedRow.uri.startsWith(attachmentsRoot.absolutePath))
+        assertTrue(File(stagedRow.uri).isFile)
         assertEquals(4L, stagedRow.sizeBytes)
         // SHA-256 文件名：64 hex 字符 + ".png"
-        val name = File(java.net.URI(stagedRow.uri)).name
+        val name = File(stagedRow.uri).name
         assertTrue(name.endsWith(".png"))
         assertEquals(64 + 4, name.length)
 
         val keptRow = rows.first { it.mimeType == "image/jpeg" }
         assertEquals(already.toURI().toString(), keptRow.uri)
+    }
+
+    // ── 附件 GC 判活（回归：清理误删仍被引用的图片）────────────────────────────
+
+    @Test
+    fun gcKeepsFileWhenNewRowUsesDifferentUriSpelling() = runTest {
+        val repository = repo()
+        val capsuleId = repository.insertNew("m", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "web")
+            .getOrThrow()
+        val attachmentsDir = File(tmp.root, "attachments").apply { mkdirs() }
+        val file = File(attachmentsDir, "abc.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+
+        // 旧行：file:/// 拼写
+        assertTrue(
+            repository.appendMediaItems(
+                capsuleId,
+                listOf(MediaDraft(uri = file.toURI().toString(), mimeType = "image/png")),
+            ).isSuccess,
+        )
+        // 新行：同一文件改用 /media/ 同源拼写（编辑器快照回传）
+        assertTrue(
+            repository.replaceMediaItems(
+                capsuleId,
+                listOf(MediaDraft(uri = "/media/abc.png", mimeType = "image/png")),
+            ).isSuccess,
+        )
+        assertTrue("同一附件文件的不同 URI 拼写不得被 GC 误删", file.isFile)
+    }
+
+    @Test
+    fun gcKeepsFileReferencedFromCapsuleContent() = runTest {
+        val repository = repo()
+        val attachmentsDir = File(tmp.root, "attachments").apply { mkdirs() }
+        val file = File(attachmentsDir, "body.png").apply { writeBytes(byteArrayOf(7, 8)) }
+        val capsuleId = repository.insertNew(
+            "正文内联图片\n\n![](/media/body.png)",
+            CapsuleTypeValues.BLUE,
+            InputMethodValues.MANUAL,
+            "web",
+        ).getOrThrow()
+        assertTrue(
+            repository.appendMediaItems(
+                capsuleId,
+                listOf(MediaDraft(uri = file.absolutePath, mimeType = "image/png")),
+            ).isSuccess,
+        )
+        // 删掉媒体行 → GC 候选；但正文仍在引用该文件 → 必须保留
+        assertTrue(repository.replaceMediaItems(capsuleId, emptyList()).isSuccess)
+        assertTrue("正文 markdown 引用中的附件不得被 GC 删除", file.isFile)
+    }
+
+    @Test
+    fun gcDeletesFileWithNoRemainingReference() = runTest {
+        val repository = repo()
+        val capsuleId = repository.insertNew("no ref", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "web")
+            .getOrThrow()
+        val attachmentsDir = File(tmp.root, "attachments").apply { mkdirs() }
+        val file = File(attachmentsDir, "orphan.png").apply { writeBytes(byteArrayOf(5)) }
+        assertTrue(
+            repository.appendMediaItems(
+                capsuleId,
+                listOf(MediaDraft(uri = file.absolutePath, mimeType = "image/png")),
+            ).isSuccess,
+        )
+        assertTrue(repository.replaceMediaItems(capsuleId, emptyList()).isSuccess)
+        assertFalse("无任何引用的附件应被清理", file.isFile)
     }
 
     @Test
@@ -517,5 +596,96 @@ class CapsuleRepositoryTest {
         // fake FTS 永不命中 → LIKE 回落；软删胶囊被过滤
         val ids = repository.searchActiveCapsuleIds(ftsQuery = "kernel", likeQuery = "kernel")
         assertEquals(listOf(active), ids)
+    }
+
+    // ── upsertCapsuleWithTodos（D-12 双轨保存编排） ────────────────────────────
+
+    @Test
+    fun upsertNewWithContentAndTodosPersistsBothTracks() = runTest {
+        val repository = repo()
+        val content = "周五采购\n- [ ] 买3个鸡蛋"
+        val todos = listOf(TodoLineDraft(text = "买3个鸡蛋", isDone = false))
+
+        val id = repository.upsertCapsuleWithTodos(
+            id = null,
+            rawContent = content,
+            todos = todos,
+            capsuleType = CapsuleTypeValues.ORANGE,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "web",
+        ).getOrThrow()
+
+        // 正文轨：任务行原文保留在 content（CC-2/D-12 语义）
+        val capsule = repository.getById(id)!!
+        assertTrue(capsule.content.contains("- [ ] 买3个鸡蛋"))
+        // 待办轨：todo_items 落库一行
+        val savedTodos = todoDao.listByCapsuleIdSync(id)
+        assertEquals(1, savedTodos.size)
+        assertEquals("买3个鸡蛋", savedTodos[0].content)
+    }
+
+    @Test
+    fun upsertNewTodoOnlyFallsBackToTodoTrack() = runTest {
+        val repository = repo()
+        val id = repository.upsertCapsuleWithTodos(
+            id = null,
+            rawContent = "",
+            todos = listOf(TodoLineDraft(text = "纯待办", isDone = false)),
+            capsuleType = CapsuleTypeValues.ORANGE,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "web",
+        ).getOrThrow()
+
+        assertNotNull(repository.getById(id))
+        assertEquals(1, todoDao.listByCapsuleIdSync(id).size)
+    }
+
+    @Test
+    fun upsertExistingUpdatesContentAndReplacesTodos() = runTest {
+        val repository = repo()
+        val id = repository.insertNew("旧内容", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web")
+            .getOrThrow()
+        todoDao.insertAll(
+            listOf(
+                TodoItemEntity(
+                    capsuleId = id, content = "旧待办", sortOrder = 0,
+                    isDone = false, doneAt = null, createdAt = 1L, updatedAt = 1L,
+                ),
+            ),
+        )
+
+        val newTodos = listOf(
+            TodoLineDraft(text = "新待办A", isDone = false),
+            TodoLineDraft(text = "新待办B", isDone = true),
+        )
+        val outId = repository.upsertCapsuleWithTodos(
+            id = id,
+            rawContent = "新内容\n- [ ] 新待办A",
+            todos = newTodos,
+            capsuleType = CapsuleTypeValues.ORANGE,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "web",
+        ).getOrThrow()
+
+        assertEquals(id, outId)
+        assertEquals("新内容\n- [ ] 新待办A", repository.getById(id)!!.content)
+        val saved = todoDao.listByCapsuleIdSync(id)
+        assertEquals(2, saved.size)
+        assertEquals("新待办A", saved[0].content)
+        assertTrue(saved[1].isDone)
+    }
+
+    @Test
+    fun upsertWithBlankContentAndNoTodosFails() = runTest {
+        val repository = repo()
+        val result = repository.upsertCapsuleWithTodos(
+            id = null,
+            rawContent = "   ",
+            todos = emptyList(),
+            capsuleType = CapsuleTypeValues.BLUE,
+            inputMethod = InputMethodValues.MANUAL,
+            source = "web",
+        )
+        assertTrue(result.isFailure)
     }
 }

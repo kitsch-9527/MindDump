@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>功能设计总册 · MindDump Complete Functional Design</title>
+<style>
+:root{--md-red:#E5484D;--md-orange:#FF9F0A;--md-yellow:#FFD60A;--md-green:#30D158;--md-blue:#0A84FF;--md-accent:#0A84FF;
+--canvas:#F2F3F5;--surface:#FFFFFF;--surface-2:rgba(255,255,255,.62);--paper:#F5F3EE;--ink:#33363C;
+--fg:#1C1C1E;--fg2:#555555;--fg3:#8A8A8E;--line:rgba(0,0,0,.08);--line-strong:rgba(0,0,0,.14);
+--glass-tint-rgb:250,250,252;--code-bg:rgba(10,132,255,.06);
+--t-body:400 14px/20px;--r-card:16px;--r-paper-card:12px;--r-pill:999px;
+--s3:12px;--s4:16px;--s5:20px;--s6:24px;--d-slow:320ms;--ease-standard:cubic-bezier(.2,0,0,1);
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+--sans:system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Segoe UI",Roboto,sans-serif;}
+html[data-theme="dark"]{--canvas:#0B0D10;--surface:#14161B;--surface-2:rgba(255,255,255,.055);--paper:#1F232A;--ink:#D7DBE2;
+--fg:#E9EBEE;--fg2:#9AA0AB;--fg3:#6B7280;--line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.14);
+--glass-tint-rgb:19,21,27;--code-bg:rgba(10,132,255,.12);}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]){--canvas:#0B0D10;--surface:#14161B;--surface-2:rgba(255,255,255,.055);--paper:#1F232A;--ink:#D7DBE2;
+--fg:#E9EBEE;--fg2:#9AA0AB;--fg3:#6B7280;--line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.14);
+--glass-tint-rgb:19,21,27;--code-bg:rgba(10,132,255,.12);}}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html{scroll-behavior:smooth;scroll-padding-top:76px;}
+body{font:var(--t-body);font-family:var(--sans);color:var(--fg);background:var(--canvas);-webkit-font-smoothing:antialiased;
+transition:background var(--d-slow) var(--ease-standard),color var(--d-slow) var(--ease-standard);}
+::selection{background:rgba(10,132,255,.25);}
+.topbar{position:fixed;inset:0 0 auto 0;z-index:90;display:flex;align-items:center;gap:var(--s3);height:56px;padding:0 var(--s5);
+background:rgb(var(--glass-tint-rgb) / .78);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border-bottom:1px solid var(--line);}
+.topbar .brand{font-weight:700;font-size:16px;display:flex;align-items:center;gap:10px;}
+.topbar .brand .logo{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,var(--md-blue),var(--md-green));display:inline-flex;align-items:center;justify-content:center;color:#fff;}
+.topbar .meta{font-size:12px;color:var(--fg3);margin-left:auto;}
+.theme-switch{display:flex;border:1px solid var(--line-strong);border-radius:var(--r-pill);overflow:hidden;}
+.theme-switch button{border:none;background:none;color:var(--fg2);font-size:12px;padding:5px 12px;cursor:pointer;min-height:32px;}
+.theme-switch button.on{background:var(--md-accent);color:#fff;}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:var(--s6);max-width:1200px;margin:0 auto;padding:84px var(--s5) 96px;}
+nav.toc{position:sticky;top:84px;align-self:start;display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 108px);overflow:auto;}
+nav.toc a{color:var(--fg2);text-decoration:none;font-size:13px;padding:6px 10px;border-radius:8px;}
+nav.toc a:hover{color:var(--fg);background:var(--surface-2);}
+nav.toc a.h2{font-weight:600;}
+nav.toc a.h3{padding-left:22px;font-size:12px;}
+main{min-width:0;}
+section{margin-bottom:64px;}
+h1{font-size:30px;font-weight:800;letter-spacing:-.3px;margin-bottom:var(--s3);}
+h2{font-size:21px;font-weight:700;margin-bottom:var(--s4);display:flex;align-items:center;gap:10px;}
+h2 .no{font-size:11px;font-weight:600;color:var(--md-accent);border:1px solid var(--md-accent);border-radius:var(--r-pill);padding:2px 9px;}
+h3{font-size:16px;font-weight:700;margin:var(--s6) 0 var(--s3);}
+h4{font-size:14px;font-weight:600;margin:var(--s4) 0 var(--s2);}
+p{margin-bottom:var(--s3);color:var(--fg2);max-width:78ch;}
+p strong,li strong{color:var(--fg);}
+ul,ol{margin:0 0 var(--s3) 1.4em;color:var(--fg2);}
+li{margin-bottom:5px;}
+a{color:var(--md-accent);text-decoration:none;}
+a:hover{text-decoration:underline;}
+code{font-family:var(--mono);font-size:12.5px;background:var(--code-bg);border-radius:5px;padding:1.5px 6px;word-break:break-all;}
+pre{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:var(--s4);overflow:auto;margin-bottom:var(--s4);}
+pre code{background:none;padding:0;font-size:12px;line-height:1.65;word-break:normal;color:var(--fg2);}
+.wire{font-family:var(--mono);font-size:11.5px;line-height:1.55;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:var(--s4);overflow:auto;color:var(--fg2);margin-bottom:var(--s4);}
+.wire b{color:var(--md-accent);}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);overflow:hidden;margin-bottom:var(--s4);font-size:13px;}
+th{text-align:left;font-weight:600;color:var(--fg2);font-size:12px;background:var(--surface-2);}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;}
+tr:last-child td{border-bottom:none;}
+td code{font-size:11px;}
+.tag{display:inline-block;font-size:10.5px;font-weight:600;border-radius:var(--r-pill);padding:2px 9px;white-space:nowrap;}
+.tag.ok{background:rgba(48,209,88,.15);color:var(--md-green);}
+.tag.part{background:rgba(255,159,10,.16);color:var(--md-orange);}
+.tag.gap{background:rgba(229,72,77,.14);color:var(--md-red);}
+.tag.plan{background:rgba(10,132,255,.14);color:var(--md-blue);}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:var(--s4) var(--s5);margin-bottom:var(--s4);}
+.callout{border-left:3px solid var(--md-accent);background:rgba(10,132,255,.07);border-radius:0 var(--r-card) var(--r-card) 0;padding:var(--s3) var(--s4);margin-bottom:var(--s4);font-size:13.5px;color:var(--fg2);}
+.callout.warn{border-color:var(--md-red);background:rgba(229,72,77,.07);}
+.callout.ok{border-color:var(--md-green);background:rgba(48,209,88,.07);}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:var(--s4);}
+.mod{border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);margin-bottom:var(--s5);overflow:hidden;}
+.mod>header{display:flex;align-items:center;gap:10px;padding:12px var(--s5);background:var(--surface-2);border-bottom:1px solid var(--line);}
+.mod>header .mid{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--md-accent);}
+.mod>header .mname{font-weight:700;font-size:15px;}
+.mod>header .mstat{margin-left:auto;}
+.mod .body{padding:var(--s4) var(--s5);}
+.kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 12px;font-size:13px;margin-bottom:var(--s3);}
+.kv dt{color:var(--fg3);font-weight:600;}
+.kv dd{color:var(--fg2);}
+.proto-link{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--md-accent);border:1px dashed var(--md-accent);border-radius:var(--r-pill);padding:4px 12px;}
+footer{color:var(--fg3);font-size:12px;text-align:center;padding:var(--s6);border-top:1px solid var(--line);}
+@media (max-width:900px){.layout{grid-template-columns:1fr;padding:76px var(--s4) 64px;}
+nav.toc{position:static;flex-direction:row;flex-wrap:wrap;max-height:none;margin-bottom:var(--s5);}nav.toc a.h3{display:none;}h1{font-size:24px;}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="brand"><span class="logo"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg></span>MindDump · 功能设计总册</span>
+  <span class="meta">v1.0 · 2026-11-13 · 产品文件夹 · 权威基线：docs/设计 00–19</span>
+  <div class="theme-switch" role="group" aria-label="底座切换">
+    <button id="th-auto" class="on">跟随系统</button><button id="th-light">浅色</button><button id="th-dark">深色</button>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="目录">
+  <a class="h2" href="#c0">0 · 定位与读法</a>
+  <a class="h2" href="#c1">1 · 产品概述</a>
+  <a class="h2" href="#c2">2 · 信息架构</a>
+  <a class="h3" href="#c2-map">2.1 功能地图</a>
+  <a class="h3" href="#c2-flow">2.2 用户旅程与主流程</a>
+  <a class="h2" href="#c3">3 · 逐模块功能设计</a>
+  <a class="h3" href="#m01">M01 音量键手势</a>
+  <a class="h3" href="#m02">M02 输入泡 Capture</a>
+  <a class="h3" href="#m03">M03 语音会话</a>
+  <a class="h3" href="#m05">M05 边缘把手</a>
+  <a class="h3" href="#m06">M06 胶囊浮层</a>
+  <a class="h3" href="#m07">M07 全屏便签</a>
+  <a class="h3" href="#m08">M08 会议记录</a>
+  <a class="h3" href="#m09">M09 编辑器</a>
+  <a class="h3" href="#m10">M10 信息列表</a>
+  <a class="h3" href="#m11">M11 设置</a>
+  <a class="h3" href="#m13">M13/M14 提醒/回收站</a>
+  <a class="h3" href="#m15">M15/M16/M17 健康/分享/姿态</a>
+  <a class="h2" href="#c4">4 · 全局规则</a>
+  <a class="h2" href="#c5">5 · 数据字典</a>
+  <a class="h2" href="#c6">6 · 权限依赖</a>
+  <a class="h2" href="#c7">7 · 原型索引</a>
+  <a class="h2" href="#c8">8 · 验收清单</a>
+</nav>
+
+<main>
+
+<!-- ══ 0 ══ -->
+<section id="c0">
+  <h2><span class="no">00</span>定位与读法</h2>
+  <p>本文是产品文件夹的<strong>完整功能设计总册</strong>：把 01/04–10/16/17 号文档的产品功能结论整合为一份按模块组织、带验收标准的可执行规格。每模块固定骨架：<strong>功能定义 → 入口与链路 → 交互流程 → 状态与规则 → 数据依赖 → 权限依赖 → 边界降级 → 验收标准</strong>，并附原型屏链接。</p>
+  <div class="callout"><strong>权威关系</strong>：状态机细节以 06/17 号为准、视觉以 15 号与《ui-重构设计统一方案》为准、权限以 20 号全景为准；本文冲突时回改本文。实现状态标注：✅ 已落地 / 🟡 缺口 / 🔵 Phase 2 待建。</div>
+</section>
+
+<!-- ══ 1 ══ -->
+<section id="c1">
+  <h2><span class="no">01</span>产品概述</h2>
+  <div class="grid2">
+    <div class="card" style="margin-bottom:0">
+      <h4 style="margin-top:0">定位与三支柱</h4>
+      <p style="margin-bottom:8px"><strong>任何界面、任何时刻，一键留住闪念。</strong></p>
+      <ul style="margin-bottom:0">
+        <li><strong>任意入口秒级录入</strong>：8+ 触发入口收敛到同一录入流程；</li>
+        <li><strong>离线语音转文字</strong>：两段式 Sherpa-ONNX（流式 Zipformer 内置 + SenseVoice 定稿下载）；</li>
+        <li><strong>数据自主本地优先</strong>：Room v24 单源；唯一出网 = 会议 AI 总结（用户 Key、逐条确认）。</li>
+      </ul>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <h4 style="margin-top:0">用户旅程</h4>
+      <ul style="margin-bottom:0">
+        <li><strong>A 口袋记一句</strong>：锁屏长按音量键 → 泡出现即录音 → 松手/锁定 → 定稿保存 → 稍后回看；</li>
+        <li><strong>B 随手记整理</strong>：FAB/磁贴 → 键盘泡 → Home 按日浏览 → 编辑器完善（待办/附件/类型）；</li>
+        <li><strong>C 近况回看</strong>：把手上滑 → 全屏便签 → 就地勾待办 → 轻操作；</li>
+        <li><strong>D 会议沉淀</strong>：GREEN 长录音 → 转写分段 → ✦ AI 总结 → 行动项转待办胶囊（互链）。</li>
+      </ul>
+    </div>
+  </div>
+  <h3>五色语义（产品分类语言 · P3）</h3>
+  <table>
+    <tr><th>类型</th><th>色</th><th>语义</th><th>特殊能力</th></tr>
+    <tr><td>RED 重要</td><td style="color:var(--md-red)">■ #E5484D</td><td>紧急必须记住</td><td>—</td></tr>
+    <tr><td>ORANGE 待办</td><td style="color:var(--md-orange)">■ #FF9F0A</td><td>待办清单</td><td><b>唯一可挂待办</b>（TodoSection 仅橙色显示）</td></tr>
+    <tr><td>YELLOW 灵感</td><td style="color:#E6B800">■ #FFD60A</td><td>一闪而过的想法</td><td>—</td></tr>
+    <tr><td>GREEN 会议</td><td style="color:var(--md-green)">■ #30D158</td><td>长语音会议</td><td>长录 + FGS + 转写分段 + AI 总结 + 行动项转待办</td></tr>
+    <tr><td>BLUE 笔记</td><td style="color:var(--md-blue)">■ #0A84FF</td><td>默认类型 = 全局 accent</td><td>—</td></tr>
+  </table>
+  <p>颜色只出现在色条/色点/彩环/徽标/把手描边，不做整卡填充；英文色名永不上 UI。</p>
+</section>
+
+<!-- ══ 2 ══ -->
+<section id="c2">
+  <h2><span class="no">02</span>信息架构</h2>
+  <h3 id="c2-map">2.1 功能地图（M01–M17）</h3>
+  <table>
+    <tr><th>模块</th><th>一句话职责</th><th>入口</th><th>状态</th></tr>
+    <tr><td>M01 音量键手势</td><td>四级手势识别（键盘/录音/锁定）</td><td>物理音量键</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>M02 输入泡</td><td>任意应用上层的录入面（三态+迷你条）</td><td>M01/FAB/磁贴/通知/把手双击</td><td><span class="tag part">🟡</span></td></tr>
+    <tr><td>M03 语音会话</td><td>录音会话唯一拥有者（引擎/FGS/产物）</td><td>M02 触发</td><td><span class="tag plan">🔵</span></td></tr>
+    <tr><td>M04 波形</td><td>LIVE/PLAYBACK 唯一波形入口</td><td>录音/回放场景</td><td><span class="tag plan">🔵</span></td></tr>
+    <tr><td>M05 边缘把手</td><td>三交互总入口（三手势+侧滑感应带）</td><td>常驻</td><td><span class="tag plan">🔵</span></td></tr>
+    <tr><td>M06 胶囊浮层</td><td>全量胶囊轻管理（玻璃面板）</td><td>把手轻点/侧滑/快捷方式</td><td><span class="tag plan">🔵</span></td></tr>
+    <tr><td>M07 全屏便签</td><td>近况沉浸回看（纸面）</td><td>把手上滑</td><td><span class="tag plan">🔵</span></td></tr>
+    <tr><td>M08 会议记录</td><td>长录音→转写→AI 总结→行动项</td><td>类型选 GREEN</td><td><span class="tag plan">🔵</span></td></tr>
+    <tr><td>M09 编辑器</td><td>胶囊全量编辑（vditor/待办/附件）</td><td>卡片/泡「应用内编辑」</td><td><span class="tag part">🟡</span></td></tr>
+    <tr><td>M10 信息列表</td><td>按日浏览/过滤/搜索（SPA 主入口）</td><td>App 启动</td><td><span class="tag part">🟡</span></td></tr>
+    <tr><td>M11 设置</td><td>触发/外观/语音/权限四组</td><td>设置入口</td><td><span class="tag part">🟡</span></td></tr>
+    <tr><td>M12 Bridge v2</td><td>SPA 数据通道（rpc + 事件 + 握手重放）</td><td>—</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>M13 提醒</td><td>定时提醒（精确闹钟/全屏/开机重排）</td><td>编辑器</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>M14 回收站</td><td>软删/恢复/30 天清理</td><td>删除操作</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>M15 健康横幅</td><td>无障碍/通知/FGS 异常引导</td><td>状态异常时</td><td><span class="tag plan">🔵</span></td></tr>
+    <tr><td>M16 分享录入</td><td>系统分享入库即关</td><td>系统分享</td><td><span class="tag ok">✅</span></td></tr>
+    <tr><td>M17 PostureBus</td><td>四姿态供给（外屏/展开竖/横/悬停）</td><td>Activity 喂入</td><td><span class="tag part">🟡 已迁未接</span></td></tr>
+  </table>
+
+  <h3 id="c2-flow">2.2 用户旅程与主流程</h3>
+  <pre class="wire">
+<b>主流程 · 语音捕获（产品主干）</b>
+长按音量键 ─ M01 FSM ─ ≥T_kb 松手→键盘泡 / ≥T_trigger→录音（先于UI）
+  → 泡 partial 流式 → (T_latch 锁定 | 松手停止 | tap 停止)
+  → SenseVoice 定稿 + WAV → 用户「完成」→ 落库 → dataChanged → 全悬浮面增量刷新
+
+<b>主流程 · 应用内整理</b>
+FAB → Capture 键盘泡 → Home 按日列表（过滤/搜索）→ 点卡片 → Editor（vditor+待办+附件，2s 防抖自动保存 + flush-on-leave）
+
+<b>主流程 · 悬浮回看</b>
+把手轻点 → 胶囊浮层（五色过滤/左滑置顶删除/待办就地勾）→ 点泡 → 全屏便签详情 →「应用内编辑」跳 SPA
+
+<b>主流程 · 会议</b>
+GREEN + 录音 → FGS(microphone) → VAD 分段转写 + 📌标记 → 结束 → 详情（分段列表+回放）
+  → ✦ AI 总结（确认字符数）→ 要点/决议/行动项 → 勾选行动项 → 转 ORANGE 待办（relatedId 互链）</pre>
+</section>
+
+<!-- ══ 3 逐模块 ══ -->
+<section id="c3">
+  <h2><span class="no">03</span>逐模块功能设计</h2>
+
+  <!-- M01 -->
+  <div class="mod" id="m01">
+    <header><span class="mid">M01</span><span class="mname">音量键手势</span><span class="mstat tag ok">✅ P1 已落地</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>功能定义</dt><dd>在任意界面/锁屏/熄屏，把物理音量键变成四级录入手势，不夺取音量原义（短按回放）。</dd>
+        <dt>入口与链路</dt><dd><code>VolumeKeyAccessibilityService.onKeyEvent</code>（FLAG_REQUEST_FILTER_KEY_EVENTS）→ <code>VolumeGestureDetector</code> FSM → 触发事件（含 holdMs）→ 泡宿主。</dd>
+        <dt>交互流程</dt><dd>DOWN 轻震 20ms → hold≥T_kb(220ms) 微震=键盘区提示，此刻松手→键盘泡；hold≥T_trigger(650ms) 双短震→立即录音；录音中 hold≥T_latch(800ms，默认关) 长震→锁定持续录音（松手不停、tap 停止、长按=停旧起新）。</dd>
+        <dt>状态与规则</dt><dd>FSM 六态（IDLE/PRESSED/KB_ARMED/RECORDING/LATCHED/STOPPING）；定时器驱动兼容 ROM 不转发 repeat；6 路音量流快照 + 50ms 恢复漂移；短按回放去抖 100ms；事件协议 <code>Triggered/KeyboardArmed/Latched/KeyUp/StopTap</code> 必携时长。</dd>
+        <dt>数据依赖</dt><dd>TriggerSettings（三阈值，热生效）。</dd>
+        <dt>权限依赖</dt><dd>无障碍服务（强）；POST_NOTIFICATIONS（唤醒失败 fallback 通知，弱）。</dd>
+        <dt>边界降级</dt><dd>服务被杀=能力失效→M15 横幅；音量键总开关 <code>isVolumeTriggerEnabled</code> 默认关；键位可换 up/down。</dd>
+        <dt>验收标准</dt><dd>①四级手势各一次全链路（门禁#1）②短按任何场景 100% 回放音量 ③锁屏熄屏可用 ④阈值滑块改动热生效 ⑤键位互换生效。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-bubble-rec">原型 ▸ 屏 1–3（泡三态）</a>
+    </div>
+  </div>
+
+  <!-- M02 -->
+  <div class="mod" id="m02">
+    <header><span class="mid">M02</span><span class="mname">输入泡 Capture</span><span class="mstat tag part">🟡 骨架在·UI 未接基线</span></header>
+    <div class="body">
+      <div class="callout" style="margin-top:0"><b>设计更新 D-11（2026-11-14）· 三态全可用类型选择</b>：录音中 / 锁定持续录音 / 键盘输入三态均提供 TypeChip 行（34dp 圆 chip + 选中描边，44dp 命中区）。默认选中 = 上次使用类型（音量键入口）或设置「默认类型」（FAB/磁贴/通知入口）。<b>录音中切换</b>仅改当前胶囊归属；<b>切到 GREEN 升级会议模式</b>——录音不中断，泡为可见 UI 补启 FGS(microphone)+通知栏计时（R-M08-1 扩展）；切离 GREEN 不中断录音，FGS 随会话结束停止。<b>设计更新 D-12（2026-11-14）· 键盘泡 = vditor 通用编辑器</b>：键盘输入模式的泡即完整 vditor 编辑面（与 #/editor、#/capture 共用同一组件）：长文多行自适应（超 6 行泡增高、内部滚动）、工具栏直录 拍照（CAMERA）与图片插入（Photo Picker→uploadMedia→内联 D-09）、<code>- [ ] </code> 任务行直录（ORANGE 落 todo_items 双轨，其余类型保留 Markdown 语法）。「先保存再进编辑器」的中转步骤取消。</div>
+      <dl class="kv">
+        <dt>功能定义</dt><dd>任意应用上层下 1/3 居中的胶囊玻璃泡（屏宽-32dp，rBubble 26），语音/键盘/锁定三态 + 录音中开列表缩迷你条；<b>三态均可选类型（D-11）</b>；<b>键盘态 = vditor 通用编辑器（D-12）</b>。</dd>
+        <dt>入口与链路</dt><dd>音量键（语音优先）/ FAB·磁贴·通知·分享（键盘优先）/ 把手双击（快速录音）；宿主 <code>CaptureHostActivity</code>（translucent、showWhenLocked、turnScreenOn）；目标：统一承载 SPA #/capture，原生泡退役 fallback。</dd>
+        <dt>交互流程</dt><dd>语音：泡现即出 partial（录音先于 UI）→ 定稿可编辑 → 完成=停止+定稿+保存+SUCCESS 震动+「长出来」动效+缩回把手；录音中 TypeChip 即选（D-11，切 GREEN 升级会议）。键盘：泡锚定 IME 上方展开为 vditor——工具栏（undo/redo | B/I/S | list/check | 图片 | 拍照 | 🎤切语音）直录长文/图片/todo（D-12）；完成 = 停录音（若在录）+ 全量原子保存（R-05）。取消（任意态）→ DISCARD 不产胶囊。</dd>
+        <dt>状态与规则</dt><dd>HIDDEN→VOICE_REC→VOICE_LATCHED→FINALIZING→SAVING→HIDDEN；KB_EDIT（内嵌 vditor）→SAVING；MINI_PILL（录音不中断）；R-M02-4 空内容禁保存；R-M02-5 保存失败泡不关+重试；复触发=停旧起新刷新泡；todo 双轨：<code>- [ ] </code> 行仅 ORANGE 解析为 todo_items（M09 收敛规则），其余类型保留 Markdown。</dd>
+        <dt>数据依赖</dt><dd>insertNew/upsertDraft；WAV 落 voice_captures/ 挂 voiceRecordingPath；uploadMedia（D-09 同源 URL）。</dd>
+        <dt>权限依赖</dt><dd>RECORD_AUDIO（语音态，拒绝→键盘降级 R-03）；CAMERA（键盘泡拍照 D-12）；Photo Picker（插图，无权限）；POST_NOTIFICATIONS（FGS 场景）。</dd>
+        <dt>边界降级</dt><dd>麦被占用→键盘+提示；存储不足→仅文本+横幅；无相机→拍照图标隐藏、插图入口保留；锁屏录音可用、便签/浮层锁屏不可唤起（R-06）。</dd>
+        <dt>验收标准</dt><dd>①第一句话不丢（起麦早于泡绘）②混合追加仅产一条胶囊 ③三态类型切换即时生效、切 GREEN 升级会议且录音不中断（D-11）④键盘泡内长文/拍照/图片/todo 直录并原子保存（D-12）⑤取消零残留 ⑥保存失败可重试 ⑦glassAlpha 实时跟随全局滑块。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-bubble-rec">原型 ▸ 屏 1–3 · 屏 10（SPA Capture）</a>
+    </div>
+  </div>
+
+  <!-- M03 -->
+  <div class="mod" id="m03">
+    <header><span class="mid">M03</span><span class="mname">语音会话 VoiceSessionManager</span><span class="mstat tag plan">🔵 Phase 2 待建</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>功能定义</dt><dd>进程唯一录音会话拥有者：AudioRecord + 双段引擎 + 产物（transcript/wavPath）交付。</dd>
+        <dt>入口与链路</dt><dd>M02 触发 → startSession()；停止信号（KeyUp/StopTap/完成）→ FINALIZING。</dd>
+        <dt>交互流程</dt><dd>T_trigger 即起麦（第一句不丢）→ 录音中仅流式 Zipformer（47.5MB 内置）partial + 40ms 电平 → 停止后 SenseVoice（239MB）全量定稿替换 → ≥1s 录音转 WAV，&lt;1s 仅存文本。</dd>
+        <dt>状态与规则</dt><dd>IDLE→PREPARING→RECORDING→(Latched)RECORDING_LATCHED→FINALIZING→IDLE；ERROR→降级链；R-04 全进程唯一会话、停旧起新；两引擎永不并行；会议模式启动 FGS(microphone)（R-02/N1，从可见 UI 启动）。</dd>
+        <dt>数据依赖</dt><dd>模型安装状态（SherpaOnnxModelInstaller）；会议分段写 capsule_transcript_segments/markers。</dd>
+        <dt>权限依赖</dt><dd>RECORD_AUDIO（强）；FOREGROUND_SERVICE_MICROPHONE（会议，GAP-1 待声明）；POST_NOTIFICATIONS（FGS 通知）。</dd>
+        <dt>边界降级</dt><dd>无 SenseVoice→定稿=流式全文（Q5）；连流式都无→语音禁用+下载引导；引擎异常→ERROR→键盘模式。</dd>
+        <dt>验收标准</dt><dd>①60s 录音 partial 不掉字（修 P-V-1）②Web 路径启动零主线程阻塞（修 P-V-2）③voiceState/Level/Partial(带 seq)/Final 事件协议 v2 ④模型未装全链路引导可用。</dd>
+      </dl>
+    </div>
+  </div>
+
+  <!-- M05 -->
+  <div class="mod" id="m05">
+    <header><span class="mid">M05</span><span class="mname">边缘把手 EdgeHandle</span><span class="mstat tag plan">🔵 0 实现</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>功能定义</dt><dd>全局竖向淡灰玻璃把手（视觉 6×64dp，热区 40×96dp，恒 α0.85），智能侧栏入口 + 应用后台/其他应用上方常驻。</dd>
+        <dt>入口与链路</dt><dd>无障碍悬浮窗（TYPE_ACCESSIBILITY_OVERLAY）常驻；拖动吸边 + side/y 位置记忆（默认 right/50%）；外缘距屏幕边缘 max(16dp, systemGestureInset+6dp)。</dd>
+        <dt>交互流程</dt><dd>轻点/右滑 ≥24dp = 打开 21 号原生侧栏面板（轻震）；垂直拖拽 = 定位；长按 600ms = 重置；录音中红点待 M06；面板打开时把手隐藏；上滑=便签、双击=快速录音待 M06/M07。不做 ±160dp 全高感应带。</dd>
+        <dt>状态与规则</dt><dd>折叠/旋转按视口与安全区重算；悬停态吸附数据区右缘；attach 失败静默重试 ×3 后放弃并依赖通知入口。</dd>
+        <dt>数据依赖</dt><dd>胶囊计数徽标（Repository count，待 M06）；位置 DataStore（side/handleYPct）。</dd>
+        <dt>权限依赖</dt><dd>无障碍服务（强）；SYSTEM_ALERT_WINDOW（兜底通道，不用于本模块主路径）。</dd>
+        <dt>边界降级</dt><dd>无障碍关→把手/面板不可用→M15 横幅 + 设置页引导；快捷方式降级 #/home。</dd>
+        <dt>验收标准</dt><dd>①轻点/右滑打开面板 ②恒 α0.85 两种底层可读 ③全局常驻（后台/其他应用）④系统返回手势不抢占 ⑤吸边+位置记忆 ⑥面板四边留白、贴近把手侧。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-float">原型 ▸ 屏 4–6（把手在浮层/便签屏右缘）</a>
+    </div>
+  </div>
+
+  <!-- M06 -->
+  <div class="mod" id="m06">
+    <header><span class="mid">M06</span><span class="mname">胶囊浮层 CapsuleFloatPanel</span><span class="mstat tag plan">🔵 0 实现</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>功能定义</dt><dd>任意应用上层半透明玻璃面板：全量胶囊轻管理（边聊边翻，底层应用可见可操作）。</dd>
+        <dt>入口与链路</dt><dd>把手轻点 / 右缘侧滑 / 快捷方式 minddump://capsule-float（无障碍未运行→降级 #/home+横幅）。</dd>
+        <dt>交互流程</dt><dd>CLOSED→OPEN(peek=把手高)→HALF(拖拽展开 320dp/64%)→「全部胶囊」移交全屏便签；顶部五色 FilterChip（改本地过滤态）；CapsuleRow 彩环泡行 高36dp：待办泡就地勾、会议泡显示总结徽标、左滑 56dp 露 置顶/删除（删除=软删+snackbar 5s 撤销 N2）；点泡→关浮层→便签详情定位该胶囊。</dd>
+        <dt>状态与规则</dt><dd>分页 20/批；录音中打开→泡缩 mini 条 + 浮层底部「正在录音」条；数据全量（R-01 单源）。</dd>
+        <dt>数据依赖</dt><dd>CapsuleRepository 全量 + toggleTodoItemDone/softDelete/pin。</dd>
+        <dt>权限依赖</dt><dd>无障碍服务；锁屏不可唤起（R-06）。</dd>
+        <dt>边界降级</dt><dd>折叠：展开态固定 320dp 右栏（Q9）；悬停=上屏全宽玻璃列表。</dd>
+        <dt>验收标准</dt><dd>①glassAlpha 跟随滑块 ②过滤 chips 即时生效 ③左滑两操作可用+撤销 ④待办勾选落库 ⑤录音不中断。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-float">原型 ▸ 屏 4</a>
+    </div>
+  </div>
+
+  <!-- M07 -->
+  <div class="mod" id="m07">
+    <header><span class="mid">M07</span><span class="mname">全屏便签 PaperNotes</span><span class="mstat tag plan">🔵 0 实现</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>功能定义</dt><dd>锤子便签式全屏纸面（近不透明例外层，不接透明度滑块 R-07）：近况沉浸回看 + 轻操作。</dd>
+        <dt>入口与链路</dt><dd>把手上滑；浮层「全部胶囊」入口。</dd>
+        <dt>交互流程</dt><dd>CLOSED→LIST（今日/最近，上滑加载昨日，聚合到 7 天后引导「全部」）→DETAIL（点卡片）。纸卡=色点+标题+摘要+时间，待办就地勾（accent=orange）、置顶/收藏/删除带撤销；详情底部轻操作条：应用内编辑（跳 #/editor 并关便签）/分享/删除；底部常驻「按住说话」捕获条（复用 M02 语音会话）。</dd>
+        <dt>状态与规则</dt><dd>展开横持 P3 双栏：左列表 42%（≤340dp）右详情联动；悬停 P4：上屏列表/详情、下屏捕获条+控制板（边听边记形态）。</dd>
+        <dt>数据依赖</dt><dd>今日/最近查询 + 就地写库（勾选/置顶）。</dd>
+        <dt>权限依赖</dt><dd>无障碍服务；RECORD_AUDIO（捕获条）。</dd>
+        <dt>边界降级</dt><dd>锁屏不可唤起（R-06）。</dd>
+        <dt>验收标准</dt><dd>①纸面近不透明（浅 #F5F3EE/深 #1F232A）横线 28dp 对齐行高 ②就地勾选即时反映排序 ③捕获条录音走同一会话 ④编辑跳转带回。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-notes-list">原型 ▸ 屏 5–6</a>
+    </div>
+  </div>
+
+  <!-- M08 -->
+  <div class="mod" id="m08">
+    <header><span class="mid">M08</span><span class="mname">会议记录（GREEN）</span><span class="mstat tag plan">🔵 未实施</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>功能定义</dt><dd>多人长语音：录制（FGS+计时+📌）→ VAD 分段转写 → 原文浏览（话轮/发言人可改）→ 显式 AI 总结 → 行动项转待办。</dd>
+        <dt>入口与链路</dt><dd>录入面类型选 GREEN + 录音；浮层/便签会议泡进详情。</dd>
+        <dt>交互流程</dt><dd>启动 FGS(microphone)（常驻通知=计时+结束）→ VAD 切片→SenseVoice 逐段定稿合并（ts/speaker/文本，speaker 可手改）→ 📌 写入标记（AI 分段锚点 Q10）→ 结束定稿 → 详情 → ✦ 总结（弹窗显示上传字符数→LLM）→ 总结块（模型名/字数/要点/决议/行动项，可重新生成覆盖）→ 勾行动项→一键转 ORANGE 待办胶囊（relatedId 互链）。</dd>
+        <dt>状态与规则</dt><dd>N4 单次 4h 硬上限（~460MB WAV，超限自动定稿提示）；悬停 P4=主力形态（上屏转写流+大波形 64dp，下屏 停止/暂停/📌 大按钮 ≥56dp）。</dd>
+        <dt>数据依赖</dt><dd>capsule_transcript_segments / capsule_markers / capsule_ai_summaries 三表（含历史版本）。</dd>
+        <dt>权限依赖</dt><dd>RECORD_AUDIO + FGS-mic + POST_NOTIFICATIONS；INTERNET（唯一出网，用户 Key）。</dd>
+        <dt>边界降级</dt><dd>无 Key/无网→仅总结不可用其余全功能；LLM 超时→失败态+重试原文不受影响；来电→FGS 保持。</dd>
+        <dt>验收标准</dt><dd>①断网录制转写全通 ②总结前显示字符数且逐条确认 ③行动项转待办互链成立 ④4h 上限生效 ⑤总结可覆盖且留版本。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-meeting-rec">原型 ▸ 屏 7–8</a>
+    </div>
+  </div>
+
+  <!-- M09 -->
+  <div class="mod" id="m09">
+    <header><span class="mid">M09</span><span class="mname">编辑器（SPA #/editor/{id}）</span><span class="mstat tag part">🟡 可用·收口中</span></header>
+    <div class="body">
+      <div class="callout" style="margin-top:0"><b>设计更新 D-09（2026-11-13）· 图片形态定稿（思源笔记行为）</b>：编辑器使用思源笔记的编辑器（vditor），<b>图片在正文内联渲染，不在正文下方显示托盘</b>——移除 AttachmentTray 图片缩略图区（现状该区 <code>on:remove</code> 为空实现死按钮、vditor 无上传接线，内联方案一并消除）。插入/粘贴图片链路：选图/拍照/粘贴 → 桥上传 AttachmentStore → 返回同源 URL（appassets /media/）→ 以内联 Markdown <code>![](url)</code> 插入光标处即时渲染；录音以 AudioPill 内联块呈现；待办区（仅 ORANGE）保留在正文下方，非图片托盘。05 号 §2 的 AttachmentTray UI 条款自此被本决定取代（数据层 capsule_media_items 不变）。</div>
+      <dl class="kv">
+        <dt>功能定义</dt><dd>单胶囊全量编辑：vditor WYSIWYG 正文（<b>图片内联</b>）、类型切换、待办清单（仅 ORANGE，正文下方独立区）、自动保存。</dd>
+        <dt>入口与链路</dt><dd>Home 点卡片 / 浮层·便签「应用内编辑」。</dd>
+        <dt>交互流程</dt><dd>工具栏（undo/redo | B/I/S | 列表/ol/check | quote/code | 图片 | 语音追加）全 44dp；正文 15sp 纸面内容卡；点图片按钮/粘贴图片 → 上传同源 URL → 内联插入即时渲染；2s 防抖自动保存 + 离开 flush-on-leave；类型切 ORANGE 显 TodoSection（拖拽排序用 pointer 方案——HTML5 draggable 触屏失效 TD-2）。</dd>
+        <dt>状态与规则</dt><dd>进入即编辑态；todo 双轨同步收敛 Repository replaceTodoItems 单点；外部文本（voiceFinal/dataChanged）受控合入并保光标；内联图片加载失败显示占位块（可点重试/替换）。</dd>
+        <dt>数据依赖</dt><dd>rpc: getCapsule / saveCapsule(全量含 todo) / <b>uploadMedia（新增：返回同源 URL）</b> / deleteMedia / replaceTodoItems；媒体同源走 AssetLoader /media/（TA-19）。</dd>
+        <dt>权限依赖</dt><dd>CAMERA（拍照附件）；Photo Picker（相册，无权限）。</dd>
+        <dt>边界降级</dt><dd>胶囊不存在→占位+返回；保存失败→错误条+重试；上传失败→内联占位+重试，不阻塞编辑。</dd>
+        <dt>验收标准</dt><dd>①断网可编辑（vditor 离线资源）②离开必落库 ③undo/redo 可用 ④插入/粘贴图片<b>在正文内即时显示</b>且保存后重进仍在 ⑤非橙胶囊不误挂待办 ⑥正文下方无图片托盘残留、无死按钮。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-editor">原型 ▸ 屏 11</a>
+    </div>
+  </div>
+
+  <!-- M10 -->
+  <div class="mod" id="m10">
+    <header><span class="mid">M10</span><span class="mname">信息列表（SPA #/home）</span><span class="mstat tag part">🟡 主入口可用</span></header>
+    <div class="body">
+      <div class="callout" style="margin-top:0"><b>设计更新 D-10（2026-11-13）· 搜索与筛选定稿（参考锤子便签）</b>：列表顶部常驻搜索框（即时过滤、<b>命中关键词高亮</b>）；其下五色筛选 chips（中文语义名+色点，单选含「全部」）；<b>置顶胶囊独立分组置顶显示</b>（📌 置顶组 → 今天 → 昨天 → 更早），组内按更新时间倒序；搜索与筛选叠加生效（AND）。FTS4 表（capsule_fts）支撑大容量关键词检索，本地即时过滤兜底。</div>
+      <dl class="kv">
+        <dt>功能定义</dt><dd>按日分组浏览全部活跃胶囊：<b>锤子便签式搜索与筛选</b>、置顶分组、卡片操作、空态引导、FAB。</dd>
+        <dt>入口与链路</dt><dd>App 主入口（保活挂载不销毁）。</dd>
+        <dt>交互流程</dt><dd>日期索引 + 首屏 3 组 + IntersectionObserver 懒加载（240px 预载）；搜索框输入即滤（防抖 250ms）+ 命中高亮；FilterChip/搜索叠加过滤；分组顺序 = 📌置顶 → 今天 → 昨天 → 日期；卡片=左色条+预览(去 MD 符号保留数字截 120)+元信息(时间/待办进度/徽标)；长按或滑出菜单（置顶/收藏/删除）；dataChanged 增量 merge（不清场）。</dd>
+        <dt>状态与规则</dt><dd>排序 置顶组优先, 组内 updatedAt DESC；筛选改变仅影响本地视图不入库（R-M06-1 同语义）；展开 P2/P3 限宽 640dp 居中（双栏另立项）。</dd>
+        <dt>数据依赖</dt><dd>rpc: getCapsuleDates/getCapsulesByDate（轻量 DTO）/searchCapsules(FTS)/pin/favorite/deleteCapsule。</dd>
+        <dt>权限依赖</dt><dd>无。</dd>
+        <dt>边界降级</dt><dd>空态→「按音量键记下第一个念头」引导；搜索无结果→独立空态（含清除搜索入口）。</dd>
+        <dt>验收标准</dt><dd>①搜索即时过滤且命中高亮 ②五色筛选与搜索叠加生效 ③置顶分组置顶显示、取消置顶回归日期组 ④懒加载滚动不闪跳 ⑤返回保滚动位置 ⑥深浅双模式可读。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-home">原型 ▸ 屏 9</a>
+    </div>
+  </div>
+
+  <!-- M11 -->
+  <div class="mod" id="m11">
+    <header><span class="mid">M11</span><span class="mname">设置（SPA #/settings）</span><span class="mstat tag part">🟡 骨架已建</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>功能定义</dt><dd>四组 IA：快捷触发 / 外观 / 语音 / 权限辅助。</dd>
+        <dt>入口与链路</dt><dd>Home 顶栏设置入口；把手长按菜单（预留）。</dd>
+        <dt>交互流程</dt><dd>触发组：总开关/键位/三阈值滑块（改即热生效）；外观组：glassAlpha 滑块（0.30–1.00 默认 0.78，实时预览）/主题（跟随系统|浅|深）/默认胶囊类型；语音组：模型状态与下载管理（进度/暂停/续传/sha256）/引擎状态/测试（统一走 VoiceSessionManager）；权限组：无障碍/通知/闹钟/自启动状态卡片+跳系统设置。</dd>
+        <dt>状态与规则</dt><dd>getSettings 全量读 / updateSettings 增量写（coerce 校验）→ settingsFlow 广播热生效。</dd>
+        <dt>数据依赖</dt><dd>TriggerSettings（DataStore）；桥 AppSettingsJson 增 glassAlpha/theme/defaultCapsuleType（GAP-5）。</dd>
+        <dt>权限依赖</dt><dd>无（自身）；负责其它权限的引导跳转。</dd>
+        <dt>边界降级</dt><dd>阈值出界两端 coerce；模型下载非 Wi-Fi 二次确认。</dd>
+        <dt>验收标准</dt><dd>①T_kb/T_latch 改动立即生效（服务侧 collect）②glassAlpha 全玻璃面实时跟随 ③权限卡片状态准确、跳转正确 ④模型下载断点续传可用。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-settings">原型 ▸ 屏 12 · 屏 14</a>
+    </div>
+  </div>
+
+  <!-- M13/M14 -->
+  <div class="mod" id="m13">
+    <header><span class="mid">M13/M14</span><span class="mname">提醒 / 回收站</span><span class="mstat tag ok">✅ 可用（M14 补确认弹层）</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>提醒</dt><dd>编辑器设定 remindAt → exact alarm → 全屏通知（勿扰穿透）→ triggered/dismissed；开机 BootCompletedReceiver 重排；撤销通知权限→引导不崩溃（门禁#8）。权限：POST_NOTIFICATIONS/SCHEDULE_EXACT_ALARM/USE_FULL_SCREEN_INTENT。<b>降级补强</b>：闹钟未授权→setWindow 非精确+提示（GAP-6）。</dd>
+        <dt>回收站</dt><dd>软删→30 天保留自动清理（purge）；恢复=deletedAt 置空；彻底删除=级联 todo/media/提醒+附件清理，<b>必须二次确认</b>（destructive 弹层）；孤儿附件受 autoCleanupImages 控制。验收：门禁#6/#8 相关链路 + 恢复/清理全链路。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-trash">原型 ▸ 屏 13</a>
+    </div>
+  </div>
+
+  <!-- M15/16/17 -->
+  <div class="mod" id="m15">
+    <header><span class="mid">M15/M16/M17</span><span class="mname">系统健康 / 分享录入 / 折叠姿态</span><span class="mstat tag part">🟡 / ✅ / 🟡</span></header>
+    <div class="body">
+      <dl class="kv">
+        <dt>M15 健康横幅</dt><dd>触发：无障碍关闭（BootRecovery 检测）/通知缺失/FGS 被杀；位置：把手旁 + SPA 顶部；每开机周期每状态仅一次；点击→对应系统设置页。</dd>
+        <dt>M16 分享录入</dt><dd>SEND text/image → 解析→规范正文/导入媒体→<b>入库即关</b>（极简确认页可改类型）；无编辑停留。</dd>
+        <dt>M17 PostureBus</dt><dd>四姿态枚举 COVER/FLAT_PORTRAIT/FLAT_LANDSCAPE/HOVER（HALF_OPENED+HORIZONTAL）；Activity 喂入+metrics 兜底；悬浮层只读订阅；布局规则：内容限宽 640dp、P3 双栏 42/58、P4 上数据下控制（铰链留白 16/24dp）。<b>验收</b>：Find N2 四姿态遍历矩阵（16 号 §4 全表）。</dd>
+      </dl>
+      <a class="proto-link" href="../原型/index.html#s-meeting-rec">原型 ▸ 屏 7（含 P4 悬停形态）· 屏 14（横幅）</a>
+    </div>
+  </div>
+</section>
+
+<!-- ══ 4 ══ -->
+<section id="c4">
+  <h2><span class="no">04</span>全局运行规则（R-01~08 · 全模块强制）</h2>
+  <table>
+    <tr><th>#</th><th>规则</th><th>要点</th></tr>
+    <tr><td>R-01</td><td>单一数据源</td><td>所有面只读写 CapsuleRepository；dataChanged 增量广播</td></tr>
+    <tr><td>R-02</td><td>录音前台服务</td><td>会议长录=FGS(microphone)+常驻通知，从可见 UI 启动；短会话不启</td></tr>
+    <tr><td>R-03</td><td>权限降级链</td><td>每项权限有明文降级（见 20 号 §4.3）</td></tr>
+    <tr><td>R-04</td><td>会话唯一性</td><td>全进程最多一个录音会话，停旧起新</td></tr>
+    <tr><td>R-05</td><td>保存原子性</td><td>一会话=一胶囊原子写；&lt;1s 录音丢弃仅存文本</td></tr>
+    <tr><td>R-06</td><td>锁屏矩阵</td><td>录音锁屏可用；便签/浮层锁屏不可唤起</td></tr>
+    <tr><td>R-07</td><td>透明度体系</td><td>玻璃统一 MindDumpGlassStyle（滑块 30–100% 默认 78%）文字恒 100%；把手恒 0.85；纸面近不透明例外</td></tr>
+    <tr><td>R-08</td><td>握手重放</td><td>webReady 握手前缓存 trigger/dataChanged，握手后重放</td></tr>
+  </table>
+</section>
+
+<!-- ══ 5 ══ -->
+<section id="c5">
+  <h2><span class="no">05</span>数据字典（DB v24 摘要 · 19 号）</h2>
+  <table>
+    <tr><th>表</th><th>关键字段</th><th>服务模块</th></tr>
+    <tr><td>flash_capsules</td><td>id(Jot UUID PK) content capsuleType inputMethod triggerSource deletedAt voiceRecordingPath isPinned/isFavorite relatedCapsuleId extensions</td><td>全域</td></tr>
+    <tr><td>capsule_todo_items</td><td>capsuleIdFK sortOrder text isDone</td><td>M02/06/07/09（仅 ORANGE）</td></tr>
+    <tr><td>capsule_media_items</td><td>capsuleIdFK uri sortOrder extensions</td><td>M09/M16</td></tr>
+    <tr><td>capsule_reminders</td><td>capsuleIdFK remindAt timezone status(active/triggered/dismissed/inactive)</td><td>M13</td></tr>
+    <tr><td>capsule_transcript_segments</td><td>capsuleIdFK sortOrder tsStart tsEnd speaker text</td><td>M08</td></tr>
+    <tr><td>capsule_markers</td><td>capsuleIdFK ts label</td><td>M08（📌→AI 锚点）</td></tr>
+    <tr><td>capsule_ai_summaries</td><td>capsuleIdFK model charCount summaryJson createdAt（版本化）</td><td>M08</td></tr>
+    <tr><td>capsule_fts</td><td>@Fts4 contentEntity=主表</td><td>搜索（M10/06/07）</td></tr>
+    <tr><td>trigger_settings(DataStore)</td><td>isVolumeTriggerEnabled volumeTriggerKey T_kb/T_trigger/T_latch glassAlpha theme defaultCapsuleType autoCleanupImages</td><td>M01/M11/M02/05/06</td></tr>
+  </table>
+</section>
+
+<!-- ══ 6 ══ -->
+<section id="c6">
+  <h2><span class="no">06</span>权限依赖（索引 · 全表见 20 号 §4）</h2>
+  <table>
+    <tr><th>权限</th><th>强依赖模块</th><th>降级终点</th></tr>
+    <tr><td>无障碍服务</td><td>M01/M02/M05/M06/M07</td><td>通知/磁贴/FAB 兜底 + M15 横幅 + 快捷方式降级 #/home</td></tr>
+    <tr><td>RECORD_AUDIO</td><td>M02/M03/M07(捕获条)/M08</td><td>键盘模式 + 提示</td></tr>
+    <tr><td>FGS-mic（GAP-1 待声明）</td><td>M03(会议)/M08</td><td>长录退化短会话</td></tr>
+    <tr><td>POST_NOTIFICATIONS</td><td>M13/M15/M03(FGS 通知)</td><td>引导开启不崩溃</td></tr>
+    <tr><td>SCHEDULE_EXACT_ALARM</td><td>M13</td><td>setWindow 非精确 + 提示（GAP-6 补强）</td></tr>
+    <tr><td>CAMERA</td><td>M09/M02(拍照)</td><td>相册入口仍可用</td></tr>
+    <tr><td>INTERNET</td><td>M08(AI 总结)</td><td>仅总结不可用其余全功能（P5）</td></tr>
+    <tr><td>SYSTEM_ALERT_WINDOW</td><td>M05（兜底）</td><td>无障碍 overlay 仍可用</td></tr>
+  </table>
+</section>
+
+<!-- ══ 7 ══ -->
+<section id="c7">
+  <h2><span class="no">07</span>原型索引（../原型/index.html）</h2>
+  <table>
+    <tr><th>屏</th><th>名称</th><th>演示要点</th></tr>
+    <tr><td>1–3</td><td>输入泡三态</td><td>录音中（partial 流式+波形）/ 锁定（徽标+持续）/ 键盘（IME 锚定+chips+切语音）</td></tr>
+    <tr><td>4</td><td>胶囊浮层</td><td>把手+玻璃面板+FilterChip+彩环泡行+左滑操作+mini 录音条</td></tr>
+    <tr><td>5–6</td><td>全屏便签</td><td>纸面横线+纸卡就地勾选+AudioPill+捕获条+轻操作条</td></tr>
+    <tr><td>7</td><td>会议录制</td><td>FGS 计时条+转写流+📌；含 P4 悬停双屏形态（上数据/下控制）</td></tr>
+    <tr><td>8</td><td>会议详情</td><td>分段话轮+回放+AI 总结卡+行动项转待办</td></tr>
+    <tr><td>9–13</td><td>SPA 五页</td><td>Home（过滤可用）/Capture/Editor/Settings（glassAlpha 滑块）/Trash（确认弹层）</td></tr>
+    <tr><td>14</td><td>系统面</td><td>健康横幅+模型下载引导</td></tr>
+  </table>
+</section>
+
+<!-- ══ 8 ══ -->
+<section id="c8">
+  <h2><span class="no">08</span>验收清单（汇总 · 详细口径在各模块）</h2>
+  <div class="grid2">
+    <div class="card" style="margin-bottom:0">
+      <h4 style="margin-top:0">功能门禁</h4>
+      <ul style="margin-bottom:0">
+        <li>八项保活权限门禁全绿（含 #5 麦克降级、#8 通知撤销）；</li>
+        <li>四级手势全链路 + 短按回放 100%；</li>
+        <li>录音第一句不丢、保存原子、&lt;1s 丢弃；</li>
+        <li>会议：断网录制转写、总结显式确认、行动项互链；</li>
+        <li>回收站彻底删除必须确认、30 天清理生效。</li>
+      </ul>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <h4 style="margin-top:0">体验门禁</h4>
+      <ul style="margin-bottom:0">
+        <li>玻璃两种底层可读；glassAlpha 全面实时跟随；文字恒 100%；</li>
+        <li>触控 ≥44dp；对比度 AA；reduced-motion 全支持；</li>
+        <li>深浅双模式全页面通过；</li>
+        <li>Find N2 四姿态矩阵遍历（涉及悬浮层批次）；</li>
+        <li>edge-to-edge（Android 15）无遮挡。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+</main>
+</div>
+
+<footer>MindDump · 功能设计总册 v1.0 · 2026-11-13 · 与 原型/index.html、docs/设计 00–19、ui-重构设计统一方案、20 号权限全景 配套使用</footer>
+
+<script>
+(function(){
+  var html=document.documentElement;
+  var btns={auto:document.getElementById('th-auto'),light:document.getElementById('th-light'),dark:document.getElementById('th-dark')};
+  function setTheme(m){if(m==='auto')html.removeAttribute('data-theme');else html.setAttribute('data-theme',m);
+    for(var k in btns)btns[k].classList.toggle('on',k===m);
+    try{localStorage.setItem('md-doc-theme',m);}catch(e){}}
+  for(var k in btns)btns[k].addEventListener('click',function(){setTheme(this.id.slice(3));});
+  try{var s=localStorage.getItem('md-doc-theme');if(s)setTheme(s);}catch(e){}
+  // 原型屏锚点跳转支持（#s-xxx 直接滚动到对应模块）
+  if(location.hash&&location.hash.indexOf('#s-')===0){/* 由原型页反向链接，此处忽略 */}
+})();
+</script>
+</body>
+</html>

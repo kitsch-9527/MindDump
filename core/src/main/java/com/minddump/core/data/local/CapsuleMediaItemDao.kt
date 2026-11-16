@@ -20,6 +20,9 @@ interface CapsuleMediaItemDao {
     @Query("SELECT COUNT(*) FROM capsule_media_items WHERE uri = :uri")
     fun countByUri(uri: String): Int
 
+    @Query("SELECT uri FROM capsule_media_items")
+    fun listAllUrisSync(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertAll(items: List<CapsuleMediaItemEntity>): List<Long>
 

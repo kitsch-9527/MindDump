@@ -1,6 +1,7 @@
 package com.minddump.app.web
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -19,9 +20,20 @@ import com.minddump.core.settings.MIN_VOLUME_KEY_KEYBOARD_THRESHOLD_MS
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.settings.VolumeTriggerKey
+import com.minddump.core.trigger.data.VolumeSessionBus
+import com.minddump.core.trigger.domain.VolumeGestureEvent
 import com.minddump.core.voice.SherpaOnnxModelInstaller
 import com.minddump.core.voice.VoiceCapture
+import com.minddump.core.voice.VoicePcmHelper
+import com.minddump.app.permission.PermissionRequestHost
+import com.minddump.service.settings.AndroidPermissionProbes
+import com.minddump.service.settings.PermissionAction
+import com.minddump.service.settings.PermissionId
+import com.minddump.service.settings.PermissionSettingsNavigator
+import com.minddump.service.settings.PermissionStatusReader
+import com.minddump.service.settings.RuntimePermissionHistory
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -32,12 +44,17 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -75,6 +92,9 @@ class MindDumpWebBridge @Inject constructor(
     private val settingsStore: TriggerSettingsStore,
     @ApplicationContext private val context: Context,
     private val capsuleRepository: CapsuleRepository,
+    private val permissionStatusReader: PermissionStatusReader,
+    private val permissionSettingsNavigator: PermissionSettingsNavigator,
+    val runtimePermissionHistory: RuntimePermissionHistory,
     private val sherpaVoiceCapture: VoiceCapture? = null,
 ) {
     private val modelInstaller = SherpaOnnxModelInstaller(context)
@@ -83,7 +103,17 @@ class MindDumpWebBridge @Inject constructor(
         private const val TAG = "MindDumpWebBridge"
         private const val MAX_BUFFERED_EVENTS = 32
         private const val LIST_PREVIEW_MAX_CHARS = 200
-        private val EVENT_BUFFERING_WHITE_LIST = setOf("trigger", "dataChanged")
+        private const val PERMISSION_REQUEST_TIMEOUT_MS = 60_000L
+        private const val LAST_FINAL_FRESH_MS = 30_000L
+        private val EVENT_BUFFERING_WHITE_LIST = setOf(
+            "trigger",
+            "dataChanged",
+            "openRoute",
+            "appResume",
+            "voiceFinal",
+            "voiceError",
+            "volumeSession",
+        )
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -93,34 +123,187 @@ class MindDumpWebBridge @Inject constructor(
     private val _modelInstallState = MutableStateFlow<ModelInstallState>(ModelInstallState.Idle)
     val modelInstallState: StateFlow<ModelInstallState> = _modelInstallState.asStateFlow()
 
-    /** Native → JS 事件与 rpc 回填统一经此 evaluate 通道（WebView 注入）。 */
-    var onEvaluateJs: ((String) -> Unit)? = null
+    // ── SPA WebView 通道（多宿主） ────────────────────────────────────────────────
+    //
+    // MainActivity 与 CaptureHostActivity（悬浮宿主）各持一个 WebView，各自注册一条
+    // [WebChannel]：rpc 响应按来源通道回发（两份 JS 世界的 id 各自从 1 起，必须隔离路由，
+    // 否则后挂载的 WebView 会吞掉前者的全部响应）；事件按作用域投递——dataChanged/appResume
+    // 广播给所有通道（后台 SPA 靠它保持新鲜），trigger/openRoute/voice*/volumeSession 只投
+    // 前台通道（后台 SPA 不抢触发）。
+    inner class WebChannel {
+        val id: Int = synchronized(channelLock) { ++channelSeq }
 
-    var eventDispatcher: ((String, String) -> Unit)? = null
+        /** JS 回发通道（WebView post evaluateJavascript），WebView factory 注入。 */
+        @Volatile
+        var evaluateJs: ((String) -> Unit)? = null
+
+        /** 权限运行时申请 host（绑定本通道宿主 Activity）。 */
+        @Volatile
+        var permissionHost: PermissionRequestHost? = null
+
+        /** pickMedia → 系统照片选择器（本通道宿主的 ActivityResult launcher）。 */
+        var mediaPicker: (() -> Unit)? = null
+
+        /** pickMedia(source=camera)：系统相机 + FileProvider 输出。 */
+        var mediaPickerCamera: (() -> Unit)? = null
+
+        /** 宿主是否前台（MindDumpWebView 以 ON_RESUME/ON_PAUSE 维护）。 */
+        @Volatile
+        var resumed: Boolean = false
+
+        internal fun respond(js: String) {
+            mainHandler.post {
+                evaluateJs?.invoke(js)
+                    ?: Log.w(TAG, "channel_$id not attached; dropped rpc response")
+            }
+        }
+    }
+
+    private val channelLock = Any()
+    private var channelSeq = 0
+    private val channels = ArrayList<WebChannel>()
+
+    /** WebView factory 建通道；组合销毁时 removeChannel。 */
+    fun createChannel(): WebChannel = synchronized(channelLock) {
+        WebChannel().also { channels.add(it) }
+    }
+
+    fun removeChannel(channel: WebChannel) = synchronized(channelLock) {
+        channels.remove(channel)
+    }
+
+    /** 注入 WebView 的 JS 句柄：同一单例桥按通道隔离 rpc 来源（替代直接注入 bridge）。 */
+    fun javascriptHandle(channel: WebChannel): Any = ChannelRpcHandle(channel)
+
+    inner class ChannelRpcHandle(private val channel: WebChannel) {
+        @JavascriptInterface
+        fun rpc(json: String) = rpcForChannel(channel, json)
+    }
+
+    private fun rpcForChannel(channel: WebChannel, json: String) {
+        val request = runCatching { JSONObject(json) }.getOrNull() ?: return
+        val id = request.optLong("id", rpcCounter.incrementAndGet())
+        val method = request.optString("method", "")
+        val params = request.optJSONObject("params") ?: JSONObject()
+        scope.launch {
+            val response = JSONObject()
+            try {
+                val result = dispatchRpc(method, params, channel)
+                response.put("id", id)
+                response.put("ok", true)
+                response.put("result", result ?: JSONObject.NULL)
+            } catch (t: Throwable) {
+                Log.e(TAG, "rpc $method failed", t)
+                response.put("id", id)
+                response.put("ok", false)
+                response.put("error", t.message ?: t.javaClass.simpleName)
+            }
+            channel.respond(
+                "window.__mdBridgeResult && window.__mdBridgeResult($id, ${jstring(response.toString())})",
+            )
+        }
+    }
+
+    /** 事件作用域：前台通道专属（后台 SPA 不抢触发/语音流）。 */
+    private val FOREGROUND_ONLY_EVENTS = setOf(
+        "trigger",
+        "openRoute",
+        "voicePartial",
+        "voiceLevel",
+        "voiceFinal",
+        "voiceError",
+        "volumeSession",
+    )
 
     fun emit(event: String, payload: String = "{}") {
-        val dispatch: (() -> Unit)? = if (!webReady && event in EVENT_BUFFERING_WHITE_LIST) {
+        if (!webReady && event in EVENT_BUFFERING_WHITE_LIST) {
             synchronized(pendingEvents) {
                 if (pendingEvents.size >= MAX_BUFFERED_EVENTS) pendingEvents.removeFirst()
                 pendingEvents.addLast(event to payload)
             }
-            null
-        } else {
-            { eventDispatcher?.invoke(event, payload) }
+            return
         }
-        if (dispatch != null) mainHandler.post(dispatch)
+        mainHandler.post { dispatchEvent(event, payload) }
     }
 
-    /** α2 `pickMedia`：真 ActivityResult 桥（WebView 注入 launcher），
-     *  选毕以 `mediaPicked {uris:[…]}` 事件回传 SPA。 */
-    var mediaPicker: (() -> Unit)? = null
+    private fun dispatchEvent(event: String, payload: String) {
+        val js = "window.__mdEvent && window.__mdEvent(${JSONObject.quote(event)}, ${JSONObject.quote(payload)})"
+        synchronized(channelLock) {
+            val targets = if (event in FOREGROUND_ONLY_EVENTS) {
+                channels.filter { it.resumed }.ifEmpty { channels }
+            } else {
+                channels
+            }
+            for (channel in targets) channel.evaluateJs?.invoke(js)
+        }
+    }
+
+    /** CaptureHostActivity 注入：SPA closeCaptureHost → finish 悬浮宿主（单槽，无宿主时 no-op）。 */
+    @Volatile
+    var hostCloser: (() -> Unit)? = null
+
+    /** 当前 pickMedia 请求（SPA 保活路由：Editor/Capture 同挂载，靠 requestId 只处理发起页）。 */
+    private data class PendingPick(val requestId: String?, val source: String)
+
+    @Volatile
+    private var pendingPick: PendingPick? = null
 
     private val pendingEvents = ArrayDeque<Pair<String, String>>()
 
     @Volatile
     private var webReady = false
 
+    /** 音量键语音会话：当前 traceId / 是否已启动（用于提前开录与 KeyUp 停止）。 */
+    @Volatile
+    private var voiceTriggerTraceId: String? = null
+
+    @Volatile
+    private var voiceTriggerActive: Boolean = false
+
+    /** 最近一次已结束（松手/StopTap）的 traceId：覆盖「UI 未就绪前用户已松手」。 */
+    @Volatile
+    private var lastEndedVoiceTraceId: String? = null
+
+    // ── 语音产物（S4）：录音 PCM 落盘 → WAV → 下一次 saveCapsule 补挂 voiceRecordingPath ──
+
+    /** 当前语音会话的 PCM 落盘文件；会话结束（final/错误）后在 [voicePcmMutex] 内转换并清空。 */
+    @Volatile
+    private var activeVoicePcmFile: File? = null
+
+    /** 最近一次转换完成的 WAV 绝对路径；由 saveCapsule 消费（旧链路 pending 同款）。 */
+    @Volatile
+    private var pendingVoiceWavPath: String? = null
+
+    private val voicePcmMutex = Mutex()
+
+    /** 最近一次 voiceFinal 跨 WebView 兜底：宿主 JS 未就绪期间事件丢失时可经 getVoiceCaptureState 取回。 */
+    private val lastFinalLock = Any()
+    private var lastFinalText: String? = null
+    private var lastFinalTraceId: String? = null
+    private var lastFinalAt: Long = 0L
+
     init {
+        // 音量手势总线 → SPA：KeyUp/Latched/StopTap；语音会话在 KeyUp 时由 Native 停止。
+        scope.launch {
+            VolumeSessionBus.events.collect { event ->
+                when (event) {
+                    is VolumeGestureEvent.KeyUp -> {
+                        emitVolumeSession("keyUp", event)
+                        if (!event.latched) {
+                            lastEndedVoiceTraceId = event.traceId
+                            if (event.traceId == voiceTriggerTraceId) stopVoiceCaptureInternal()
+                        }
+                    }
+                    is VolumeGestureEvent.Latched -> emitVolumeSession("latched", event)
+                    is VolumeGestureEvent.StopTap -> {
+                        emitVolumeSession("stopTap", event)
+                        lastEndedVoiceTraceId = event.traceId
+                        if (event.traceId == voiceTriggerTraceId) stopVoiceCaptureInternal()
+                    }
+                    else -> Unit
+                }
+            }
+        }
         Log.d(TAG, "WebBridge init: installed=${modelInstaller.isInstalled()}, hasBundled=${modelInstaller.hasBundledModel()}")
         if (!modelInstaller.isInstalled() && modelInstaller.hasBundledModel()) {
             Log.d(TAG, "Starting auto model install from assets ...")
@@ -160,36 +343,9 @@ class MindDumpWebBridge @Inject constructor(
         _modelInstallState.value = ModelInstallState.NotNeeded
     }
 
-    // ── v2 RPC（唯一异步入口） ─────────────────────────────────────────────────────
+    // ── v2 RPC（唯一异步入口；经 WebChannel 的 ChannelRpcHandle 进入 rpcForChannel） ──
 
-    @JavascriptInterface
-    fun rpc(json: String) {
-        val request = runCatching { JSONObject(json) }.getOrNull() ?: return
-        val id = request.optLong("id", rpcCounter.incrementAndGet())
-        val method = request.optString("method", "")
-        val params = request.optJSONObject("params") ?: JSONObject()
-        scope.launch {
-            val response = JSONObject()
-            try {
-                val result = dispatchRpc(method, params)
-                response.put("id", id)
-                response.put("ok", true)
-                response.put("result", result ?: JSONObject.NULL)
-            } catch (t: Throwable) {
-                Log.e(TAG, "rpc $method failed", t)
-                response.put("id", id)
-                response.put("ok", false)
-                response.put("error", t.message ?: t.javaClass.simpleName)
-            }
-            val responseJson = response.toString()
-            mainHandler.post {
-                onEvaluateJs?.invoke("window.__mdBridgeResult && window.__mdBridgeResult($id, ${jstring(responseJson)})")
-                    ?: Log.w(TAG, "onEvaluateJs missing (WebView not attached)")
-            }
-        }
-    }
-
-    private suspend fun dispatchRpc(method: String, params: JSONObject): Any? {
+    private suspend fun dispatchRpc(method: String, params: JSONObject, channel: WebChannel): Any? {
         return when (method) {
             "webReady" -> {
                 webReady = true
@@ -219,14 +375,24 @@ class MindDumpWebBridge @Inject constructor(
             "getMediaItems" -> getMediaItemsRpc(params)
             "attachMediaItems" -> attachMediaItemsRpc(params)
             "deleteMedia" -> deleteMediaRpc(params)
-            "pickMedia" -> pickMediaRpc()
+            "pickMedia" -> pickMediaRpc(params, channel)
+            "getPermissionStatus" -> getPermissionStatusRpc(params)
+            "requestPermission" -> requestPermissionRpc(params, channel)
+            "openPermissionSettings" -> openPermissionSettingsRpc(params)
             "getSettings" -> getSettingsRpc()
             "updateSettings" -> updateSettingsRpc(params)
             "startVoiceCapture" -> startVoiceCaptureRpc()
             "stopVoiceCapture" -> stopVoiceCaptureRpc()
+            "getVoiceCaptureState" -> getVoiceCaptureStateRpc(params)
             "isVoiceModelInstalled" -> isVoiceModelInstalledRpc()
             "ensureVoiceEngine" -> ensureVoiceEngineRpc()
-            "getAppInfo" -> JSONObject().put("bridgeVersion", 2)
+            "closeCaptureHost" -> closeCaptureHostRpc()
+            "getAppInfo" -> JSONObject()
+                .put("bridgeVersion", 2)
+                .put(
+                    "debuggable",
+                    (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+                )
             else -> throw IllegalArgumentException("unknown_rpc_method:$method")
         }
     }
@@ -238,7 +404,7 @@ class MindDumpWebBridge @Inject constructor(
             copy
         }
         for ((event, payload) in buffered) {
-            eventDispatcher?.invoke(event, payload)
+            dispatchEvent(event, payload)
         }
         if (buffered.isNotEmpty()) Log.i(TAG, "webReady_replayed events=${buffered.size}")
     }
@@ -362,43 +528,31 @@ class MindDumpWebBridge @Inject constructor(
         val media = mediaArr?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val uri = o.optString("uri", "").trim()
-                if (uri.isEmpty()) null else MediaDraft(
-                    uri = uri,
-                    mimeType = o.optString("mimeType", "image/*"),
+                val rawUri = o.optString("uri", "").trim()
+                if (rawUri.isEmpty()) return@mapNotNull null
+                val mime = o.optString("mimeType", "image/*")
+                // 快照回传的 /media/<name> 同源地址 → 还原为附件库真实文件路径
+                val localized = localizeMediaUri(rawUri, mime)
+                MediaDraft(
+                    uri = localized.uri,
+                    mimeType = localized.mimeType,
                     width = o.optInt("width", -1).takeIf { it > 0 },
                     height = o.optInt("height", -1).takeIf { it > 0 },
-                    sizeBytes = o.optLong("sizeBytes", -1).takeIf { it > 0 },
+                    sizeBytes = o.optLong("sizeBytes", -1).takeIf { it > 0 } ?: localized.sizeBytes,
                 )
             }
         }.orEmpty()
 
-        val savedId: String = if (id.isEmpty()) {
-            if (todos.isNotEmpty()) {
-                capsuleRepository.insertTodoCapsule(
-                    lines = todos,
-                    capsuleType = type,
-                    inputMethod = inputMethod,
-                    source = source,
-                ).getOrElse { throw it }
-            } else {
-                capsuleRepository.insertNew(
-                    rawContent = content,
-                    capsuleType = type,
-                    inputMethod = inputMethod,
-                    source = source,
-                ).getOrElse { throw it }
-            }
-        } else {
-            if (todos.isNotEmpty()) {
-                capsuleRepository.replaceTodoItems(id, todos, type).getOrElse { throw it }
-                id
-            } else {
-                capsuleRepository.updateExisting(id = id, rawContent = content, capsuleType = type)
-                    .getOrElse { throw it }
-                id
-            }
-        }
+        // D-12 双轨保存编排（α5）：正文（含任务行原文）与 todo_items 一次提交，
+        // 不再因 todos 非空而丢弃 content（旧逻辑把正文重写成待办行拼接）。
+        val savedId: String = capsuleRepository.upsertCapsuleWithTodos(
+            id = id.ifBlank { null },
+            rawContent = content,
+            todos = todos,
+            capsuleType = type,
+            inputMethod = inputMethod,
+            source = source,
+        ).getOrElse { throw it }
 
         // 媒体轨道：显式传入 mediaItems（含空数组=清空）才触碰；TODO 胶囊由 replaceMediaItems 拒绝
         if (mediaArr != null) {
@@ -407,9 +561,37 @@ class MindDumpWebBridge @Inject constructor(
         if (attributionSource != null) {
             capsuleRepository.updateAttributionSource(savedId, attributionSource)
         }
+        // 语音产物补挂（S4，旧链路 pending 同款）：本次录音 WAV → voiceRecordingPath。
+        attachPendingVoiceWav(savedId)
+        // 草稿更新轨（id 非空）不落 inputMethod（repository updateExisting 语义），显式补一次。
+        if (id.isNotBlank()) {
+            capsuleRepository.updateInputMethod(savedId, inputMethod)
+        }
 
         emitDataChanged(reason = "save", capsule = capsuleRepository.getById(savedId))
         return JSONObject().put("id", savedId)
+    }
+
+    /** 本次会话录音 WAV 挂到刚保存的胶囊；final 尚未回调时在保存协程内同步转换，避免竞态丢产物。 */
+    private suspend fun attachPendingVoiceWav(savedId: String) {
+        voicePcmMutex.withLock {
+            val wav = pendingVoiceWavPath
+                ?: activeVoicePcmFile?.let { pcm ->
+                    runCatching { VoicePcmHelper.convertPcmFileToWavPath(pcm) }.getOrNull()
+                }
+                ?: return@withLock
+            pendingVoiceWavPath = null
+            activeVoicePcmFile = null
+            runCatching { capsuleRepository.updateVoiceRecordingPath(savedId, wav) }
+                .onFailure { Log.w(TAG, "attach_voice_wav_failed id=$savedId", it) }
+        }
+    }
+
+    /** SPA 请求关闭悬浮录入宿主（CaptureHostActivity 注入 hostCloser；主界面误调为 no-op）。 */
+    private fun closeCaptureHostRpc(): JSONObject {
+        val closer = hostCloser
+        if (closer != null) mainHandler.post { closer() }
+        return JSONObject()
     }
 
     private suspend fun deleteCapsuleRpc(params: JSONObject): JSONObject {
@@ -470,7 +652,8 @@ class MindDumpWebBridge @Inject constructor(
         val capsule = capsuleRepository.getById(capsuleId)
             ?: throw IllegalStateException("capsule_not_found:$capsuleId")
         val existing = capsuleRepository.listTodoItemsSync(capsuleId)
-        capsuleRepository.replaceTodoItems(
+        // D-12 双轨：待办轨道变更不得重写正文（原 replaceTodoItems 会把 content 覆盖成待办行拼接）
+        capsuleRepository.replaceTodoItemsKeepContent(
             capsuleId,
             existing.map { TodoLineDraft(it.content, it.isDone) } + TodoLineDraft(text, false),
             capsule.capsuleType,
@@ -491,7 +674,7 @@ class MindDumpWebBridge @Inject constructor(
         val lines = todos.mapIndexed { i, t ->
             if (i == index) TodoLineDraft(text, t.isDone) else TodoLineDraft(t.content, t.isDone)
         }
-        capsuleRepository.replaceTodoItems(capsuleId, lines, capsule.capsuleType).getOrElse { throw it }
+        capsuleRepository.replaceTodoItemsKeepContent(capsuleId, lines, capsule.capsuleType).getOrElse { throw it }
         emitDataChanged("todoUpdate", capsuleRepository.getById(capsuleId))
         return JSONObject()
     }
@@ -516,10 +699,11 @@ class MindDumpWebBridge @Inject constructor(
         val lines = todos.filterIndexed { i, _ -> i != index }
             .map { TodoLineDraft(it.content, it.isDone) }
         if (lines.isEmpty()) {
-            capsuleRepository.convertTodoCapsuleToNote(capsuleId, CapsuleTypeValues.BLUE)
+            // 保留胶囊自身类型（NOTE 型不改色；ORANGE 由仓库层降级为 BLUE）
+            capsuleRepository.convertTodoCapsuleToNote(capsuleId, capsule.capsuleType)
                 .getOrElse { throw it }
         } else {
-            capsuleRepository.replaceTodoItems(capsuleId, lines, capsule.capsuleType)
+            capsuleRepository.replaceTodoItemsKeepContent(capsuleId, lines, capsule.capsuleType)
                 .getOrElse { throw it }
         }
         emitDataChanged("todoDelete", capsuleRepository.getById(capsuleId))
@@ -539,7 +723,7 @@ class MindDumpWebBridge @Inject constructor(
         val mutable = todos.toMutableList()
         val item = mutable.removeAt(from)
         mutable.add(to, item)
-        capsuleRepository.replaceTodoItems(
+        capsuleRepository.replaceTodoItemsKeepContent(
             capsuleId,
             mutable.map { TodoLineDraft(it.content, it.isDone) },
             capsule.capsuleType,
@@ -566,18 +750,97 @@ class MindDumpWebBridge @Inject constructor(
         val arr = params.optJSONArray("items") ?: JSONArray()
         val drafts = (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val uri = o.optString("uri", "").trim()
-            if (uri.isEmpty()) null else MediaDraft(
-                uri = uri,
-                mimeType = o.optString("mimeType", "image/*"),
+            val rawUri = o.optString("uri", "").trim()
+            if (rawUri.isEmpty()) return@mapNotNull null
+            val mime = o.optString("mimeType", "image/*")
+            val localized = localizeMediaUri(rawUri, mime)
+            MediaDraft(
+                uri = localized.uri,
+                mimeType = localized.mimeType,
                 width = o.optInt("width", -1).takeIf { it > 0 },
                 height = o.optInt("height", -1).takeIf { it > 0 },
-                sizeBytes = o.optLong("sizeBytes", -1).takeIf { it > 0 },
+                sizeBytes = o.optLong("sizeBytes", -1).takeIf { it > 0 } ?: localized.sizeBytes,
             )
         }
+        val beforeIds = capsuleRepository.listMediaItemsSync(capsuleId).map { it.id }.toSet()
         capsuleRepository.appendMediaItems(capsuleId, drafts).getOrElse { throw it }
         emitDataChanged("mediaAttach", capsuleRepository.getById(capsuleId))
+        // 回传已入库条目（uri 为同源 /media/ 地址）——SPA 内联插入必须用它，不能用 content:// 原 URI。
+        // `added` 显式给出本次新增行，供编辑组件只插入新图（去重/并发时不能靠数组下标猜）。
+        val media = capsuleRepository.listMediaItemsSync(capsuleId)
+        val added = media.filter { it.id !in beforeIds }
+        fun itemsJson(rows: List<com.minddump.core.domain.CapsuleMediaItem>) = JSONArray(
+            rows.map {
+                mediaToJson(it.id, it.uri, it.mimeType, it.width, it.height, it.sizeBytes, it.sortOrder)
+            },
+        )
         return JSONObject()
+            .put("items", itemsJson(media))
+            .put("added", itemsJson(added))
+    }
+
+    /**
+     * SPA 传入的媒体 URI 归一：
+     * - `content://`（系统相册选择）→ 立刻拷入附件库（SHA-256 去重），返回真实文件路径；
+     * - `/media/<name>`（SPA 快照回传的同源地址）→ 还原为 attachments/<name> 文件路径；
+     * - `file://` 原样交给仓库层处理（仓库会 stage 附件库外文件）。
+     * 同时把占位 mime（image 通配）解析为真实类型，供附件库决定扩展名。
+     */
+    private suspend fun localizeMediaUri(rawUri: String, requestedMime: String): LocalizedMedia {
+        if (rawUri.startsWith("/media/")) {
+            val name = runCatching {
+                java.net.URLDecoder.decode(rawUri.removePrefix("/media/"), "UTF-8")
+            }.getOrNull() ?: return LocalizedMedia(rawUri, requestedMime, null)
+            val file = java.io.File(java.io.File(context.filesDir, "attachments"), name)
+            return LocalizedMedia(file.absolutePath, resolveMime(requestedMime, name), null)
+        }
+        if (rawUri.startsWith("content://")) {
+            val parsed = android.net.Uri.parse(rawUri)
+            val resolverMime = runCatching { context.contentResolver.getType(parsed) }.getOrNull()
+                ?.takeIf { it.contains("/") && !it.endsWith("/*") }
+            val realMime = resolverMime ?: resolveMime(requestedMime, displayName(parsed) ?: rawUri)
+            val input = context.contentResolver.openInputStream(parsed)
+                ?: throw IllegalStateException("media_open_failed:$rawUri")
+            val staged = com.minddump.core.data.media.AttachmentStore(context.filesDir)
+                .stage(input, realMime)
+                .getOrElse { throw it }
+            // 统一存绝对路径（不用 file:/// URI），避免同一文件多拼写导致附件 GC 误删
+            val canonicalUri = java.io.File(context.filesDir, staged.relativePath).canonicalFile.absolutePath
+            Log.i(TAG, "media_staged source=$rawUri target=$canonicalUri mime=${staged.mimeType} bytes=${staged.sizeBytes}")
+            return LocalizedMedia(canonicalUri, staged.mimeType, staged.sizeBytes)
+        }
+        return LocalizedMedia(rawUri, resolveMime(requestedMime, rawUri), null)
+    }
+
+    private data class LocalizedMedia(val uri: String, val mimeType: String, val sizeBytes: Long?)
+
+    private fun displayName(uri: android.net.Uri): String? = runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull()
+
+    /** 占位 mime（image 通配）→ 真实 mime：先问 ContentResolver，再按文件名后缀兜底。 */
+    private fun resolveMime(requested: String, nameHint: String): String {
+        if (!requested.endsWith("/*")) return requested
+        val lower = nameHint.lowercase()
+        return when {
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".webp") -> "image/webp"
+            lower.endsWith(".gif") -> "image/gif"
+            lower.endsWith(".bmp") -> "image/bmp"
+            lower.endsWith(".heic") -> "image/heic"
+            lower.endsWith(".heif") -> "image/heif"
+            lower.endsWith(".avif") -> "image/avif"
+            lower.endsWith(".mp4") -> "video/mp4"
+            lower.endsWith(".wav") -> "audio/wav"
+            else -> if (requested.startsWith("image/")) "image/jpeg" else requested
+        }
     }
 
     private suspend fun deleteMediaRpc(params: JSONObject): JSONObject {
@@ -595,12 +858,82 @@ class MindDumpWebBridge @Inject constructor(
         return JSONObject()
     }
 
-    /** α2（C-5 修复）：真 ActivityResult 桥 —— 结果以 `mediaPicked {uris}` 事件回传。 */
-    private fun pickMediaRpc(): JSONObject {
-        val picker = mediaPicker ?: throw IllegalStateException("media_picker_not_available")
+    /** α2（C-5 修复）：真 ActivityResult 桥 —— 结果以 `mediaPicked {uris,requestId,source}` 事件回传。
+     *  launcher 闭包属于发起 rpc 的通道宿主（双 WebView 并存时不串台）。 */
+    private fun pickMediaRpc(params: JSONObject, channel: WebChannel): JSONObject {
+        val source = params.optString("source", "gallery")
+        val requestId = params.optString("requestId", "").trim().ifBlank { null }
+        if (source == "camera") {
+            if (!permissionStatusReader.read(PermissionId.CAMERA).granted) {
+                throw IllegalStateException("camera_permission_denied")
+            }
+            val camera = channel.mediaPickerCamera ?: throw IllegalStateException("media_camera_not_available")
+            pendingPick = PendingPick(requestId, source)
+            mainHandler.post { camera() }
+            return JSONObject().put("pending", true).put("source", "camera")
+        }
+        val picker = channel.mediaPicker ?: throw IllegalStateException("media_picker_not_available")
+        pendingPick = PendingPick(requestId, "gallery")
         mainHandler.post { picker() }
-        return JSONObject().put("pending", true)
+        return JSONObject().put("pending", true).put("source", "gallery")
     }
+
+    /** pickMedia 的选择结果回传（由 WebView 的 ActivityResult 回调调用）；空列表表示用户取消。 */
+    fun emitMediaPicked(uris: List<String>) {
+        val request = pendingPick
+        pendingPick = null
+        val payload = JSONObject().put("uris", JSONArray(uris))
+        request?.requestId?.let { payload.put("requestId", it) }
+        request?.source?.let { payload.put("source", it) }
+        emit("mediaPicked", payload.toString())
+    }
+
+    // ── 权限中心（08 号 §4 / 06 号计划） ───────────────────────────────────────────
+
+    private fun getPermissionStatusRpc(params: JSONObject): JSONObject {
+        val ids = PermissionStatusJson.parseIds(params.optJSONArray("ids"))
+        val snapshot = permissionStatusReader.read(ids ?: PermissionId.entries.toList())
+        return PermissionStatusJson.toJson(snapshot)
+    }
+
+    private suspend fun requestPermissionRpc(params: JSONObject, channel: WebChannel): JSONObject {
+        val id = permissionId(params)
+        val status = permissionStatusReader.read(id)
+        if (status.action != PermissionAction.REQUEST) {
+            throw IllegalArgumentException("permission_not_requestable")
+        }
+        val host = channel.permissionHost ?: throw IllegalStateException("no_activity_host")
+        val result = try {
+            withTimeout(PERMISSION_REQUEST_TIMEOUT_MS) { host.request(id) }
+        } catch (_: TimeoutCancellationException) {
+            throw IllegalStateException("permission_request_cancelled")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            throw IllegalStateException("permission_request_cancelled")
+        }
+        val item = permissionStatusReader.read(id)
+        val resultName = when {
+            result.granted -> "granted"
+            result.permanentlyDenied -> "permanently_denied"
+            else -> "denied"
+        }
+        return JSONObject()
+            .put("result", resultName)
+            .put("item", PermissionStatusJson.itemToJson(item))
+    }
+
+    private fun openPermissionSettingsRpc(params: JSONObject): JSONObject {
+        val id = permissionId(params)
+        if (!permissionSettingsNavigator.open(id)) {
+            throw IllegalStateException("settings_unavailable")
+        }
+        return JSONObject()
+            .put("opened", true)
+            .put("item", PermissionStatusJson.itemToJson(permissionStatusReader.read(id)))
+    }
+
+    private fun permissionId(params: JSONObject): PermissionId =
+        PermissionId.fromWire(params.optString("id", ""))
+            ?: throw IllegalArgumentException("unknown_permission")
 
     // ── α3 设置通道（08 号 §6.2 双方法 JSON 通道；设置持久化 = DataStore） ─────────
 
@@ -616,6 +949,16 @@ class MindDumpWebBridge @Inject constructor(
         if (patch.has("volumeKeyKeyboardThresholdMs")) store.setKeyboardThresholdMs(patch.getLong("volumeKeyKeyboardThresholdMs"))
         if (patch.has("autoCleanupImages")) store.setAutoCleanupImages(patch.getBoolean("autoCleanupImages"))
         if (patch.has("showSmartSidebarHandle")) store.setShowSmartSidebarHandle(patch.getBoolean("showSmartSidebarHandle"))
+        // 智能侧边栏布局（21 号 §3.4）：侧边/把手垂直位；面板宽高自适应（coerce 在 Store 层）。
+        if (patch.has("smartSidebarSide")) store.setSmartSidebarSide(patch.getString("smartSidebarSide"))
+        if (patch.has("smartSidebarHandleYPct")) {
+            store.setSmartSidebarHandleYPct(patch.getDouble("smartSidebarHandleYPct").toFloat())
+        }
+        // α3：外观字段先经 AppearanceSettingsJson.applyPatch coerce，再落 Store（越界/非法值吸收）。
+        val appearance = AppearanceSettingsJson.applyPatch(patch, store.settingsFlow.first())
+        if (patch.has("glassAlpha")) store.setGlassAlpha(appearance.glassAlpha)
+        if (patch.has("theme")) store.setTheme(appearance.theme)
+        if (patch.has("defaultCapsuleType")) store.setDefaultCapsuleType(appearance.defaultCapsuleType)
         return settingsToJson(store.settingsFlow.first())
     }
 
@@ -629,6 +972,8 @@ class MindDumpWebBridge @Inject constructor(
             .put("tKbMaxMs", MAX_VOLUME_KEY_KEYBOARD_THRESHOLD_MS)
             .put("tLatchMs", s.volumeHoldAutorecordArmMs)
             .put("tLatchMaxMs", MAX_VOLUME_HOLD_AUTORECORD_ARM_MS)
+        // α3：外观三字段（glassAlpha/theme/defaultCapsuleType）经 AppearanceSettingsJson 纯映射下发。
+        val appearance = AppearanceSettingsJson.toJson(s)
         return JSONObject()
             .put("isVolumeTriggerEnabled", s.isVolumeTriggerEnabled)
             .put("volumeTriggerKey", s.volumeTriggerKey.dbValue)
@@ -637,38 +982,206 @@ class MindDumpWebBridge @Inject constructor(
             .put("volumeKeyKeyboardThresholdMs", s.volumeKeyKeyboardThresholdMs)
             .put("autoCleanupImages", s.autoCleanupImages)
             .put("showSmartSidebarHandle", s.showSmartSidebarHandle)
+            .put("smartSidebarSide", s.smartSidebarSide)
+            .put("smartSidebarHandleYPct", s.smartSidebarHandleYPct.toDouble())
+            .put("glassAlpha", appearance.getDouble("glassAlpha"))
+            .put("glassAlphaMin", appearance.getDouble("glassAlphaMin"))
+            .put("glassAlphaMax", appearance.getDouble("glassAlphaMax"))
+            .put("theme", appearance.getString("theme"))
+            .put("defaultCapsuleType", appearance.getString("defaultCapsuleType"))
             .put("thresholds", thresholds)
     }
 
     // ── 语音（v2 rpc 形态；模型安装由独立状态机承担） ─────────────────────────────
 
     private fun startVoiceCaptureRpc(): JSONObject {
+        if (!permissionStatusReader.read(PermissionId.MICROPHONE).granted) {
+            throw IllegalStateException("mic_permission_denied")
+        }
         val vc = sherpaVoiceCapture ?: return errJson("voice_capture_not_available")
         if (!vc.isModelInstalled()) return errJson("model_not_installed")
+        startVoiceCaptureInternal(vc, traceId = null)
+        return JSONObject()
+    }
+
+    /**
+     * 音量键语音模式：MainActivity 在 onStart 调用，先于 WebView/vditor 就绪开录。
+     * 若用户在 UI 就绪前已松手，不再启动（避免幽灵录音），SPA 回落到键盘输入。
+     */
+    fun startVoiceCaptureForTrigger(traceId: String) {
+        if (lastEndedVoiceTraceId == traceId) {
+            emitVoiceError("released_before_ready")
+            return
+        }
+        val vc = sherpaVoiceCapture ?: run {
+            emitVoiceError("voice_capture_not_available")
+            return
+        }
+        if (!permissionStatusReader.read(PermissionId.MICROPHONE).granted) {
+            emitVoiceError("mic_permission_denied")
+            return
+        }
+        if (!vc.isModelInstalled()) {
+            emitVoiceError("model_not_installed")
+            return
+        }
+        startVoiceCaptureInternal(vc, traceId)
+    }
+
+    private fun startVoiceCaptureInternal(vc: VoiceCapture, traceId: String?) {
+        if (voiceTriggerActive || vc.isRecording.value) return
+        voiceTriggerActive = true
+        voiceTriggerTraceId = traceId
+        // S4：录音产物 PCM 落盘（目录沿用旧浮层链路 voice_captures/ 约定）。
+        synchronized(lastFinalLock) { lastFinalText = null; lastFinalTraceId = null }
+        pendingVoiceWavPath = null
+        val pcmFile = File(context.filesDir, "voice_captures").apply { mkdirs() }
+            .let { File(it, "web_${System.currentTimeMillis()}.pcm") }
+        activeVoicePcmFile = pcmFile
         // TA-04：引擎加载移到 IO 协程（原 runBlocking 在 Main 上会卡 UI 数秒）；录音本身在主线程启动。
         scope.launch {
             runCatching {
                 vc.ensureEngineLoaded()
                 mainHandler.post {
-                    vc.startRecording(
-                        onPartialText = { text -> emit("voicePartial", """{"text":${JSONObject.quote(text)}}""") },
-                        onFinalText = { text -> emit("voiceFinal", """{"text":${JSONObject.quote(text)}}""") },
-                        onError = { emit("voiceError", """{"error":"recognition_failed"}""") },
-                        onInputLevel = { level -> emit("voiceLevel", """{"level":$level}""") },
+                    // 引擎加载期间用户已松手：不要再启动幽灵录音
+                    if (traceId != null && lastEndedVoiceTraceId == traceId) {
+                        voiceTriggerActive = false
+                        voiceTriggerTraceId = null
+                        finalizeVoicePcmToWav()
+                        emitVoiceError("released_before_ready")
+                        return@post
+                    }
+                    val started = vc.startRecording(
+                        onPartialText = { text ->
+                            emit("voicePartial", """{"text":${JSONObject.quote(text)}}""")
+                        },
+                        onFinalText = { text ->
+                            val traceId = voiceTriggerTraceId
+                            synchronized(lastFinalLock) {
+                                lastFinalText = text
+                                lastFinalTraceId = traceId
+                                lastFinalAt = System.currentTimeMillis()
+                            }
+                            emit(
+                                "voiceFinal",
+                                JSONObject()
+                                    .put("text", text)
+                                    .put("traceId", traceId ?: JSONObject.NULL)
+                                    .toString(),
+                            )
+                            voiceTriggerActive = false
+                            voiceTriggerTraceId = null
+                            finalizeVoicePcmToWav()
+                        },
+                        onError = {
+                            // 识别失败也保留音频产物（07 号 §5「不丢失已录制的音频」）
+                            emitVoiceError("recognition_failed")
+                            voiceTriggerActive = false
+                            voiceTriggerTraceId = null
+                            finalizeVoicePcmToWav()
+                        },
+                        onInputLevel = { level ->
+                            emit("voiceLevel", """{"level":$level}""")
+                        },
                         onInputPcmSamples = null,
                         pcmPreviewSamples = 0,
-                        pcmOutputFile = null,
+                        pcmOutputFile = pcmFile,
                     )
+                    if (!started) {
+                        voiceTriggerActive = false
+                        finalizeVoicePcmToWav()
+                        emitVoiceError("voice_start_failed")
+                    }
                 }
-            }.onFailure { Log.e(TAG, "startVoiceCapture failed", it) }
+            }.onFailure {
+                Log.e(TAG, "startVoiceCapture failed", it)
+                voiceTriggerActive = false
+                finalizeVoicePcmToWav()
+                emitVoiceError(it.message ?: "voice_start_failed")
+            }
         }
-        return JSONObject()
+    }
+
+    /** 会话结束（final/错误/早松手/兜底）后：PCM→WAV（<1600 字节无效录音自动丢弃）→ pending 挂载。 */
+    private fun finalizeVoicePcmToWav() {
+        scope.launch {
+            voicePcmMutex.withLock {
+                val pcm = activeVoicePcmFile ?: return@withLock
+                activeVoicePcmFile = null
+                pendingVoiceWavPath = runCatching {
+                    VoicePcmHelper.convertPcmFileToWavPath(pcm)
+                }.getOrNull()
+                if (pendingVoiceWavPath == null) pcm.delete()
+            }
+        }
+    }
+
+    private fun stopVoiceCaptureInternal() {
+        val vc = sherpaVoiceCapture ?: return
+        runCatching { vc.stopRecording() }
+    }
+
+    /** 宿主关闭等场景的兜底：立即停止任何形态的录音（含 latched），并落 WAV 产物。 */
+    fun stopVoiceCaptureIfActive() {
+        if (!voiceTriggerActive && sherpaVoiceCapture?.isRecording?.value != true) return
+        voiceTriggerActive = false
+        voiceTriggerTraceId = null
+        stopVoiceCaptureInternal()
+        finalizeVoicePcmToWav()
+    }
+
+    /** 宿主未保存而关闭时丢弃未消费的录音产物，避免串挂到下一次无关的 saveCapsule。 */
+    fun discardPendingVoiceArtifact() {
+        scope.launch {
+            voicePcmMutex.withLock {
+                pendingVoiceWavPath?.let { wav -> runCatching { File(wav).delete() } }
+                pendingVoiceWavPath = null
+                activeVoicePcmFile?.delete()
+                activeVoicePcmFile = null
+            }
+        }
     }
 
     private fun stopVoiceCaptureRpc(): JSONObject {
         val vc = sherpaVoiceCapture ?: return errJson("voice_capture_not_available")
         vc.stopRecording()
         return JSONObject()
+    }
+
+    private fun getVoiceCaptureStateRpc(params: JSONObject): JSONObject {
+        val consume = params.optBoolean("consumeLastFinal", false)
+        val (text, trace, at) = synchronized(lastFinalLock) {
+            Triple(lastFinalText, lastFinalTraceId, lastFinalAt)
+        }
+        if (consume) {
+            synchronized(lastFinalLock) { lastFinalText = null; lastFinalTraceId = null }
+        }
+        val freshText = text?.takeIf { System.currentTimeMillis() - at < LAST_FINAL_FRESH_MS }
+        return JSONObject()
+            .put("active", voiceTriggerActive || sherpaVoiceCapture?.isRecording?.value == true)
+            .put("traceId", voiceTriggerTraceId ?: JSONObject.NULL)
+            .put("endedTraceId", lastEndedVoiceTraceId ?: JSONObject.NULL)
+            .put("lastFinalText", freshText ?: JSONObject.NULL)
+            .put("lastFinalTraceId", trace ?: JSONObject.NULL)
+    }
+
+    private fun emitVoiceError(code: String) {
+        emit("voiceError", JSONObject().put("error", code).toString())
+    }
+
+    private fun emitVolumeSession(type: String, event: VolumeGestureEvent) {
+        val payload = JSONObject()
+            .put("type", type)
+            .put("traceId", event.traceId)
+        when (event) {
+            is VolumeGestureEvent.KeyUp -> payload
+                .put("latched", event.latched)
+                .put("totalHoldMs", event.totalHoldMs)
+            is VolumeGestureEvent.Latched -> payload.put("latched", true)
+            is VolumeGestureEvent.StopTap -> payload.put("latched", false)
+            else -> Unit
+        }
+        emit("volumeSession", payload.toString())
     }
 
     private fun isVoiceModelInstalledRpc(): JSONObject =
@@ -693,13 +1206,23 @@ class MindDumpWebBridge @Inject constructor(
         emit("dataChanged", payload.toString())
     }
 
+    /** 供 WebView 之外的入口（分享入库等）广播增量刷新（R-01 单一数据源）。 */
+    fun notifyCapsuleChanged(reason: String, capsule: FlashCapsule?) = emitDataChanged(reason, capsule)
+
     // ── JSON 序列化 ────────────────────────────────────────────────────────────────
 
     private fun CapsuleListItemRow.toListItemJson(): JSONObject {
-        val preview = if (content.length > LIST_PREVIEW_MAX_CHARS) {
-            content.take(LIST_PREVIEW_MAX_CHARS) + "…"
+        // 先剥 markdown 图片/链接/任务标记再截断：否则截断会切断 ![](/media/…) 的右括号，
+        // 前端 previewFromContent 正则匹配失败，原始 markdown 会泄漏到卡片预览。
+        val plain = content
+            .replace(Regex("!\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+            .replace(Regex("\\[([^\\]]*)\\]\\([^)]*\\)"), "$1")
+            .replace(Regex("^\\s*[-*+]\\s+\\[( |x|X)\\]\\s*", RegexOption.MULTILINE), "")
+            .replace(Regex("^\\s*[-*+]\\s+", RegexOption.MULTILINE), "")
+        val preview = if (plain.length > LIST_PREVIEW_MAX_CHARS) {
+            plain.take(LIST_PREVIEW_MAX_CHARS) + "…"
         } else {
-            content
+            plain
         }
         return JSONObject()
             .put("id", id)
@@ -719,6 +1242,16 @@ class MindDumpWebBridge @Inject constructor(
             .put("todoCompletedCount", todoCompletedCount)
             .put("mediaCount", mediaCount)
             .put("firstMediaUri", firstMediaUri?.let { sameOriginMediaUrl(it) } ?: JSONObject.NULL)
+            // 卡片微缩略图（前 4 张，同源 URL）；无附件则为空数组
+            .put(
+                "mediaPreviewUris",
+                JSONArray(
+                    (mediaUrisCsv ?: "")
+                        .split('|')
+                        .filter { it.isNotBlank() }
+                        .map { sameOriginMediaUrl(it) },
+                ),
+            )
             .put("hasVoice", hasVoice)
     }
 

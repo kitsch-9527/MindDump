@@ -24,4 +24,22 @@
 
     <!-- Accessibility service description -->
     <string name="accessibility_service_description">Allows MindDump to detect volume key long-press to trigger quick capture.</string>
+
+    <!-- Smart sidebar v2 (21 号) -->
+    <string name="sidebar_handle_content_description">边缘把手</string>
+    <string name="sidebar_panel_title">智能侧边栏</string>
+    <string name="sidebar_section_pay">快捷支付</string>
+    <string name="sidebar_section_apps">应用</string>
+    <string name="sidebar_tool_wechat_scan">微信扫一扫</string>
+    <string name="sidebar_tool_wechat_paycode">微信支付</string>
+    <string name="sidebar_tool_alipay_scan">支付宝扫一扫</string>
+    <string name="sidebar_tool_alipay_paycode">支付宝付款</string>
+    <string name="sidebar_app_capture">快速记录</string>
+    <string name="sidebar_app_trash">回收站</string>
+    <string name="sidebar_not_installed">未安装</string>
+    <string name="sidebar_toast_wechat_not_installed">未安装微信</string>
+    <string name="sidebar_toast_alipay_not_installed">未安装支付宝</string>
+    <string name="sidebar_toast_launch_failed">无法打开，请重试</string>
+    <string name="sidebar_toast_reset">已重置把手位置</string>
+    <string name="sidebar_close">关闭</string>
 </resources>

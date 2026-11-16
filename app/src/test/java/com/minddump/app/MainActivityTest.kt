@@ -1,6 +1,8 @@
 package com.minddump.app
 
 import com.minddump.service.EXTRA_OPEN_CAPSULE_DETAIL_ID
+import com.minddump.service.EXTRA_OPEN_ROUTE
+import com.minddump.service.TRIGGER_SOURCE_SIDEBAR
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,5 +33,15 @@ class MainActivityTest {
         assert(EXTRA_OPEN_CAPSULE_DETAIL_ID.isNotBlank()) {
             "EXTRA_OPEN_CAPSULE_DETAIL_ID must not be blank"
         }
+    }
+
+    @Test
+    fun `EXTRA_OPEN_ROUTE has correct value`() {
+        assertEquals("com.minddump.extra.OPEN_ROUTE", EXTRA_OPEN_ROUTE)
+    }
+
+    @Test
+    fun `TRIGGER_SOURCE_SIDEBAR has correct value`() {
+        assertEquals("sidebar", TRIGGER_SOURCE_SIDEBAR)
     }
 }

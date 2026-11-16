@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>MindDump 交互原型 · Interactive Prototype</title>
+<style>
+/* ═══ Token（15 号基线，与设计文档族同源）═══ */
+:root{
+  --md-red:#E5484D;--md-orange:#FF9F0A;--md-yellow:#FFD60A;--md-green:#30D158;--md-blue:#0A84FF;--md-accent:#0A84FF;
+  --canvas:#F2F3F5;--surface:#FFFFFF;--surface-2:rgba(255,255,255,.62);
+  --paper:#F5F3EE;--ink:#33363C;--fg:#1C1C1E;--fg2:#555555;--fg3:#8A8A8E;
+  --line:rgba(0,0,0,.08);--line-strong:rgba(0,0,0,.14);
+  --glass-tint-rgb:250,250,252;--glass-stroke:rgba(0,0,0,.10);
+  --glass-alpha:.78;--glass-shadow:0 14px 44px rgba(0,0,0,.18);
+  --paper-shadow:0 1px 3px rgba(80,60,20,.10);
+  --r-bubble:26px;--r-sheet:22px;--r-card:16px;--r-paper-card:12px;--r-pill:999px;
+  --d-fast:140ms;--d-medium:240ms;--d-slow:320ms;--ease:cubic-bezier(.2,0,0,1);
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","MiSans","Segoe UI",Roboto,sans-serif;
+  --ruled:rgba(0,0,0,.075);
+}
+html[data-theme="dark"]{--canvas:#0B0D10;--surface:#14161B;--surface-2:rgba(255,255,255,.055);
+  --paper:#1F232A;--ink:#D7DBE2;--fg:#E9EBEE;--fg2:#9AA0AB;--fg3:#6B7280;
+  --line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.14);
+  --glass-tint-rgb:19,21,27;--glass-stroke:rgba(255,255,255,.13);
+  --glass-shadow:0 14px 44px rgba(0,0,0,.45);--paper-shadow:0 1px 3px rgba(0,0,0,.4);--ruled:rgba(255,255,255,.08);}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]){--canvas:#0B0D10;--surface:#14161B;--surface-2:rgba(255,255,255,.055);
+  --paper:#1F232A;--ink:#D7DBE2;--fg:#E9EBEE;--fg2:#9AA0AB;--fg3:#6B7280;
+  --line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.14);
+  --glass-tint-rgb:19,21,27;--glass-stroke:rgba(255,255,255,.13);
+  --glass-shadow:0 14px 44px rgba(0,0,0,.45);--paper-shadow:0 1px 3px rgba(0,0,0,.4);--ruled:rgba(255,255,255,.08);}}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+body{font:400 14px/20px var(--sans);color:var(--fg);background:var(--canvas);-webkit-font-smoothing:antialiased;transition:background var(--d-slow) var(--ease),color var(--d-slow) var(--ease);}
+::selection{background:rgba(10,132,255,.25);}
+
+/* ═══ 原型壳布局 ═══ */
+.shell-top{position:fixed;inset:0 0 auto 0;z-index:100;display:flex;align-items:center;gap:14px;height:52px;padding:0 20px;
+  background:rgb(var(--glass-tint-rgb)/.85);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border-bottom:1px solid var(--line);}
+.shell-top .t{font-weight:700;font-size:15px;display:flex;gap:9px;align-items:center;}
+.shell-top .t .logo{width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,var(--md-blue),var(--md-green));display:inline-flex;align-items:center;justify-content:center;color:#fff;}
+.shell-top .sp{flex:1;}
+.ctl{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--fg3);}
+.seg{display:flex;border:1px solid var(--line-strong);border-radius:999px;overflow:hidden;}
+.seg button{border:none;background:none;color:var(--fg2);font-size:12px;padding:5px 12px;cursor:pointer;min-height:30px;}
+.seg button.on{background:var(--md-accent);color:#fff;}
+input[type=range]{accent-color:var(--md-accent);}
+#ga-ctl{width:110px;}
+.shell{display:grid;grid-template-columns:210px minmax(0,1fr);gap:20px;max-width:1160px;margin:0 auto;padding:68px 20px 40px;}
+.screen-nav{position:sticky;top:68px;align-self:start;max-height:calc(100vh - 96px);overflow:auto;font-size:13px;}
+.screen-nav .grp{margin-bottom:10px;}
+.screen-nav .grp>b{display:block;font-size:11px;color:var(--fg3);letter-spacing:1px;padding:4px 10px;}
+.screen-nav a{display:block;color:var(--fg2);text-decoration:none;padding:6px 10px;border-radius:8px;}
+.screen-nav a:hover{background:var(--surface-2);color:var(--fg);}
+.screen-nav a.on{background:rgba(10,132,255,.12);color:var(--md-accent);font-weight:600;}
+.stage{display:flex;align-items:flex-start;justify-content:center;}
+
+/* ═══ 机型框 ═══ */
+.device{position:relative;width:390px;height:min(844px,calc(100vh - 120px));background:#000;border-radius:44px;padding:10px;
+  box-shadow:0 24px 80px rgba(0,0,.35),0 0 0 2px rgba(128,128,128,.25);transition:width var(--d-slow) var(--ease);}
+.device.wide{width:730px;}
+.viewport{position:relative;width:100%;height:100%;border-radius:36px;overflow:hidden;background:var(--canvas);}
+.statusbar{position:absolute;top:0;left:0;right:0;height:30px;z-index:50;display:flex;align-items:center;justify-content:space-between;
+  padding:0 22px;font-size:11px;font-weight:600;color:var(--fg);pointer-events:none;}
+.statusbar .b{display:flex;gap:5px;align-items:center;}
+.screen{position:absolute;inset:0;display:none;overflow:hidden;}
+.screen.active{display:block;animation:appear var(--d-medium) var(--ease);}
+@keyframes appear{from{opacity:0;transform:scale(.985);}to{opacity:1;transform:none;}}
+
+/* ═══ 组件库 ═══ */
+.glass{background:rgb(var(--glass-tint-rgb)/var(--glass-alpha));
+  -webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);
+  border:1px solid var(--glass-stroke);box-shadow:var(--glass-shadow);}
+.app-bg{position:absolute;inset:0;background:linear-gradient(150deg,#c2d7f2,#d9c9ee 55%,#f4d8c8);}
+html[data-theme="dark"] .app-bg{background:linear-gradient(150deg,#1c2b3a,#2c2340 55%,#3a2c22);}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]) .app-bg{background:linear-gradient(150deg,#1c2b3a,#2c2340 55%,#3a2c22);}}
+.app-bg .blk{position:absolute;border-radius:10px;background:rgba(255,255,255,.5);padding:10px 12px;font-size:11px;color:rgba(40,50,70,.7);}
+html[data-theme="dark"] .app-bg .blk{background:rgba(255,255,255,.08);color:rgba(220,228,240,.6);}
+@media (prefers-color-scheme:dark){html:not([data-theme="light"]) .app-bg .blk{background:rgba(255,255,255,.08);color:rgba(220,228,240,.6);}}
+.icon{width:22px;height:22px;fill:currentColor;flex:none;}
+.icon.sm{width:16px;height:16px;}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:none;cursor:pointer;font:600 14px/1 var(--sans);white-space:nowrap;
+  border-radius:var(--r-pill);min-height:36px;padding:0 16px;transition:transform var(--d-fast) var(--ease);-webkit-tap-highlight-color:transparent;}
+.btn:active{transform:scale(.96);}
+.btn.primary{background:var(--md-accent);color:#fff;}
+.btn.ghost{background:transparent;color:var(--md-accent);}
+.btn.destructive{background:transparent;color:var(--md-red);border:1px solid rgba(229,72,77,.4);}
+.typechip{width:34px;height:34px;border-radius:50%;border:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;background:var(--surface-2);padding:0;}
+.typechip .dot{width:24px;height:24px;border-radius:50%;}
+.typechip.sel{box-shadow:0 0 0 2px var(--surface),0 0 0 4px currentColor;}
+.filterchip{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 14px;border-radius:var(--r-pill);white-space:nowrap;flex:none;
+  border:1px solid var(--line-strong);background:rgb(var(--glass-tint-rgb)/.5);color:var(--fg);font-size:12.5px;cursor:pointer;}
+.filterchip .dot{width:7px;height:7px;border-radius:50%;}
+.filterchip.sel{border-color:var(--md-accent);box-shadow:inset 0 0 0 1px var(--md-accent);font-weight:600;}
+.capsule-row{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 14px;border-radius:var(--r-pill);font-size:13px;color:var(--fg);position:relative;}
+.capsule-row .ring{width:12px;height:12px;border-radius:50%;border:2.5px solid var(--c);flex:none;}
+.capsule-row .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.capsule-row .tm{font-size:10px;color:var(--fg3);margin-left:auto;flex:none;}
+.badge{font-size:10px;font-weight:600;border-radius:var(--r-pill);padding:2px 8px;}
+.audio-pill{display:inline-flex;align-items:center;gap:8px;border-radius:var(--r-pill);padding:7px 14px;white-space:nowrap;flex:none;
+  background:rgba(255,159,10,.16);border:1px solid rgba(255,159,10,.35);font-size:12px;color:var(--fg);cursor:pointer;}
+.wave{display:flex;align-items:center;gap:2px;}
+.wave i{width:3px;border-radius:1.5px;background:var(--wc,var(--md-blue));animation:wl 1s ease-in-out infinite;}
+@keyframes wl{0%,100%{height:5px;}50%{height:18px;}}
+.wave.play i{animation:none;}
+.edge-handle{position:absolute;right:0;width:24px;border-radius:13px 0 0 13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  background:rgb(var(--glass-tint-rgb)/.85);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);
+  border:1px solid var(--glass-stroke);border-right:none;padding:10px 0;z-index:40;cursor:pointer;}
+.edge-handle .grip{width:3px;height:16px;border-radius:2px;background:var(--fg2);}
+.edge-handle .cnt{min-width:16px;text-align:center;font-size:10px;font-weight:700;color:#fff;background:var(--md-accent);border-radius:var(--r-pill);padding:1px 4px;}
+.paper-card{border-radius:var(--r-paper-card);background:var(--paper);color:var(--ink);
+  border:1px solid rgba(128,132,140,.14);box-shadow:var(--paper-shadow);padding:14px 16px;}
+.paper-card.ruled{background-image:linear-gradient(to bottom,transparent calc(100% - 1px),var(--ruled) 0);background-size:100% 28px;
+  font:400 15px/28px var(--sans);}
+.paper-card h5{font-size:14px;font-weight:700;margin-bottom:6px;}
+.paper-card .meta{font-size:11px;color:var(--fg3);margin-top:8px;display:flex;gap:8px;align-items:center;}
+.paper-check{display:flex;align-items:flex-start;gap:10px;line-height:28px;}
+.paper-check input{width:18px;height:18px;margin-top:5px;accent-color:var(--md-orange);flex:none;}
+.paper-check.done span{text-decoration:line-through;opacity:.5;}
+.ai-card{border-radius:14px;border:1px solid rgba(10,132,255,.45);background:rgba(10,132,255,.10);padding:14px;}
+.ai-card .hd{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--md-blue);margin-bottom:8px;}
+.ai-card .sec{font-size:11px;font-weight:600;color:var(--fg2);margin:8px 0 4px;letter-spacing:.5px;}
+.ai-card li{font-size:13px;color:var(--fg);margin:0 0 4px 1.3em;list-style:disc;}
+.hint{font-size:10px;color:var(--fg3);letter-spacing:.3px;}
+.notch{position:absolute;top:8px;left:50%;transform:translateX(-50%);width:118px;height:22px;background:#000;border-radius:12px;z-index:60;}
+
+/* SPA 屏通用 */
+.spa{position:absolute;inset:0;background:var(--canvas);color:var(--fg);display:flex;flex-direction:column;}
+.spa-top{display:flex;align-items:center;justify-content:space-between;padding:36px 16px 10px;}
+.spa-top .tt{font-weight:700;font-size:18px;}
+.spa-top .acts{display:flex;gap:6px;}
+.icon-btn{width:40px;height:40px;border:none;background:none;border-radius:12px;color:var(--fg2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}
+.icon-btn:active{background:var(--surface-2);}
+.searchbar{display:flex;align-items:center;gap:8px;margin:0 16px 10px;min-height:40px;padding:0 14px;border-radius:var(--r-paper-card);
+  background:var(--surface);border:1px solid var(--line);color:var(--fg3);}
+.searchbar input{flex:1;border:none;background:none;outline:none;font-size:13.5px;color:var(--fg);min-height:36px;}
+.chiprow{display:flex;gap:8px;overflow-x:auto;padding:2px 16px 10px;scrollbar-width:none;}
+.chiprow::-webkit-scrollbar{display:none;}
+.list{flex:1;overflow-y:auto;padding:0 16px 90px;-webkit-overflow-scrolling:touch;}
+.date-h{font:700 16px/22px var(--sans);margin:14px 0 8px;}
+.capsule-card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);
+  box-shadow:0 1px 3px rgba(0,0,0,.06);padding:12px 14px 12px 18px;margin-bottom:10px;cursor:pointer;}
+.capsule-card .stripe{position:absolute;left:0;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:var(--c);}
+.capsule-card .ti{font-weight:600;font-size:14px;}
+.capsule-card .pv{font-size:13px;color:var(--fg2);margin:3px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.capsule-card .mt{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--fg3);margin-top:7px;}
+.fab{position:absolute;right:18px;bottom:max(22px,14px);width:56px;height:56px;border-radius:50%;border:none;cursor:pointer;
+  background:var(--md-accent);color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(10,132,255,.4);z-index:30;}
+.fab:active{transform:scale(.94);}
+mark{background:rgba(10,132,255,.30);color:inherit;border-radius:3px;padding:0 2px;}
+.pin-h{display:flex;align-items:center;gap:5px;}
+.pin-h svg{width:13px;height:13px;fill:var(--md-orange);}
+.tray{display:flex;gap:8px;overflow-x:auto;padding:10px 16px;scrollbar-width:none;}
+.tray::-webkit-scrollbar{display:none;}
+.thumb{width:48px;height:48px;border-radius:10px;flex:none;background:linear-gradient(135deg,#9db8dd,#c9a8d8);display:flex;align-items:center;justify-content:center;color:#fff;}
+
+/* IME 模拟 */
+.ime{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:10px 8px 16px;z-index:35;}
+.ime .krow{display:flex;gap:5px;justify-content:center;margin-bottom:6px;}
+.ime .key{min-width:30px;height:42px;border-radius:7px;background:var(--surface-2);border:1px solid var(--line);color:var(--fg2);
+  font-size:14px;display:flex;align-items:center;justify-content:center;padding:0 6px;}
+.ime .key.w2{min-width:64px;} .ime .key.space{flex:1;min-width:120px;}
+
+/* 会议 */
+.fgs-bar{position:absolute;top:30px;left:10px;right:10px;z-index:45;display:flex;align-items:center;gap:8px;
+  border-radius:14px;padding:8px 12px;font-size:12px;color:var(--fg);}
+.transcript{display:flex;flex-direction:column;gap:10px;padding:12px 16px;overflow-y:auto;}
+.tseg{border-radius:12px;padding:8px 12px;background:var(--surface);border:1px solid var(--line);font-size:13px;}
+.tseg .sp{font-size:10px;font-weight:700;color:var(--md-green);margin-bottom:2px;}
+.marker-chip{display:inline-flex;align-items:center;gap:4px;background:rgba(255,159,10,.16);border:1px solid rgba(255,159,10,.35);
+  color:var(--md-orange);font-size:10px;font-weight:600;border-radius:var(--r-pill);padding:2px 8px;}
+.hover-split{position:absolute;inset:30px 0 0 0;display:none;}
+.hinge{height:6px;background:repeating-linear-gradient(90deg,var(--line-strong) 0 8px,transparent 8px 16px);display:flex;align-items:center;justify-content:center;}
+.hinge span{font-size:9px;color:var(--fg3);background:var(--canvas);padding:0 8px;letter-spacing:1px;}
+.pane{overflow-y:auto;}
+.pane.upper{height:calc(100% - 36px - 236px);}
+.pane.lower{height:230px;background:var(--surface);border-top:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:14px;}
+.bigbtn{min-width:130px;min-height:56px;border-radius:18px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--fg);
+  font:600 15px var(--sans);display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;}
+.bigbtn.stop{background:rgba(229,72,77,.12);border-color:rgba(229,72,77,.4);color:var(--md-red);}
+
+/* 弹层 */
+.sheet-mask{position:absolute;inset:0;background:rgba(0,0,0,.4);z-index:70;display:none;align-items:flex-end;}
+.sheet-mask.show{display:flex;}
+.sheet{width:100%;background:var(--surface);border-radius:var(--r-sheet) var(--r-sheet) 0 0;padding:18px 20px 26px;animation:up var(--d-medium) var(--ease);}
+@keyframes up{from{transform:translateY(40%);opacity:.4;}to{transform:none;opacity:1;}}
+.banner{position:absolute;top:36px;left:12px;right:12px;z-index:46;display:flex;gap:10px;align-items:center;
+  border-radius:14px;padding:10px 12px;font-size:12.5px;color:var(--fg);}
+.rec-dot{width:8px;height:8px;border-radius:50%;background:var(--md-red);animation:pulse 1.1s ease-in-out infinite;}
+@keyframes pulse{50%{opacity:.35;}}
+.toast{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:80;background:rgba(20,22,27,.9);color:#fff;
+  font-size:12px;border-radius:var(--r-pill);padding:8px 16px;opacity:0;transition:opacity var(--d-medium) var(--ease);pointer-events:none;}
+.toast.show{opacity:1;}
+.info-btn{border:1px solid var(--line-strong);background:none;border-radius:var(--r-pill);color:var(--fg2);font-size:12px;padding:5px 12px;cursor:pointer;min-height:30px;}
+.info-btn.on{background:var(--md-accent);color:#fff;border-color:var(--md-accent);}
+.info-drawer{position:absolute;inset:0;z-index:85;display:none;background:rgba(0,0,0,.45);}
+.info-drawer.show{display:flex;align-items:flex-end;}
+.info-panel{width:100%;max-height:64%;overflow-y:auto;background:var(--surface);border-radius:var(--r-sheet) var(--r-sheet) 0 0;padding:16px 18px 22px;color:var(--fg);}
+.info-panel h4{font-size:14px;font-weight:700;margin-bottom:8px;}
+.info-panel h5{font-size:12px;font-weight:700;color:var(--md-accent);margin:10px 0 4px;}
+.info-panel li{font-size:12.5px;color:var(--fg2);margin:0 0 4px 1.3em;list-style:disc;}
+.info-panel a{color:var(--md-accent);font-size:12px;}
+.playbar{display:flex;align-items:center;gap:8px;}
+.playbar .wave i{background:var(--pb,#9AA0AB);}
+.playbar .wave i.done{background:var(--md-accent);}
+footer-note{display:none;}
+.note-chip{position:absolute;left:16px;bottom:18px;z-index:40;font-size:10px;color:rgba(120,130,150,.9);background:rgba(255,255,255,.55);
+  border-radius:var(--r-pill);padding:3px 10px;backdrop-filter:blur(6px);}
+@media (max-width:900px){.shell{grid-template-columns:1fr;padding:64px 14px 40px;}.screen-nav{position:static;display:flex;flex-wrap:wrap;gap:4px;}
+.screen-nav .grp{margin:0;display:contents;}.screen-nav .grp>b{display:none;}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
+</style>
+</head>
+<body>
+
+<header class="shell-top">
+  <span class="t"><span class="logo"><svg class="icon sm" viewBox="0 0 24 24" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg></span>MindDump 交互原型</span>
+  <span class="hint">14 屏 · Token 驱动 · 点击左侧切换</span>
+  <button id="info-btn" class="info-btn" title="当前屏的功能与逻辑说明">ℹ 屏说明</button>
+  <span class="sp"></span>
+  <span class="ctl">玻璃 <input id="ga-ctl" type="range" min="0.30" max="1" step="0.01" value="0.78"> <b id="ga-v">0.78</b></span>
+  <span class="ctl">机型
+    <span class="seg"><button id="dv-phone" class="on">直板 390</button><button id="dv-wide">展开 720</button></span>
+  </span>
+  <span class="ctl">底座
+    <span class="seg"><button id="th-auto" class="on">系统</button><button id="th-light">浅</button><button id="th-dark">深</button></span>
+  </span>
+</header>
+
+<div class="shell">
+<nav class="screen-nav" id="nav">
+  <div class="grp"><b>交互一 · 输入泡</b>
+    <a href="#s-bubble-rec" class="on">1 · 录音中</a>
+    <a href="#s-bubble-latch">2 · 锁定持续录音</a>
+    <a href="#s-bubble-kb">3 · 键盘输入模式</a>
+  </div>
+  <div class="grp"><b>交互三 · 胶囊浮层</b>
+    <a href="#s-float">4 · 玻璃浮层</a>
+  </div>
+  <div class="grp"><b>交互二 · 全屏便签</b>
+    <a href="#s-notes-list">5 · 列表（纸面）</a>
+    <a href="#s-notes-detail">6 · 详情 + 录音回放</a>
+  </div>
+  <div class="grp"><b>会议 · GREEN</b>
+    <a href="#s-meeting-rec">7 · 录制中（含 P4 悬停）</a>
+    <a href="#s-meeting-detail">8 · 详情 + AI 总结</a>
+  </div>
+  <div class="grp"><b>SPA · 应用内</b>
+    <a href="#s-home">9 · Home 列表</a>
+    <a href="#s-capture">10 · 快速录入</a>
+    <a href="#s-editor">11 · 编辑器</a>
+    <a href="#s-settings">12 · 设置</a>
+    <a href="#s-trash">13 · 回收站</a>
+  </div>
+  <div class="grp"><b>系统面</b>
+    <a href="#s-system">14 · 健康横幅 + 模型引导</a>
+  </div>
+</nav>
+
+<div class="stage">
+<div class="device" id="device">
+  <div class="viewport">
+    <div class="notch"></div>
+    <div class="statusbar"><span>14:32</span><span class="b">5G <svg class="icon sm" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M15.67 4H14V2h-4v2H8.33C7.6 2 7 2.6 7 3.33v15.33C7 19.4 7.6 20 8.33 20h7.33c.74 0 1.34-.6 1.34-1.33V3.33C17 2.6 16.4 2 15.67 4z" opacity=".9"/></svg> 87%</span></div>
+
+    <!-- ═══ 屏 1 输入泡 · 录音中 ═══ -->
+    <section class="screen" id="s-bubble-rec">
+      <div class="app-bg">
+        <div class="blk" style="top:70px;left:16px;right:60px;height:44px">微信 · 张工：下午评审改到三点了吗</div>
+        <div class="blk" style="top:126px;left:60px;right:16px;height:44px">我：改了，三点大会议室</div>
+        <div class="blk" style="top:192px;left:16px;right:60px;height:44px">张工：排期表发我一下？</div>
+        <div class="blk" style="top:248px;left:60px;right:16px;height:44px">我：稍等，我找找</div>
+      </div>
+      <div style="position:absolute;left:16px;right:16px;bottom:200px;">
+        <div class="glass" style="border-radius:var(--r-bubble);padding:16px 20px;">
+          <div style="display:flex;align-items:center;gap:8px;height:24px;font-size:13px;font-weight:700;">
+            <span class="rec-dot"></span><span style="color:var(--md-red)">录音中 0:12</span>
+            <span class="badge" style="color:var(--md-blue);border:1px solid var(--md-blue);">笔记</span>
+            <span class="hint" style="margin-left:auto">语音优先 · 点文本可打字</span>
+          </div>
+          <div style="font:400 15px/22px var(--sans);margin:10px 0 12px;">今天下午三点 和设计团队对齐新版的胶囊视觉稿…<span style="border-left:2px solid var(--md-accent);animation:pulse 1s infinite;">&nbsp;</span></div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div class="wave" style="height:18px"><i style="animation-delay:0s"></i><i style="animation-delay:.1s"></i><i style="animation-delay:.2s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.4s"></i><i style="animation-delay:.5s"></i><i style="animation-delay:.6s"></i></div>
+            <span class="hint">WaveformView LIVE · 40ms</span>
+            <span style="flex:1"></span>
+            <button class="btn ghost">取消</button>
+            <button class="btn primary">✓ 完成</button>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:12px;align-items:center;">
+            <button class="typechip sel" style="color:var(--md-blue)"><span class="dot" style="background:var(--md-blue)"></span></button>
+            <button class="typechip" style="color:var(--md-red)"><span class="dot" style="background:var(--md-red)"></span></button>
+            <button class="typechip" style="color:var(--md-orange)"><span class="dot" style="background:var(--md-orange)"></span></button>
+            <button class="typechip" style="color:var(--md-yellow)"><span class="dot" style="background:var(--md-yellow)"></span></button>
+            <button class="typechip" style="color:var(--md-green)"><span class="dot" style="background:var(--md-green)"></span></button>
+            <span class="hint" style="margin-left:auto">类型即选 · 沿用上次</span>
+          </div>
+        </div>
+      </div>
+      <span class="note-chip">交互一 · 任意应用上层 · 录音先于 UI</span>
+    </section>
+
+    <!-- ═══ 屏 2 输入泡 · 锁定 ═══ -->
+    <section class="screen" id="s-bubble-latch">
+      <div class="app-bg"><div class="blk" style="top:80px;left:16px;right:16px;height:44px">底层应用保持可见（边走边录）</div></div>
+      <div style="position:absolute;left:16px;right:16px;bottom:210px;">
+        <div class="glass" style="border-radius:var(--r-bubble);padding:16px 20px;border-color:rgba(229,72,77,.5);">
+          <div style="display:flex;align-items:center;gap:8px;height:24px;font-size:13px;font-weight:700;">
+            <span class="rec-dot"></span><span style="color:var(--md-red)">持续录音 1:24</span>
+            <span class="badge" style="color:var(--md-red);border:1px solid var(--md-red);">已锁定 · 松手不停</span>
+          </div>
+          <div style="font:400 15px/22px var(--sans);margin:10px 0 12px;">……路上想到什么直接说，锁屏也持续录，再点一次音量键停止……</div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div class="wave" style="height:18px"><i style="animation-delay:.15s"></i><i style="animation-delay:.05s"></i><i style="animation-delay:.3s"></i><i style="animation-delay:.2s"></i><i style="animation-delay:.45s"></i><i style="animation-delay:.35s"></i></div>
+            <span class="hint">T_latch 触发（长震）· tap 音量键停止</span>
+            <span style="flex:1"></span>
+            <button class="btn ghost">取消本次</button>
+            <button class="btn primary">✓ 完成</button>
+          </div>
+          <div style="display:flex;gap:10px;margin-top:12px;align-items:center;">
+            <button class="typechip" style="color:var(--md-blue)"><span class="dot" style="background:var(--md-blue)"></span></button>
+            <button class="typechip" style="color:var(--md-red)"><span class="dot" style="background:var(--md-red)"></span></button>
+            <button class="typechip" style="color:var(--md-orange)"><span class="dot" style="background:var(--md-orange)"></span></button>
+            <button class="typechip" style="color:var(--md-yellow)"><span class="dot" style="background:var(--md-yellow)"></span></button>
+            <button class="typechip sel" style="color:var(--md-green)"><span class="dot" style="background:var(--md-green)"></span></button>
+            <span class="hint" style="margin-left:auto">D-11 类型即选 · 切 GREEN 升级会议</span>
+          </div>
+        </div>
+      </div>
+      <span class="note-chip">交互一 · LATCHED 态 · 长按 ≥T_latch 进入 · 类型即选（D-11）</span>
+    </section>
+
+    <!-- ═══ 屏 3 输入泡 · 键盘 ═══ -->
+    <section class="screen" id="s-bubble-kb">
+      <div class="app-bg"><div class="blk" style="top:70px;left:16px;right:16px;height:44px">T_kb(220ms) 松手 → 键盘输入模式</div></div>
+      <div style="position:absolute;left:12px;right:12px;bottom:242px;">
+        <div class="glass" style="border-radius:var(--r-bubble);padding:12px 14px 14px;">
+          <div style="display:flex;align-items:center;gap:2px;padding-bottom:8px;border-bottom:1px solid var(--line);">
+            <button class="icon-btn" style="width:34px;height:34px;" aria-label="撤销"><svg class="icon sm" viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></button>
+            <button class="icon-btn" style="width:34px;height:34px;" aria-label="重做"><svg class="icon sm" viewBox="0 0 24 24"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.06-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg></button>
+            <span style="width:1px;height:16px;background:var(--line-strong);margin:0 2px;"></span>
+            <button class="icon-btn" style="width:34px;height:34px;" aria-label="加粗"><svg class="icon sm" viewBox="0 0 24 24"><path d="M15.6 10.79c.97-.67 1.65-1.77 1.65-2.79 0-2.26-1.75-4-4-4H7v14h6.85c2.16 0 3.9-1.72 3.9-3.9 0-1.62-.94-2.96-2.15-3.31zM10 6.5h3c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-3v-3zm3.5 9H10v-3h3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5z"/></svg></button>
+            <button class="icon-btn" style="width:34px;height:34px;" aria-label="清单"><svg class="icon sm" viewBox="0 0 24 24"><path d="M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.68-1.5 1.5s.68 1.5 1.5 1.5 1.5-.68 1.5-1.5-.67-1.5-1.5-1.5zM7 19h14v-2H7v2zm0-6h14v-2H7v2zm0-8v2h14V5H7z"/></svg></button>
+            <button class="icon-btn" style="width:34px;height:34px;color:var(--md-orange);" aria-label="待办行"><svg class="icon sm" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></button>
+            <span style="width:1px;height:16px;background:var(--line-strong);margin:0 2px;"></span>
+            <button class="icon-btn" style="width:34px;height:34px;" aria-label="插入图片"><svg class="icon sm" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg></button>
+            <button class="icon-btn" style="width:34px;height:34px;" aria-label="拍照"><svg class="icon sm" viewBox="0 0 24 24"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/></svg></button>
+            <span class="hint" style="margin-left:auto">vditor · 泡即编辑器（D-12）</span>
+          </div>
+          <div style="font:400 15px/22px var(--sans);margin:10px 0 6px;">今天下午三点 和设计团队对齐新版胶囊视觉稿，重点过这几点——<span style="border-left:2px solid var(--md-accent);animation:pulse 1s infinite;">&nbsp;</span></div>
+          <div style="border-radius:10px;overflow:hidden;border:1px solid rgba(128,132,140,.3);width:132px;margin:2px 0 8px;">
+            <div style="height:58px;background:linear-gradient(135deg,#8fb3d9,#c9a8d8);display:flex;align-items:center;justify-content:center;">
+              <svg class="icon sm" viewBox="0 0 24 24" style="color:rgba(255,255,255,.85)"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+            </div>
+            <div style="font-size:9px;color:var(--fg3);padding:2px 8px;background:rgba(255,255,255,.4);">内联图片 · 拍照直录</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;font-size:14px;margin-bottom:10px;">
+            <input type="checkbox" style="width:16px;height:16px;accent-color:var(--md-orange);">
+            <span>会前更新排期表给老板</span>
+            <span class="hint">- [ ] 任务行直录</span>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;">
+            <button class="typechip sel" style="color:var(--md-blue)"><span class="dot" style="background:var(--md-blue)"></span></button>
+            <button class="typechip" style="color:var(--md-orange)"><span class="dot" style="background:var(--md-orange)"></span></button>
+            <button class="typechip" style="color:var(--md-yellow)"><span class="dot" style="background:var(--md-yellow)"></span></button>
+            <button class="typechip" style="color:var(--md-green)"><span class="dot" style="background:var(--md-green)"></span></button>
+            <button class="typechip" style="color:var(--md-red)"><span class="dot" style="background:var(--md-red)"></span></button>
+            <span class="hint" style="margin-left:auto">D-11 类型即选</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <button class="audio-pill" style="background:rgba(10,132,255,.12);border-color:rgba(10,132,255,.35);">
+              <svg class="icon sm" viewBox="0 0 24 24" fill="var(--md-blue)"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
+              切语音</button>
+            <span class="hint">长文多行 · 超 6 行泡增高内滚</span>
+            <span style="flex:1"></span>
+            <button class="btn primary">发送 →</button>
+          </div>
+        </div>
+      </div>
+      <div class="ime">
+        <div class="krow"><span class="key">Q</span><span class="key">W</span><span class="key">E</span><span class="key">R</span><span class="key">T</span><span class="key">Y</span><span class="key">U</span><span class="key">I</span><span class="key">O</span><span class="key">P</span></div>
+        <div class="krow"><span class="key">A</span><span class="key">S</span><span class="key">D</span><span class="key">F</span><span class="key">G</span><span class="key">H</span><span class="key">J</span><span class="key">K</span><span class="key">L</span></div>
+        <div class="krow"><span class="key w2">⇧</span><span class="key">Z</span><span class="key">X</span><span class="key">C</span><span class="key">V</span><span class="key">B</span><span class="key">N</span><span class="key">M</span><span class="key">⌫</span></div>
+        <div class="krow"><span class="key">123</span><span class="key space">空格</span><span class="key w2">换行</span></div>
+      </div>
+      <span class="note-chip">交互一 · 键盘泡 = vditor 编辑器（D-12）· 类型即选（D-11）· 切语音混合追加（N5）</span>
+    </section>
+
+    <!-- ═══ 屏 4 胶囊浮层 ═══ -->
+    <section class="screen" id="s-float">
+      <div class="app-bg">
+        <div class="blk" style="top:70px;left:16px;right:150px;height:44px">底层应用 · 可见可操作（边聊边翻）</div>
+        <div class="blk" style="top:126px;left:16px;right:150px;height:120px"></div>
+        <div class="blk" style="top:258px;left:16px;right:150px;height:44px"></div>
+      </div>
+      <div class="edge-handle" style="top:38%;" onclick="showScreen('s-notes-list')" title="原型内：轻点=浮层(本屏) · 上滑=便签">
+        <span class="grip"></span><span class="cnt">12</span>
+      </div>
+      <div class="glass" style="position:absolute;top:36px;bottom:14px;right:8px;width:250px;border-radius:var(--r-sheet);display:flex;flex-direction:column;overflow:hidden;">
+        <div style="padding:12px 14px 8px;border-bottom:1px solid var(--line);">
+          <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;"><span style="color:var(--fg3);font-weight:400;font-size:11px;">‖</span>胶囊 12 条 · 全部</div>
+          <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+            <button class="filterchip sel" style="min-height:32px;padding:0 12px;font-size:12px;"><span class="dot" style="background:var(--md-blue)"></span>全部</button>
+            <button class="filterchip" style="min-height:32px;padding:0 12px;font-size:12px;"><span class="dot" style="background:var(--md-red)"></span>重要</button>
+            <button class="filterchip" style="min-height:32px;padding:0 12px;font-size:12px;"><span class="dot" style="background:var(--md-orange)"></span>待办</button>
+            <button class="filterchip" style="min-height:32px;padding:0 12px;font-size:12px;"><span class="dot" style="background:var(--md-green)"></span>会议</button>
+          </div>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px;">
+          <div class="capsule-row glass" style="--c:var(--md-blue);box-shadow:none;"><span class="ring"></span><span class="tx">和 A 确认：胶囊列表做半宽模式</span><span class="tm">14:32</span></div>
+          <div class="capsule-row glass" style="--c:var(--md-orange);box-shadow:none;border-color:rgba(255,159,10,.0);">
+            <span class="ring"></span><span class="tx">☑ 周五采购清单 <b style="color:var(--md-orange)">1/3</b></span><span class="tm">12:40</span>
+          </div>
+          <div style="position:relative;">
+            <div class="capsule-row glass" style="--c:var(--md-green);box-shadow:none;transform:translateX(-72px);">
+              <span class="ring"></span><span class="tx">📋 设计评审会 · AI 总结</span><span class="tm">14:20</span>
+            </div>
+            <div style="position:absolute;right:0;top:0;bottom:0;display:flex;gap:6px;">
+              <button class="btn ghost" style="min-height:36px;padding:0 12px;font-size:12px;background:var(--md-accent);color:#fff;">置顶</button>
+              <button class="btn ghost" style="min-height:36px;padding:0 12px;font-size:12px;background:var(--md-red);color:#fff;">删除</button>
+            </div>
+          </div>
+          <span class="hint" style="padding-left:6px;">↑ 左滑露出 置顶/删除（56dp · 删除 5s 可撤销）</span>
+          <div class="capsule-row glass" style="--c:var(--md-yellow);box-shadow:none;"><span class="ring"></span><span class="tx">锁屏按音量键就能记东西…</span><span class="tm">13:05</span></div>
+          <div class="capsule-row glass" style="--c:var(--md-blue);box-shadow:none;"><span class="ring"></span><span class="tx">和 A 确认方案 · 含录音 0:42</span><span class="tm">昨天</span></div>
+          <div class="capsule-row glass" style="--c:var(--md-red);box-shadow:none;"><span class="ring"></span><span class="tx">下午 3 点评审会别迟到</span><span class="tm">09:30</span></div>
+        </div>
+        <div style="padding:8px 10px;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;">
+          <span class="rec-dot"></span><span style="font-size:11.5px;">正在录音 · 泡已缩迷你条</span>
+          <button class="btn destructive" style="margin-left:auto;min-height:30px;padding:0 12px;font-size:12px;">停止</button>
+        </div>
+      </div>
+      <span class="note-chip">交互三 · 把手轻点/侧滑 · 玻璃面板 右 64%（展开 320dp）</span>
+    </section>
+
+    <!-- ═══ 屏 5 全屏便签 · 列表 ═══ -->
+    <section class="screen" id="s-notes-list" style="background:var(--paper);color:var(--ink);">
+      <div style="position:absolute;inset:0;overflow-y:auto;padding:40px 18px 84px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <span style="font:700 20px/26px var(--sans);">今天 · 5月13日 周三</span>
+          <span class="hint">全部胶囊 →</span>
+        </div>
+        <div class="paper-card" style="margin-bottom:10px;">
+          <h5>和 A 确认胶囊列表方案</h5>
+          <div class="paper-check done"><input type="checkbox" checked><span>半宽模式做默认，左侧保留原应用</span></div>
+          <div class="paper-check"><input type="checkbox"><span>确认半宽宽度 55%</span></div>
+          <div class="paper-check"><input type="checkbox"><span>找小王对交互稿排期</span></div>
+          <div class="meta"><span>🔵 笔记 · 14:32</span></div>
+        </div>
+        <div class="paper-card" style="margin-bottom:10px;">
+          <h5>设计评审会 · AI 总结</h5>
+          <div style="font-size:13px;line-height:22px;">决议：评审时间定在今天 15:00…</div>
+          <div class="meta"><span>🟢 会议 · 2 行动项</span><span class="marker-chip">✦ 已总结</span></div>
+        </div>
+        <div class="paper-card ruled" style="margin-bottom:10px;">
+          <div>周五采购：买牛奶、鸡蛋，预约周六牙医</div>
+          <div class="meta"><span style="color:var(--md-orange)">🟠 待办 1/3 · 12:40</span></div>
+        </div>
+        <div class="paper-card ruled" style="margin-bottom:10px;">
+          <div>锁屏按音量键就能记东西，这个形态和闪念胶囊一模一样…</div>
+          <div class="meta"><span>🟡 灵感 · 昨天 13:05</span></div>
+        </div>
+      </div>
+      <div class="glass" style="position:absolute;left:16px;right:16px;bottom:14px;border-radius:var(--r-pill);padding:12px 18px;display:flex;align-items:center;gap:10px;">
+        <span class="rec-dot" style="background:var(--md-orange);"></span>
+        <span style="font-size:13px;font-weight:600;">按住说话</span>
+        <span class="hint">语音会话复用 M02 · 上滑加载昨日</span>
+        <svg class="icon sm" style="margin-left:auto;color:var(--fg3)" viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+      </div>
+      <div class="edge-handle" style="top:38%;opacity:.9;" onclick="showScreen('s-notes-detail')" title="上滑进入本屏（原型内点击进详情）"><span class="grip"></span><span class="cnt">12</span></div>
+      <span class="note-chip">交互二 · 纸面近不透明（不接玻璃滑块 R-07）· 锁屏不可唤起</span>
+    </section>
+
+    <!-- ═══ 屏 6 全屏便签 · 详情 ═══ -->
+    <section class="screen" id="s-notes-detail" style="background:var(--paper);color:var(--ink);">
+      <div style="position:absolute;inset:0;overflow-y:auto;padding:40px 18px 96px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+          <button class="btn ghost" style="color:var(--ink);min-height:32px;padding:0 10px;">‹ 返回</button>
+          <span class="badge" style="color:var(--md-blue);border:1px solid var(--md-blue);">🔵 笔记</span>
+          <span class="hint">今天 14:32</span>
+          <span style="flex:1"></span><span class="hint">📌 ⋯</span>
+        </div>
+        <div class="paper-card ruled" style="margin-bottom:12px;">
+          <div>和 A 确认胶囊列表方案</div>
+          <div>半宽模式做默认，左侧保留原应用；</div>
+          <div>确认半宽宽度 55%</div>
+          <div>找小王对交互稿排期</div>
+        </div>
+        <div class="paper-card" style="margin-bottom:12px;">
+          <button class="audio-pill">
+            <svg class="icon sm" viewBox="0 0 24 24" fill="var(--md-orange)"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
+            录音 0:42 · 点按回放</button>
+          <div class="playbar" style="margin-top:12px;">
+            <svg class="icon sm" style="color:var(--ink)" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <div class="wave play" style="height:24px;--pb:#9AA0AB;">
+              <i class="done" style="height:30%"></i><i class="done" style="height:55%"></i><i class="done" style="height:80%"></i><i class="done" style="height:100%"></i><i class="done" style="height:65%"></i><i class="done" style="height:40%"></i><i style="height:70%"></i><i style="height:45%"></i><i style="height:90%"></i><i style="height:35%"></i><i style="height:60%"></i><i style="height:25%"></i>
+            </div>
+            <span class="hint">0:17 / 0:42</span>
+          </div>
+          <div class="meta">WaveformView PLAYBACK · 已播 accent · 未播 fg2@35% · 点击柱区 seek</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn primary" style="flex:1;">应用内编辑</button>
+          <button class="btn ghost" style="color:var(--ink);border:1px solid var(--line-strong);">分享</button>
+          <button class="btn destructive">删除</button>
+        </div>
+      </div>
+      <span class="note-chip">交互二 · 详情 · 底部轻操作条 · P3 双栏 右栏常驻</span>
+    </section>
+
+    <!-- ═══ 屏 7 会议 · 录制中 ═══ -->
+    <section class="screen" id="s-meeting-rec" style="background:var(--canvas);">
+      <div class="fgs-bar glass">
+        <span class="rec-dot"></span><b>会议录制中</b><b id="mtimer">12:40</b>
+        <span class="hint">FGS(microphone) · 常驻通知=计时+结束</span>
+        <button class="btn destructive" style="margin-left:auto;min-height:28px;padding:0 12px;font-size:11px;">结束</button>
+      </div>
+      <div class="hover-split" id="hover-split" style="display:none;">
+        <div class="pane upper">
+          <div style="padding:12px 16px;text-align:center;">
+            <div style="font:700 16px/22px var(--sans);color:var(--md-red);">● 会议录制中 <span id="mtimer2">12:40</span></div>
+            <div class="wave" style="height:64px;justify-content:center;margin:10px 0;--wc:var(--md-green);">
+              <i style="animation-delay:0s;height:40px"></i><i style="animation-delay:.1s;height:56px"></i><i style="animation-delay:.2s;height:30px"></i><i style="animation-delay:.3s;height:60px"></i><i style="animation-delay:.4s;height:44px"></i><i style="animation-delay:.5s;height:52px"></i><i style="animation-delay:.6s;height:36px"></i><i style="animation-delay:.7s;height:58px"></i>
+            </div>
+            <div class="hint">上屏=数据区（限宽 640dp 居中）· LIVE 大波形 64dp</div>
+          </div>
+          <div class="transcript" style="max-height:220px;">
+            <div class="tseg"><div class="sp">发言人 A · 12:31</div>评审时间定在今天下午三点，地点大会议室</div>
+            <div class="tseg"><div class="sp">发言人 B · 12:33</div>胶囊列表采用半宽模式作为默认形态</div>
+          </div>
+        </div>
+        <div class="hinge"><span>铰链 · 上 16dp / 下 24dp 安全留白</span></div>
+        <div class="pane lower">
+          <div style="display:flex;gap:14px;">
+            <button class="bigbtn stop"><svg class="icon sm" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>停止</button>
+            <button class="bigbtn"><svg class="icon sm" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>暂停</button>
+            <button class="bigbtn" onclick="addMarker()">📌 标记时间点</button>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="typechip sel" style="color:var(--md-green)"><span class="dot" style="background:var(--md-green)"></span></button>
+            <button class="typechip" style="color:var(--md-blue)"><span class="dot" style="background:var(--md-blue)"></span></button>
+            <button class="typechip" style="color:var(--md-orange)"><span class="dot" style="background:var(--md-orange)"></span></button>
+          </div>
+          <span class="hint">下屏=控制区 · 按钮 ≥56dp 平放盲操（Q8：锁定由手势触发不放按钮）</span>
+        </div>
+      </div>
+      <div id="meeting-normal" style="position:absolute;inset:76px 0 0 0;display:flex;flex-direction:column;">
+        <div style="display:flex;align-items:center;gap:10px;padding:0 16px;">
+          <button class="btn primary" id="p4-btn" style="min-height:32px;font-size:12px;padding:0 14px;">⇄ 查看 P4 悬停形态</button>
+          <span class="hint">VAD 分段 · 4h 硬上限（N4）</span>
+          <button class="btn ghost" style="margin-left:auto;min-height:32px;padding:0 12px;font-size:12px;color:var(--md-orange);" onclick="addMarker()">📌 标记</button>
+        </div>
+        <div class="wave" style="height:36px;padding:8px 16px;--wc:var(--md-green);">
+          <i style="animation-delay:0s"></i><i style="animation-delay:.12s"></i><i style="animation-delay:.24s"></i><i style="animation-delay:.36s"></i><i style="animation-delay:.48s"></i><i style="animation-delay:.6s"></i><i style="animation-delay:.72s"></i><i style="animation-delay:.84s"></i><i style="animation-delay:.96s"></i>
+        </div>
+        <div class="transcript" style="flex:1;">
+          <div class="tseg"><div class="sp">发言人 A · 12:31</div>评审时间定在今天下午三点，地点大会议室</div>
+          <div class="tseg"><div class="sp">发言人 B · 12:33</div>胶囊列表采用半宽模式作为默认形态</div>
+          <div class="tseg"><div class="sp">发言人 A · 12:36</div>排期表周三初版给老板，小王出交互稿<span class="marker-chip" style="margin-left:6px;">📌 12:36</span></div>
+          <div class="tseg"><div class="sp">发言人 C · 12:38</div>我这边把排期同步给开发组</div>
+        </div>
+        <div style="padding:10px 16px 16px;">
+          <span class="hint">转写 100% 离线（SenseVoice 逐段定稿）· 出网仅「✦ AI 总结」且逐条确认</span>
+        </div>
+      </div>
+      <span class="note-chip">会议 · 录制中 · GREEN 长录音 · 点「P4」切换悬停形态</span>
+    </section>
+
+    <!-- ═══ 屏 8 会议 · 详情 + AI ═══ -->
+    <section class="screen" id="s-meeting-detail">
+      <div class="spa">
+        <div class="spa-top"><span class="tt">🟢 设计评审会 · 详情</span><span class="hint">今天 14:20 · 32 分钟</span></div>
+        <div style="flex:1;overflow-y:auto;padding:0 16px 20px;">
+          <div class="paper-card" style="margin-bottom:12px;">
+            <h5>转写原文（话轮分段 · 发言人可改）</h5>
+            <div style="font-size:13px;line-height:22px;">
+              <b style="color:var(--md-green)">A</b> 评审时间定在今天下午三点…<br>
+              <b style="color:var(--md-green)">B</b> 胶囊列表采用半宽模式…<br>
+              <b style="color:var(--md-green)">A</b> 排期表周三初版…<span class="marker-chip">📌</span>
+            </div>
+            <div class="playbar" style="margin-top:10px;">
+              <svg class="icon sm" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              <div class="wave play" style="height:20px;"><i class="done" style="height:40%"></i><i class="done" style="height:70%"></i><i class="done" style="height:50%"></i><i style="height:85%"></i><i style="height:35%"></i><i style="height:60%"></i></div>
+              <span class="hint">8:12 / 32:04</span>
+            </div>
+          </div>
+          <div class="ai-card">
+            <div class="hd"><svg class="icon sm" viewBox="0 0 24 24"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>AI 总结 <span style="font-weight:400;color:var(--fg3)">gpt-4o-mini · 3.2k 字</span>
+              <button class="btn ghost" style="margin-left:auto;min-height:26px;padding:0 10px;font-size:11px;">↻ 重新总结</button></div>
+            <div class="sec">要点</div>
+            <ul><li>评审时间定在今天 15:00，地点大会议室</li><li>胶囊列表采用半宽模式为默认形态</li></ul>
+            <div class="sec">决议</div>
+            <ul><li>半宽宽度待确认（55% 候选）</li></ul>
+            <div class="sec">行动项（勾选转待办胶囊）</div>
+            <ul style="list-style:none;margin-left:0;">
+              <li><label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" checked style="accent-color:var(--md-orange)" > <s style="opacity:.5">小王：周四前出新版交互稿</s></label></li>
+              <li><label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" style="accent-color:var(--md-orange)"> 阿明：把排期同步给开发组</label></li>
+            </ul>
+            <div style="margin-top:10px;display:flex;gap:8px;">
+              <button class="btn primary" style="min-height:32px;font-size:13px;">行动项 → 待办胶囊</button>
+              <span class="hint" style="align-self:center;">relatedId 互链（P3 生长）</span>
+            </div>
+          </div>
+          <div class="hint" style="margin-top:10px;">唯一出网动作：生成时弹窗确认上传字符数 · 无 Key/无网仅此功能不可用</div>
+        </div>
+      </div>
+      <span class="note-chip">会议 · 详情 · M08 · 转写/总结/行动项 三块</span>
+    </section>
+
+    <!-- ═══ 屏 9 SPA Home ═══ -->
+    <section class="screen" id="s-home">
+      <div class="spa">
+        <div class="spa-top">
+          <span class="tt">MindDump</span>
+          <span class="acts">
+            <button class="icon-btn" onclick="showScreen('s-trash')" aria-label="回收站"><svg class="icon" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></button>
+            <button class="icon-btn" onclick="showScreen('s-settings')" aria-label="设置"><svg class="icon" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></button>
+          </span>
+        </div>
+        <div class="searchbar">
+          <svg class="icon sm" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+          <input id="q" type="search" placeholder="搜索胶囊…" aria-label="搜索胶囊">
+        </div>
+        <div class="chiprow" id="home-chips">
+          <button class="filterchip sel" data-t="ALL"><span class="dot" style="background:var(--md-blue)"></span>全部</button>
+          <button class="filterchip" data-t="RED"><span class="dot" style="background:var(--md-red)"></span>重要</button>
+          <button class="filterchip" data-t="ORANGE"><span class="dot" style="background:var(--md-orange)"></span>待办</button>
+          <button class="filterchip" data-t="YELLOW"><span class="dot" style="background:var(--md-yellow)"></span>灵感</button>
+          <button class="filterchip" data-t="GREEN"><span class="dot" style="background:var(--md-green)"></span>会议</button>
+          <button class="filterchip" data-t="BLUE"><span class="dot" style="background:var(--md-blue)"></span>笔记</button>
+        </div>
+        <div class="list" id="home-list"></div>
+        <button class="fab" onclick="showScreen('s-capture')" aria-label="新建胶囊"><svg class="icon" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button>
+      </div>
+    </section>
+
+    <!-- ═══ 屏 10 SPA Capture ═══ -->
+    <section class="screen" id="s-capture">
+      <div class="spa">
+        <div class="spa-top">
+          <button class="icon-btn" onclick="showScreen('s-home')" aria-label="返回"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
+          <span class="hint">键盘优先（FAB 入口）· 类型沿用上次</span>
+        </div>
+        <div style="padding:10px 16px;">
+          <div class="glass" style="border-radius:var(--r-bubble);padding:16px 18px;">
+            <div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;">
+              <button class="typechip sel" style="color:var(--md-blue)"><span class="dot" style="background:var(--md-blue)"></span></button>
+              <button class="typechip" style="color:var(--md-orange)"><span class="dot" style="background:var(--md-orange)"></span></button>
+              <button class="typechip" style="color:var(--md-yellow)"><span class="dot" style="background:var(--md-yellow)"></span></button>
+              <button class="typechip" style="color:var(--md-green)"><span class="dot" style="background:var(--md-green)"></span></button>
+              <button class="typechip" style="color:var(--md-red)"><span class="dot" style="background:var(--md-red)"></span></button>
+            </div>
+            <textarea id="cap-input" rows="3" placeholder="长文直录 · - [ ] 待办行 · 拍照/插图（vditor 通用编辑器）" style="width:100%;border:none;background:none;outline:none;resize:none;font:400 15px/22px var(--sans);color:var(--fg);"></textarea>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">
+              <button class="audio-pill" onclick="showScreen('s-bubble-rec')">
+                <svg class="icon sm" viewBox="0 0 24 24" fill="var(--md-blue)"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
+                切语音</button>
+              <span style="flex:1"></span>
+              <button class="btn primary" onclick="captureSave()">保存</button>
+            </div>
+          </div>
+          <div class="hint" style="margin:10px 6px;">保存 = 胶囊「长出来」动效 ≤400ms → 返回 Home（连续录入可留本页）</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 屏 11 SPA Editor ═══ -->
+    <section class="screen" id="s-editor">
+      <div class="spa">
+        <div style="display:flex;align-items:center;gap:2px;padding:36px 10px 8px;border-bottom:1px solid var(--line);">
+          <button class="icon-btn" onclick="showScreen('s-home')" aria-label="返回"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
+          <button class="icon-btn" aria-label="撤销"><svg class="icon" viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg></button>
+          <button class="icon-btn" aria-label="重做"><svg class="icon" viewBox="0 0 24 24"><path d="M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.06-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z"/></svg></button>
+          <span style="width:1px;height:20px;background:var(--line-strong);margin:0 4px;"></span>
+          <button class="icon-btn" aria-label="加粗"><svg class="icon" viewBox="0 0 24 24"><path d="M15.6 10.79c.97-.67 1.65-1.77 1.65-2.79 0-2.26-1.75-4-4-4H7v14h6.85c2.16 0 3.9-1.72 3.9-3.9 0-1.62-.94-2.96-2.15-3.31zM10 6.5h3c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-3v-3zm3.5 9H10v-3h3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5z"/></svg></button>
+          <button class="icon-btn" aria-label="列表"><svg class="icon" viewBox="0 0 24 24"><path d="M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.68-1.5 1.5s.68 1.5 1.5 1.5 1.5-.68 1.5-1.5-.67-1.5-1.5-1.5zM7 19h14v-2H7v2zm0-6h14v-2H7v2zm0-8v2h14V5H7z"/></svg></button>
+          <button class="icon-btn" aria-label="待办清单"><svg class="icon" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></button>
+          <span style="flex:1"></span>
+          <button class="icon-btn" aria-label="插入图片"><svg class="icon" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg></button>
+          <button class="btn primary" style="min-height:32px;padding:0 14px;font-size:13px;" onclick="showScreen('s-home')">完成</button>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:12px 16px 30px;">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+            <span class="badge" style="color:var(--md-orange);border:1px solid var(--md-orange);">🟠 待办</span>
+            <span class="hint">vditor（思源）· 图片正文<b>内联</b>渲染，不在下方托盘 · 自动保存 2s 防抖</span>
+          </div>
+          <div class="paper-card ruled" style="margin-bottom:12px;">
+            <div>周五采购清单</div>
+            <div>记得顺便取快递，超市在小红家那边</div>
+            <div style="margin:8px 0 4px;border-radius:10px;overflow:hidden;border:1px solid rgba(128,132,140,.25);">
+              <div style="height:118px;background:linear-gradient(135deg,#8fb3d9,#c9a8d8);display:flex;align-items:center;justify-content:center;">
+                <svg class="icon" viewBox="0 0 24 24" style="width:30px;height:30px;color:rgba(255,255,255,.85)"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+              </div>
+              <div style="padding:4px 10px;font-size:10px;color:var(--fg3);background:rgba(255,255,255,.4);">内联图片 · ![](/media/xx.jpg) · 插入/粘贴即上传 AttachmentStore → 同源 URL 即时显示</div>
+            </div>
+            <div style="margin:4px 0 2px;display:inline-block;">
+              <span class="audio-pill">
+                <svg class="icon sm" viewBox="0 0 24 24" fill="var(--md-orange)"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
+                录音 0:42</span>
+              <span class="hint" style="margin-left:6px;">AudioPill 内联块</span>
+            </div>
+          </div>
+          <div class="paper-card" style="margin-bottom:12px;">
+            <h5>待办（仅 ORANGE 可挂 · 非图片托盘）</h5>
+            <div class="paper-check done"><input type="checkbox" checked><span>买牛奶、鸡蛋</span></div>
+            <div class="paper-check"><input type="checkbox"><span>预约周六牙医</span></div>
+            <div class="paper-check"><input type="checkbox"><span>取快递</span></div>
+            <div class="meta">拖拽排序 = pointer 握把方案（HTML5 draggable 触屏失效 TD-2 已替代）</div>
+          </div>
+          <div class="hint" style="margin:0 4px;">设计更新 D-09：AttachmentTray 图片缩略图托盘移除（现状 on:remove 空实现死按钮 + vditor 无上传接线，内联方案一并消除）</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 屏 12 SPA Settings ═══ -->
+    <section class="screen" id="s-settings">
+      <div class="spa">
+        <div class="spa-top">
+          <button class="icon-btn" onclick="showScreen('s-home')" aria-label="返回"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
+          <span class="tt" style="font-size:16px;">设置</span><span style="flex:1"></span>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:0 16px 30px;">
+          <div class="card" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;margin-bottom:12px;">
+            <h4 style="margin:0 0 10px;">快捷触发</h4>
+            <label style="display:flex;align-items:center;gap:10px;font-size:13.5px;margin-bottom:8px;"><input type="checkbox" checked style="accent-color:var(--md-accent);width:18px;height:18px;"> 音量键触发（键位：下键）</label>
+            <div style="font-size:12px;color:var(--fg3);margin:8px 0 2px;">键盘模式阈值 T_kb · <b id="tkb-v">220ms</b></div>
+            <input type="range" min="150" max="400" step="10" value="220" style="width:100%;min-height:44px;" oninput="document.getElementById('tkb-v').textContent=this.value+'ms'">
+            <div style="font-size:12px;color:var(--fg3);margin:8px 0 2px;">触发录音阈值 T_trigger · <b id="ttr-v">650ms</b></div>
+            <input type="range" min="50" max="2000" step="50" value="650" style="width:100%;min-height:44px;" oninput="document.getElementById('ttr-v').textContent=this.value+'ms'">
+            <div style="font-size:12px;color:var(--fg3);margin:8px 0 2px;">锁定持续录音 T_latch · <b id="tl-v">关</b></div>
+            <input type="range" min="0" max="3000" step="100" value="0" style="width:100%;min-height:44px;" oninput="document.getElementById('tl-v').textContent=this.value==0?'关':this.value+'ms'">
+          </div>
+          <div class="card" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;margin-bottom:12px;">
+            <h4 style="margin:0 0 10px;">外观</h4>
+            <div style="font-size:12px;color:var(--fg3);margin-bottom:2px;">玻璃透明度（全局实时 · 文字恒 100%）· <b id="s-ga">0.78</b></div>
+            <input type="range" min="0.30" max="1" step="0.01" value="0.78" style="width:100%;min-height:44px;" oninput="setGlass(this.value)">
+            <div class="glass" style="border-radius:12px;padding:10px 12px;font-size:12.5px;margin-top:8px;">预览：玻璃面随滑块实时变化</div>
+            <div style="display:flex;gap:8px;margin-top:10px;align-items:center;font-size:13px;">主题
+              <span class="seg" style="margin-left:auto;"><button class="on">跟随系统</button><button>浅色</button><button>深色</button></span></div>
+            <div style="display:flex;gap:8px;margin-top:10px;align-items:center;font-size:13px;">默认类型
+              <button class="typechip sel" style="color:var(--md-blue);width:28px;height:28px;margin-left:auto;"><span class="dot" style="width:18px;height:18px;background:var(--md-blue)"></span></button>
+              <button class="typechip" style="color:var(--md-orange);width:28px;height:28px;"><span class="dot" style="width:18px;height:18px;background:var(--md-orange)"></span></button>
+              <button class="typechip" style="color:var(--md-green);width:28px;height:28px;"><span class="dot" style="width:18px;height:18px;background:var(--md-green)"></span></button>
+            </div>
+          </div>
+          <div class="card" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;margin-bottom:12px;">
+            <h4 style="margin:0 0 10px;">语音识别</h4>
+            <div style="display:flex;align-items:center;gap:8px;font-size:13px;"><span class="tag ok">流式模型 · 已内置</span><span class="tag part">SenseVoice 239MB · 待下载</span></div>
+            <div style="margin-top:8px;"><button class="btn primary" style="min-height:32px;font-size:12.5px;padding:0 14px;" onclick="showScreen('s-system')">下载管理（Wi-Fi 引导）</button></div>
+          </div>
+          <div class="card" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;">
+            <h4 style="margin:0 0 10px;">权限状态</h4>
+            <div style="display:grid;gap:8px;font-size:13px;">
+              <div style="display:flex;align-items:center;gap:8px;"><span class="tag ok">已开启</span> 无障碍服务（音量键+把手） <span class="hint" style="margin-left:auto;">仅监听按键，不读屏幕</span></div>
+              <div style="display:flex;align-items:center;gap:8px;"><span class="tag ok">已授权</span> 麦克风</div>
+              <div style="display:flex;align-items:center;gap:8px;"><span class="tag ok">已授权</span> 通知</div>
+              <div style="display:flex;align-items:center;gap:8px;"><span class="tag part">未授权</span> 精确闹钟（提醒将不精确） <button class="btn ghost" style="min-height:28px;padding:0 10px;font-size:12px;margin-left:auto;">去开启</button></div>
+              <div style="display:flex;align-items:center;gap:8px;"><span class="tag na">引导</span> 厂商自启动（保活） <button class="btn ghost" style="min-height:28px;padding:0 10px;font-size:12px;margin-left:auto;">去设置</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 屏 13 SPA Trash ═══ -->
+    <section class="screen" id="s-trash">
+      <div class="spa">
+        <div class="spa-top">
+          <button class="icon-btn" onclick="showScreen('s-home')" aria-label="返回"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
+          <span class="tt" style="font-size:16px;">回收站</span><span class="hint">保留 30 天后自动清理（N3）</span>
+        </div>
+        <div class="list">
+          <div class="date-h">今天</div>
+          <div class="capsule-card" style="--c:var(--md-yellow);">
+            <span class="stripe"></span>
+            <div class="ti">锁屏按音量键就能记东西…</div>
+            <div class="mt"><span>删除于 10:12</span><span style="flex:1"></span>
+              <button class="btn ghost" style="min-height:30px;padding:0 12px;font-size:12px;">恢复</button>
+              <button class="btn destructive" style="min-height:30px;padding:0 12px;font-size:12px;" onclick="confirmPurge()">彻底删除</button></div>
+          </div>
+          <div class="capsule-card" style="--c:var(--md-red);">
+            <span class="stripe"></span>
+            <div class="ti">下午 3 点评审会别迟到（旧）</div>
+            <div class="mt"><span>删除于 09:44</span><span style="flex:1"></span>
+              <button class="btn ghost" style="min-height:30px;padding:0 12px;font-size:12px;">恢复</button>
+              <button class="btn destructive" style="min-height:30px;padding:0 12px;font-size:12px;" onclick="confirmPurge()">彻底删除</button></div>
+          </div>
+          <div class="hint" style="margin-top:8px;">彻底删除 = 级联待办/附件/提醒 + 附件文件清理，不可恢复 → 必须二次确认（TR-2）</div>
+        </div>
+        <div class="sheet-mask" id="purge-mask" onclick="if(event.target===this)this.classList.remove('show')">
+          <div class="sheet">
+            <h4 style="margin:0 0 6px;font-size:15px;">彻底删除这条胶囊？</h4>
+            <p style="font-size:13px;margin-bottom:14px;">将永久删除正文、待办、附件与录音，<b>不可恢复</b>。</p>
+            <div style="display:flex;gap:10px;justify-content:flex-end;">
+              <button class="btn ghost" onclick="document.getElementById('purge-mask').classList.remove('show')">取消</button>
+              <button class="btn destructive" onclick="purgeDone()">彻底删除</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 屏 14 系统面 ═══ -->
+    <section class="screen" id="s-system">
+      <div class="spa">
+        <div class="spa-top"><span class="tt" style="font-size:16px;">系统健康</span><span class="hint">M15 · 每开机周期每状态一次</span></div>
+        <div style="padding:0 16px;">
+          <div class="banner" style="position:static;margin-bottom:12px;border:1px solid rgba(255,159,10,.4);background:rgba(255,159,10,.12);">
+            <svg class="icon sm" style="color:var(--md-orange)" viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+            <span><b>无障碍服务已被系统关闭</b> —— 音量键手势与把手不可用</span>
+            <button class="btn ghost" style="min-height:28px;padding:0 12px;font-size:12px;margin-left:auto;">去修复</button>
+          </div>
+          <div class="card" style="background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card);padding:16px;">
+            <h4 style="margin:0 0 8px;">SenseVoice 语音模型 · 首启下载</h4>
+            <div style="font-size:12.5px;color:var(--fg2);margin-bottom:10px;">239MB · 仅 Wi-Fi 下载 · sha256 校验 · 断点续传；未下载时：流式模型兜底定稿（Q5）</div>
+            <div style="height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin-bottom:8px;">
+              <div style="width:64%;height:100%;background:var(--md-accent);border-radius:4px;"></div></div>
+            <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:var(--fg3);">
+              <span>153MB / 239MB</span><span style="flex:1"></span>
+              <button class="btn ghost" style="min-height:30px;padding:0 12px;font-size:12px;">暂停</button>
+              <button class="btn primary" style="min-height:30px;padding:0 14px;font-size:12px;">继续</button>
+            </div>
+          </div>
+          <div class="hint" style="margin:12px 4px;">门禁：无障碍关闭→重开 / 重启恢复 / 回退通知 / 磁贴 / 麦克降级 / 分享 / 拍照 / 通知撤销不崩溃（八项全绿才可合并）</div>
+        </div>
+      </div>
+      <span class="note-chip">系统面 · 健康横幅 + 模型下载引导（R-M03-3）</span>
+    </section>
+
+    <div class="info-drawer" id="info-drawer">
+      <div class="info-panel" id="info-panel"></div>
+    </div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+</div>
+</div>
+
+<script>
+/* ═══ 屏幕切换 ═══ */
+var screens = document.querySelectorAll('.screen');
+function showScreen(id){
+  screens.forEach(function(s){s.classList.toggle('active', s.id===id);});
+  document.querySelectorAll('#nav a').forEach(function(a){a.classList.toggle('on', a.getAttribute('href')==='#'+id);});
+  if(history.replaceState) history.replaceState(null,'','#'+id);
+  if(typeof infoDrawer!=='undefined'&&infoDrawer&&infoDrawer.classList.contains('show'))renderInfo();
+}
+document.querySelectorAll('#nav a').forEach(function(a){
+  a.addEventListener('click', function(e){e.preventDefault();showScreen(this.getAttribute('href').slice(1));});
+});
+var initial = location.hash && document.getElementById(location.hash.slice(1)) ? location.hash.slice(1) : 's-bubble-rec';
+showScreen(initial);
+
+/* ═══ 主题 ═══ */
+var htmlEl = document.documentElement;
+var thBtns = {auto:document.getElementById('th-auto'),light:document.getElementById('th-light'),dark:document.getElementById('th-dark')};
+function setTheme(m){if(m==='auto')htmlEl.removeAttribute('data-theme');else htmlEl.setAttribute('data-theme',m);
+  for(var k in thBtns)thBtns[k].classList.toggle('on',k===m);
+  try{localStorage.setItem('md-doc-theme',m);}catch(e){}}
+for(var k in thBtns)thBtns[k].addEventListener('click',function(){setTheme(this.id.slice(3));});
+try{var saved=localStorage.getItem('md-doc-theme');if(saved)setTheme(saved);}catch(e){}
+
+/* ═══ 机型 ═══ */
+var device=document.getElementById('device');
+document.getElementById('dv-phone').addEventListener('click',function(){device.classList.remove('wide');this.classList.add('on');document.getElementById('dv-wide').classList.remove('on');});
+document.getElementById('dv-wide').addEventListener('click',function(){device.classList.add('wide');this.classList.add('on');document.getElementById('dv-phone').classList.remove('on');});
+
+/* ═══ 全局玻璃滑块（顶栏 + Settings 屏联动 = 「透明度可调」单源演示）═══ */
+function setGlass(v){
+  document.documentElement.style.setProperty('--glass-alpha', v);
+  document.getElementById('ga-v').textContent=(+v).toFixed(2);
+  var s=document.getElementById('s-ga'); if(s) s.textContent=(+v).toFixed(2);
+  var g=document.getElementById('ga-ctl'); if(g && +g.value!==+v) g.value=v;
+}
+document.getElementById('ga-ctl').addEventListener('input',function(){setGlass(this.value);});
+
+/* ═══ Home 数据（与浮层同源演示 R-01）═══ */
+var CAPSULES=[
+  {type:'BLUE',c:'var(--md-blue)',t:'和 A 确认胶囊列表方案',p:'半宽模式做默认，左侧保留原应用…',m:'今天 14:32',meta:'🔵 笔记'},
+  {type:'ORANGE',c:'var(--md-orange)',t:'周五采购清单',p:'买牛奶、鸡蛋 · 预约周六牙医 · 取快递',m:'今天 12:40',meta:'🟠 待办 1/3'},
+  {type:'GREEN',c:'var(--md-green)',t:'📋 设计评审会 · AI 总结',p:'决议：评审时间定在今天 15:00…',m:'今天 14:20',meta:'🟢 会议 · 2 行动项'},
+  {type:'RED',c:'var(--md-red)',t:'下午 3 点评审会别迟到',p:'带笔记本和排期表',m:'今天 09:30',meta:'🔴 重要',pin:true},
+  {type:'YELLOW',c:'var(--md-yellow)',t:'锁屏按音量键就能记东西…',p:'这个形态和闪念胶囊一模一样，可以整一个…',m:'昨天 13:05',meta:'🟡 灵感'},
+  {type:'BLUE',c:'var(--md-blue)',t:'路上想到的：直接用音量键锁屏录音',p:'含录音 0:42 · 点按回放',m:'昨天 13:05',meta:'🔵 笔记 · 🎙'}
+];
+var curType='ALL';
+function hl(t,q){if(!q)return t;var i=t.toLowerCase().indexOf(q.toLowerCase());if(i<0)return t;
+  return t.slice(0,i)+'<mark>'+t.slice(i,i+q.length)+'</mark>'+t.slice(i+q.length);}
+function renderHome(){
+  var q=(document.getElementById('q').value||'').trim();
+  var ql=q.toLowerCase();
+  var list=CAPSULES.filter(function(x){
+    return (curType==='ALL'||x.type===curType)&&(!ql||(x.t+x.p).toLowerCase().indexOf(ql)>=0);
+  });
+  var pin=list.filter(function(x){return x.pin;}),rest=list.filter(function(x){return !x.pin;});
+  var today=rest.filter(function(x){return x.m.indexOf('昨天')<0;}),yest=rest.filter(function(x){return x.m.indexOf('昨天')>=0;});
+  var h='';
+  function sec(title,arr,pinHead){if(!arr.length)return;h+='<div class="date-h">'+(pinHead?'<span class="pin-h"><svg viewBox="0 0 24 24"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>置顶</span>':title)+'</div>';
+    arr.forEach(function(x){h+='<div class="capsule-card" style="--c:'+x.c+'" onclick="showScreen(\'s-editor\')"><span class="stripe"></span><div class="ti">'+hl(x.t,q)+'</div><div class="pv">'+hl(x.p,q)+'</div><div class="mt"><span>'+x.m+'</span><span>'+x.meta+'</span></div></div>';});}
+  sec('📌 置顶',pin,true);sec('今天',today);sec('昨天',yest);
+  var empty=q?'没有匹配「'+q+'」的胶囊 · <a href="#" onclick="clearSearch();return false;">清除搜索</a>':'没有匹配的胶囊 · 按音量键记下第一个念头';
+  document.getElementById('home-list').innerHTML=h||'<div class="hint" style="padding:40px;text-align:center;">'+empty+'</div>';
+}
+function clearSearch(){document.getElementById('q').value='';renderHome();}
+document.getElementById('q').addEventListener('input',renderHome);
+document.querySelectorAll('#home-chips .filterchip').forEach(function(ch){
+  ch.addEventListener('click',function(){
+    curType=this.dataset.t;
+    document.querySelectorAll('#home-chips .filterchip').forEach(function(x){x.classList.toggle('sel',x===ch);});
+    renderHome();
+  });
+});
+renderHome();
+
+/* ═══ Capture 保存 ═══ */
+function captureSave(){
+  var v=document.getElementById('cap-input').value.trim();
+  if(!v){toast('空内容不可保存（R-M02-4）');return;}
+  CAPSULES.unshift({type:'BLUE',c:'var(--md-blue)',t:v.slice(0,24),p:v,m:'刚刚',meta:'🔵 笔记'});
+  renderHome();document.getElementById('cap-input').value='';
+  showScreen('s-home');toast('已保存 · 胶囊「长出来」≤400ms');
+}
+
+/* ═══ Trash 确认 ═══ */
+function confirmPurge(){document.getElementById('purge-mask').classList.add('show');}
+function purgeDone(){document.getElementById('purge-mask').classList.remove('show');toast('已彻底删除（原型演示，含级联清理）');}
+
+/* ═══ 会议 ═══ */
+var mt=760, mtTimer=setInterval(function(){
+  mt++;function f(n){return (n<10?'0':'')+n;}
+  var t=f(Math.floor(mt/60))+':'+f(mt%60);
+  var a=document.getElementById('mtimer'),b=document.getElementById('mtimer2');
+  if(a)a.textContent=t; if(b)b.textContent=t;
+},1000);
+function addMarker(){toast('📌 标记已写入转写流（AI 总结分段锚点）');}
+document.getElementById('p4-btn').addEventListener('click',function(){
+  var split=document.getElementById('hover-split'),normal=document.getElementById('meeting-normal');
+  var on=split.style.display==='none';
+  split.style.display=on?'block':'none';normal.style.display=on?'none':'flex';
+  this.textContent=on?'⇄ 返回直板形态':'⇄ 查看 P4 悬停形态';
+});
+
+/* ═══ toast ═══ */
+var toastEl=document.getElementById('toast'),toastT;
+function toast(msg){toastEl.textContent=msg;toastEl.classList.add('show');
+  clearTimeout(toastT);toastT=setTimeout(function(){toastEl.classList.remove('show');},1800);}
+
+/* ═══ ℹ 屏说明抽屉（摘要版 · 完整版见 原型屏说明.html）═══ */
+var INFO={
+ 's-bubble-rec':{n:'输入泡 · 录音中',m:'M02 · VOICE_REC',f:['语音优先录入：partial 流式 + LIVE 波形（40ms）','点文本切键盘混合追加（N5）· 五色类型即选（D-11）','取消=DISCARD · 完成=停录+定稿+保存+「长出来」动效'],l:['进入：hold≥T_trigger(650ms) 双短震 → 起麦先于 UI（第一句不丢）','录音中仅流式 Zipformer，SenseVoice 不并行','完成→FINALIZING（WAV≥1s 落盘）→原子保存（R-05）→dataChanged 广播','边界：空内容禁保存 R-M02-4；保存失败泡不关 R-M02-5']},
+ 's-bubble-latch':{n:'输入泡 · 锁定持续录音',m:'M02 · VOICE_LATCHED',f:['长录音松手不停（走路/锁屏连续口述）','tap 音量键停止 · 切 GREEN 升级会议（D-11）'],l:['进入：hold≥T_latch（默认关，300–3000ms）长震','LATCHED 中松手=忽略；tap=停止；长按=停旧起新（E-6）','切 GREEN → 可见 UI 补启 FGS(microphone)+通知计时（R-02）','边界：会议 4h 硬上限（N4）']},
+ 's-bubble-kb':{n:'输入泡 · 键盘 = vditor 编辑器',m:'M02 · KB_EDIT',f:['泡即 vditor：长文多行（超 6 行泡增高内滚）','工具栏直录：拍照 / 插图（内联 D-09）/ todo 行 / B / 清单','五色类型即选（D-11）· 🎤 切语音混合追加'],l:['进入：T_kb(220ms)~T_trigger 间松手（微震后 UP）','图片 → uploadMedia → 同源 URL 内联渲染','- [ ] 行仅 ORANGE 落 todo_items，其余类型保留 Markdown','发送 = 全量原子保存（R-05）']},
+ 's-float':{n:'胶囊浮层',m:'M06',f:['玻璃面板全量轻管理（边聊边翻，底层应用可操作）','五色过滤 · 待办就地勾 · 左滑置顶/删除（5s 撤销）','点泡→便签详情 · 录音中底部「正在录音」条'],l:['唤醒：把手轻点 / 右缘侧滑 / 快捷方式','CLOSED→OPEN(peek)→HALF(320dp/64%)→移交便签','过滤仅本地视图（R-M06-1）· 数据单源（R-01）','边界：无障碍关→横幅 + 快捷方式降级 #/home']},
+ 's-notes-list':{n:'全屏便签 · 列表',m:'M07 · LIST',f:['纸面近况回看（横线 28dp 与行高严格对齐）','待办就地勾选 · 上滑加载昨日','底部「按住说话」捕获条（复用语音会话）'],l:['进入：把手上滑 >80dp','今日/最近数据，聚合 7 天后引导「全部」','纸面不接玻璃滑块（R-07 例外）· 锁屏不可唤起（R-06）','P3 双栏 42/58 · P4 上屏列表/下屏捕获条']},
+ 's-notes-detail':{n:'全屏便签 · 详情',m:'M07 · DETAIL',f:['纸卡全文 + AudioPill 回放（WaveformView PLAYBACK seek）','轻操作条：应用内编辑 / 分享 / 删除'],l:['LIST 点卡片进入；P3 右栏常驻联动（Q7）','回放：已播 accent · 未播 fg2@35% · 播放头 red','编辑跳 #/editor 并关便签']},
+ 's-meeting-rec':{n:'会议 · 录制中',m:'M08 + M03',f:['FGS 计时条 + 转写流 + LIVE 波形','📌 标记时间点（AI 总结分段锚点）','P4 悬停：上屏数据 / 下屏大按钮盲操（≥56dp，Q8）'],l:['GREEN+录音 → startSession(meeting) → FGS(microphone)（R-02/N1）','VAD 切片 → SenseVoice 逐段定稿合并，100% 离线','4h 硬上限（N4）· 来电 FGS 保持（E-2）']},
+ 's-meeting-detail':{n:'会议 · 详情 + AI 总结',m:'M08',f:['话轮原文（发言人可改）+ 回放 seek','✦ AI 总结 / 重新总结（覆盖留历史版本）','行动项勾选 → 转 ORANGE 待办胶囊（relatedId 互链）'],l:['AI 总结 = 唯一出网：确认字符数 → LLM（用户 Key）→ capsule_ai_summaries','📌 marker 进 prompt 分段','无 Key/无网仅总结不可用（R-M08-6）；失败态可重试（E-4）']},
+ 's-home':{n:'SPA Home 列表',m:'M10 · D-10',f:['按日列表：搜索高亮 / 五色筛选（叠加 AND）/ 📌置顶分组','点卡进编辑 · FAB 录入 · 回收站/设置入口'],l:['保活挂载 + 懒加载（IntersectionObserver 240px 预载）','FTS4 检索 · dataChanged 增量 merge 不清场（R-01/R-08）','卡片：色条 + 预览（去 MD 留数字）+ 元信息']},
+ 's-capture':{n:'SPA Capture 快速录入',m:'M02 · SPA 面',f:['键盘优先录入（与悬浮泡共用 vditor 面，D-12）','长文/待办/图直录 · 类型即选 · 切语音'],l:['FAB → #/capture?source=home','保存 insertNew → Home 增量刷新（原型同源数据演示 R-01）','空内容禁保存（R-M02-4）']},
+ 's-editor':{n:'SPA Editor 编辑器',m:'M09 · D-09',f:['vditor 全量编辑：图片正文内联（不在下方托盘）','待办区仅 ORANGE（勾选/编辑/pointer 拖拽排序）','AudioPill 内联回放'],l:['2s 防抖自动保存 + flush-on-leave 必落库','图片 → uploadMedia → 同源 URL 内联，失败占位可重试','todo 双轨收敛 replaceTodoItems 单点']},
+ 's-settings':{n:'SPA Settings 设置',m:'M11',f:['触发三阈值滑块（热生效）/ 外观 glassAlpha / 主题 / 默认类型','模型下载管理 · 权限状态卡片跳系统设置'],l:['updateSettings → coerce → settingsFlow → 服务 collect 热生效','glassAlpha 单源：原生与 SPA 同时热生效（R-07）','模型 Wi-Fi + sha256 + 断点续传；未装 → 流式兜底（Q5）']},
+ 's-trash':{n:'SPA Trash 回收站',m:'M14',f:['软删浏览 / 恢复 / 彻底删除（二次确认弹层）'],l:['软删 deletedAt · 30 天自动清理（N3）','彻底删除 = 级联 todo/media/提醒 + 附件清理，必须确认（TR-2）']},
+ 's-system':{n:'系统健康 + 模型引导',m:'M15',f:['健康横幅一键「去修复」','SenseVoice 下载：进度 / 暂停 / 继续'],l:['触发：无障碍关 / 通知缺 / FGS 被杀；每开机周期每状态一次','下载 sha256 + 断点续传；未装 → 流式兜底（Q5）','关联门禁 #1/#2']}
+};
+var infoDrawer=document.getElementById('info-drawer'),infoPanel=document.getElementById('info-panel'),infoBtn=document.getElementById('info-btn');
+function currentScreenId(){var a=document.querySelector('.screen.active');return a?a.id:'s-bubble-rec';}
+function renderInfo(){
+  var i=INFO[currentScreenId()]||{n:'—',m:'',f:[],l:[]};
+  var h='<h4>'+i.n+' <span style="font-size:11px;color:var(--fg3);font-weight:400">'+i.m+'</span></h4>';
+  h+='<h5>功能说明</h5><ul>'+i.f.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul>';
+  h+='<h5>逻辑说明</h5><ul>'+i.l.map(function(x){return '<li>'+x+'</li>';}).join('')+'</ul>';
+  h+='<p style="margin-top:10px"><a href="原型屏说明.html" target="_blank">查看完整屏说明文档 →</a></p>';
+  infoPanel.innerHTML=h;
+}
+function toggleInfo(){
+  var show=!infoDrawer.classList.contains('show');
+  if(show)renderInfo();
+  infoDrawer.classList.toggle('show',show);
+  infoBtn.classList.toggle('on',show);
+}
+infoBtn.addEventListener('click',toggleInfo);
+infoDrawer.addEventListener('click',function(e){if(e.target===infoDrawer)toggleInfo();});
+</script>
+</body>
+</html>

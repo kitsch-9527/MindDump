@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -27,10 +28,9 @@ import com.minddump.core.trigger.data.VolumeSessionBus
 import com.minddump.core.trigger.domain.VolumeGestureDetector
 import com.minddump.core.trigger.domain.VolumeGestureEvent
 import com.minddump.core.trigger.domain.VolumeHaptic
-import com.minddump.service.overlay.FlashNoteOverlayActivity
+import com.minddump.service.overlay.sidebar.SmartSidebarOverlayController
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers.Main
@@ -64,6 +64,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private var volumeHoldAutorecordArmMs: Long = 0L
     private var keyboardThresholdMs: Long = DEFAULT_VOLUME_KEY_KEYBOARD_THRESHOLD_MS
     private var wakeFallbackRunnable: Runnable? = null
+    private var sidebarOverlay: SmartSidebarOverlayController? = null
     private val vibrator by lazy { resolveVibrator() }
 
     /** 音量键四级手势状态机（唯一所有者；迁移由服务 Handler 定时器驱动）。 */
@@ -102,15 +103,35 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 )
             }
         }
+        // 侧栏悬浮层隔离初始化：失败只禁用把手，不影响音量键 FSM（05 号 §5.7）。
+        runCatching {
+            SmartSidebarOverlayController(this, settingsStore, scope).also {
+                it.start()
+                sidebarOverlay = it
+            }
+        }.onFailure { Log.e(TAG, "sidebar_overlay_init_failed", it) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // No-op: this service currently only consumes key events.
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        runCatching { sidebarOverlay?.onConfigurationChanged() }
+            .onFailure { Log.w(TAG, "sidebar_config_change_failed", it) }
+    }
+
     override fun onInterrupt() = Unit
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        // 面板打开时消费返回键；音量键仍走下方原有 FSM 分支，不受影响。
+        if (sidebarOverlay?.isPanelOpen == true && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                sidebarOverlay?.closePanel()
+            }
+            return true
+        }
         if (event.keyCode != triggerKey.toKeyCode()) return super.onKeyEvent(event)
         val eventTimestampMs = resolveEventTimestampMs(event)
 
@@ -257,6 +278,9 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         Log.w(TAG, "service_destroyed")
         settingsCollectJob?.cancel()
+        runCatching { sidebarOverlay?.stop() }
+            .onFailure { Log.w(TAG, "sidebar_overlay_stop_failed", it) }
+        sidebarOverlay = null
         cancelGestureTimer()
         gestureDetector.cancelCurrentPress()
         cancelWakeFallbackCheck()
@@ -280,32 +304,34 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Launch the FlashNoteOverlayActivity (translucent floating overlay) as the
-     * primary trigger target. Falls back to a wake notification if the activity
-     * cannot be started.
+     * 音量键统一落 SPA Capture（MainActivity 的 ACTION_CAPTURE），不再启动原生 Compose 浮层。
+     * 启动失败回退唤醒通知。
      *
-     * [voiceMode] = true：语音会话（FSM Triggered，录音即刻开始语义由浮层承担）；
+     * [voiceMode] = true：语音模式（SPA 侧立即开始录音）；
      * false：键盘输入模式（FSM KB_ARMED 后松手）。
      */
     private fun launchInputCard(traceId: String, voiceMode: Boolean) {
+        // 音量键优先：无障碍面板会盖住输入泡，先关闭（05 号 §5.7.3）。
+        runCatching { sidebarOverlay?.closePanel() }
         val resolvedTraceId = traceId.ifBlank { UUID.randomUUID().toString() }
-        val intent = Intent(this, FlashNoteOverlayActivity::class.java).apply {
+        val intent = Intent(ACTION_CAPTURE).apply {
+            setPackage(packageName)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_VOLUME_KEY)
             putExtra(EXTRA_TRIGGER_TRACE_ID, resolvedTraceId)
-            putExtra(EXTRA_VOLUME_HOLD_VOICE, voiceMode)
-            putExtra(EXTRA_VOLUME_HOLD_SESSION_ID, allocateSessionId())
-            // 录音即刻开始（手势状态机在服务端计时），arm 延迟路径废弃，传 0 走兼容分支
-            putExtra(EXTRA_VOLUME_HOLD_AUTORECORD_ARM_MS, 0L)
+            putExtra(
+                EXTRA_CAPTURE_MODE,
+                if (voiceMode) CAPTURE_MODE_VOICE else CAPTURE_MODE_KEYBOARD,
+            )
         }
         try {
-            Log.i(TAG, "launch_flashnote_overlay start traceId=$resolvedTraceId voiceMode=$voiceMode")
+            Log.i(TAG, "launch_spa_capture start traceId=$resolvedTraceId voiceMode=$voiceMode")
             startActivity(intent)
             scheduleWakeFallbackCheck(resolvedTraceId)
         } catch (_: Exception) {
-            Log.w(TAG, "launch_flashnote_overlay_failed traceId=$resolvedTraceId; showing fallback")
+            Log.w(TAG, "launch_spa_capture_failed traceId=$resolvedTraceId; showing fallback")
             TriggerNotificationEntry.showWakeFallback(this, resolvedTraceId)
         }
     }
@@ -335,10 +361,6 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         private const val EVENT_TIME_MAX_DRIFT_MS = 60_000L
         private const val EVENT_TIME_FUTURE_TOLERANCE_MS = 5_000L
         private const val WAKE_FALLBACK_CHECK_DELAY_MS = 900L
-
-        private val sessionIdGen = AtomicLong(0L)
-
-        fun allocateSessionId(): Long = sessionIdGen.incrementAndGet()
 
         @Volatile
         var instance: VolumeKeyAccessibilityService? = null

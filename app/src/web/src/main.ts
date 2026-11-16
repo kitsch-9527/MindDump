@@ -10,6 +10,9 @@ import Editor from "./routes/Editor.svelte";
 import Capture from "./routes/Capture.svelte";
 import Settings from "./routes/Settings.svelte";
 import Trash from "./routes/Trash.svelte";
+import DebugEditor from "./routes/DebugEditor.svelte";
+import MediaSheet from "./components/MediaSheet.svelte";
+import { closeMediaSheet } from "./stores/mediaSheetStore";
 import { Native } from "./bridge/native";
 import { routeState, navigate, parseHash } from "./stores/routeStore";
 
@@ -23,7 +26,10 @@ if (typeof (window as any).fs === "function" && !(window as any).fs?.constants) 
   }
 }
 import { mergeDataChanged } from "./stores/capsuleStore";
+import { lastVoiceFinal } from "./stores/voiceCaptureStore";
 import type { RouteState } from "./stores/routeStore";
+import { bootstrapAppearance } from "./lib/appearance";
+import { initializePermissionCenter } from "./stores/permissionStore";
 
 /**
  * β1 SPA 保活路由（17 号 R-08 / 10 号 P0）：
@@ -52,6 +58,7 @@ const pageEls: Record<string, HTMLElement> = {
   capture: createPageContainer("page-capture"),
   settings: createPageContainer("page-settings"),
   trash: createPageContainer("page-trash"),
+  debugEditor: createPageContainer("page-debug-editor"),
 };
 
 const mounted: Record<string, boolean> = {
@@ -60,16 +67,63 @@ const mounted: Record<string, boolean> = {
   capture: false,
   settings: false,
   trash: false,
+  debugEditor: false,
 };
 
 new Home({ target: pageEls.home });
 
+// 全局图片列表弹层（图片浏览：body 级，避免卡片层级/裁剪问题）
+const mediaSheetEl = document.createElement("div");
+mediaSheetEl.id = "media-sheet-root";
+document.getElementById("app")!.appendChild(mediaSheetEl);
+new MediaSheet({ target: mediaSheetEl });
+
+/**
+ * 返回键兜底（原生 BackHandler 优先调用）：
+ * 先关浮层（图片查看器/图片列表/确认弹层），再交给 hash 路由，最后才退出应用。
+ * 返回 "overlay" | "back" | null；null 表示未处理（原生继续走 hash 逻辑）。
+ */
+declare global {
+  interface Window {
+    __mdHandleBack?: () => string | null;
+  }
+}
+window.__mdHandleBack = (): string | null => {
+  // 1) PhotoSwipe 全屏查看器
+  if (document.querySelector(".pswp")) {
+    const closeBtn = document.querySelector<HTMLElement>(".pswp__button--close");
+    if (closeBtn) closeBtn.click();
+    else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 27, bubbles: true } as KeyboardEventInit));
+    return "overlay";
+  }
+  // 2) 全局图片列表弹层
+  if (document.querySelector(".media-mask")) {
+    closeMediaSheet();
+    return "overlay";
+  }
+  // 3) 页内确认/选择弹层（删除确认、插图方式）
+  const closers = [
+    "#page-editor .attach-cancel",
+    "#page-capture .attach-cancel",
+    "#page-editor .confirm-card .action-btn",
+    "#page-trash .confirm-card .action-btn",
+  ];
+  for (const sel of closers) {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (el) {
+      el.click();
+      return "overlay";
+    }
+  }
+  return null;
+};
 function ensureMounted(name: string) {
   if (mounted[name]) return;
   if (name === "editor") new Editor({ target: pageEls.editor });
   else if (name === "capture") new Capture({ target: pageEls.capture });
   else if (name === "settings") new Settings({ target: pageEls.settings });
   else if (name === "trash") new Trash({ target: pageEls.trash });
+  else if (name === "debugEditor") new DebugEditor({ target: pageEls.debugEditor });
   mounted[name] = true;
 }
 
@@ -84,6 +138,7 @@ function routeToPage(state: RouteState): string {
   if (state.route === "/home" || state.route === "/" || state.route === "") return "home";
   if (state.route === "/settings") return "settings";
   if (state.route === "/trash") return "trash";
+  if (state.route === "/debug/editor") return "debugEditor";
   if (state.route.startsWith("/editor")) return "editor";
   if (state.route === "/capture") return "capture";
   return "home";
@@ -101,7 +156,19 @@ function applyRoute() {
 Native.on("trigger", (payload: any) => {
   const source = payload?.source || "unknown";
   const traceId = payload?.traceId || crypto.randomUUID();
-  navigate(`#/capture?source=${encodeURIComponent(source)}&traceId=${encodeURIComponent(traceId)}`);
+  const mode = payload?.mode || "keyboard";
+  // host=1：由悬浮宿主（CaptureHostActivity）承载 → 保存/返回时请求关窗而非回 Home
+  const hostSuffix = payload?.host ? "&host=1" : "";
+  console.log(`[MindDump][perf] trigger_received source=${source} traceId=${traceId} mode=${mode}`);
+  navigate(
+    `#/capture?source=${encodeURIComponent(source)}&traceId=${encodeURIComponent(traceId)}&mode=${encodeURIComponent(mode)}${hostSuffix}`,
+  );
+});
+
+// 原生悬浮面板的应用内跳转（回收站/中转站等）；Native 在握手前缓存、握手后重放。
+Native.on("openRoute", (payload: any) => {
+  const hash = String(payload?.hash || "").trim();
+  if (hash) navigate(hash);
 });
 
 // dataChanged 增量 merge（α4）：store 内部按 capsuleIds/dates 失效，各页按需拉取
@@ -114,8 +181,23 @@ Native.on("mediaPicked", (payload: any) => {
   console.log("[MindDump] mediaPicked", payload);
 });
 
+// 音量键语音可能在 Capture 挂载前结束：先入全局 store，页面挂载后消费。
+Native.on("voiceFinal", (payload: any) => {
+  lastVoiceFinal.set({
+    text: String(payload?.text || ""),
+    traceId: payload?.traceId ?? null,
+    createdAt: Date.now(),
+  });
+});
+
 window.addEventListener("hashchange", applyRoute);
 applyRoute();
+
+// 外观（主题/玻璃透明度）冷启动即应用：避免重启后要先进设置页才生效
+void bootstrapAppearance();
+
+// 权限中心（08 号 §4 / 06 号计划 B1）：冷启动只读检查，appResume 后刷新
+initializePermissionCenter();
 
 // R-08 握手：bundle 就绪后通知 Native 重放缓冲事件
 Native.handshake();

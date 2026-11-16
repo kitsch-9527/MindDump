@@ -28,6 +28,13 @@ const pendingCalls: Map<number, PendingCall> = new Map();
 let nextCallId = 1;
 let handshakeStarted = false;
 let handshakeDone = false;
+let mediaPickRequestSeq = 0;
+
+/** 生成一次媒体选择请求 id；保活路由下用它把 mediaPicked 归属到发起页。 */
+export function newMediaPickRequestId(): string {
+  mediaPickRequestSeq += 1;
+  return `pick_${Date.now()}_${mediaPickRequestSeq}`;
+}
 
 // ── Native 注入的全局回调 ────────────────────────────────────────────────────────
 
@@ -230,15 +237,23 @@ export const Native = {
     return rpc("getMediaItems", { capsuleId });
   },
 
-  /** α2：pickMedia 真 ActivityResult 桥；结果经 `mediaPicked {uris}` 事件回传。 */
-  pickMedia(): Promise<void> {
-    return rpc("pickMedia");
+  /** pickMedia 真 ActivityResult 桥；结果经 `mediaPicked {uris,requestId,source}` 事件回传。
+   *  source: "gallery"（默认，系统照片选择器）| "camera"（系统相机，FileProvider 输出）。
+   *  requestId 用于保活路由下区分发起页（Editor/Capture 同时挂载）。 */
+  pickMedia(
+    source: "gallery" | "camera" = "gallery",
+    requestId: string = newMediaPickRequestId(),
+  ): Promise<{ pending: boolean; requestId: string }> {
+    return rpc<{ pending: boolean }>("pickMedia", { source, requestId }).then((r) => ({
+      pending: !!r?.pending,
+      requestId,
+    }));
   },
 
   attachMediaItems(
     capsuleId: string,
     items: Array<{ uri: string; mimeType?: string; width?: number; height?: number; sizeBytes?: number }>,
-  ): Promise<void> {
+  ): Promise<{ items: MediaItemJson[]; added?: MediaItemJson[] }> {
     return rpc("attachMediaItems", { capsuleId, items });
   },
 
@@ -256,6 +271,30 @@ export const Native = {
     return rpc("updateSettings", { patch });
   },
 
+  /** 应用信息：bridge 版本 + 是否 Debug 构建（调试入口显示开关）。 */
+  getAppInfo(): Promise<{ bridgeVersion: number; debuggable: boolean }> {
+    return rpc("getAppInfo");
+  },
+
+  // ── 权限中心（08 号 §4 / 06 号计划） ─────────────────────────────────────────
+
+  /** 读取 8 项权限状态；ids 省略时返回全部。 */
+  getPermissionStatus(ids?: PermissionId[]): Promise<PermissionSnapshotJson> {
+    return rpc("getPermissionStatus", ids && ids.length > 0 ? { ids } : {});
+  },
+
+  /** 运行时权限申请（挂起至用户选择）；仅 action=request 的项可调用。 */
+  requestPermission(id: PermissionId): Promise<PermissionRequestResultJson> {
+    return rpc("requestPermission", { id });
+  },
+
+  /** 特殊权限/系统页跳转；返回跳转前状态快照，回前台后由 appResume 刷新。 */
+  openPermissionSettings(
+    id: PermissionId,
+  ): Promise<{ opened: boolean; item: PermissionStatusJson }> {
+    return rpc("openPermissionSettings", { id });
+  },
+
   // ── 语音 ───────────────────────────────────────────────────────────────────
 
   startVoiceCapture(): Promise<void> {
@@ -264,6 +303,24 @@ export const Native = {
 
   stopVoiceCapture(): Promise<void> {
     return rpc("stopVoiceCapture");
+  },
+
+  /** 音量键语音会话快照：SPA 就绪晚于开录时用于恢复录音态/显示听写条。
+   *  consumeLastFinal=true 时取走（一次性）桥内兜底的最近 voiceFinal——
+   *  事件在宿主 WebView JS 就绪前派发会被丢弃，靠这里补回文本。 */
+  getVoiceCaptureState(consumeLastFinal = false): Promise<{
+    active: boolean;
+    traceId: string | null;
+    endedTraceId: string | null;
+    lastFinalText: string | null;
+    lastFinalTraceId: string | null;
+  }> {
+    return rpc("getVoiceCaptureState", consumeLastFinal ? { consumeLastFinal: true } : {});
+  },
+
+  /** 悬浮录入宿主（CaptureHostActivity）内请求关窗；主界面 WebView 调用为 no-op。 */
+  closeCaptureHost(): Promise<void> {
+    return rpc("closeCaptureHost");
   },
 
   async isVoiceModelInstalled(): Promise<boolean> {
@@ -348,6 +405,8 @@ export interface CapsuleListItemJson {
   todoCompletedCount: number;
   mediaCount: number;
   firstMediaUri: string | null;
+  /** 前 4 张附件同源 URL（卡片微缩略图）。 */
+  mediaPreviewUris?: string[];
   hasVoice: boolean;
 }
 
@@ -406,5 +465,69 @@ export interface AppSettingsJson {
   volumeKeyKeyboardThresholdMs: number;
   autoCleanupImages: boolean;
   showSmartSidebarHandle: boolean;
+  /** 智能侧边栏布局（21 号 §3.4）：侧边 left|right。 */
+  smartSidebarSide: "left" | "right";
+  /** 把手垂直位置，视口高度百分比 0.08–0.92；面板宽高自适应，不再持久化。 */
+  smartSidebarHandleYPct: number;
+  /** 外观：全局玻璃透明度 0.30–1.00（默认 0.78；R-07 单源，写入后全玻璃面热生效）。 */
+  glassAlpha: number;
+  glassAlphaMin: number;
+  glassAlphaMax: number;
+  /** 外观：主题 auto|light|dark。 */
+  theme: "auto" | "light" | "dark";
+  /** 外观：新建胶囊默认类型（五色语义）。 */
+  defaultCapsuleType: string;
   thresholds: ThresholdInfoJson;
+}
+
+// ── 权限中心 JSON 契约（08 号 §4.3 / 06 号计划 §4.2） ─────────────────────────────
+
+export type PermissionId =
+  | "accessibility"
+  | "microphone"
+  | "camera"
+  | "notifications"
+  | "exact_alarm"
+  | "full_screen_intent"
+  | "overlay"
+  | "autostart";
+
+export type PermissionState =
+  | "granted"
+  | "denied"
+  | "permanently_denied"
+  | "disabled"
+  | "needs_attention"
+  | "not_applicable"
+  | "unknown";
+
+export type PermissionAction = "request" | "open_settings" | "none";
+
+export type PermissionSettingsAction =
+  | "accessibility"
+  | "notification"
+  | "exact_alarm"
+  | "full_screen_intent"
+  | "overlay"
+  | "autostart"
+  | "app_details";
+
+export interface PermissionStatusJson {
+  id: PermissionId;
+  state: PermissionState;
+  granted: boolean;
+  action: PermissionAction;
+  settingsAction: PermissionSettingsAction | null;
+  detail: string | null;
+  apiLevel: number;
+}
+
+export interface PermissionSnapshotJson {
+  checkedAt: number;
+  items: PermissionStatusJson[];
+}
+
+export interface PermissionRequestResultJson {
+  result: "granted" | "denied" | "permanently_denied";
+  item: PermissionStatusJson;
 }

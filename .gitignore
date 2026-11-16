@@ -17,3 +17,7 @@ local.properties
 # Local Maven
 libs/sherpa-onnx-maven/
 .claude/
+
+# IDE/工具会话产物（编译错误日志、计划快照）
+.kotlin/
+.zcode/plans/

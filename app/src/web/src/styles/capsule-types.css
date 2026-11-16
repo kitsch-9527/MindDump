@@ -1,57 +1,134 @@
+/* ══════════════════════════════════════════════════════════════════
+   MindDump Design Token 层（S2 · ui-重构设计统一方案 §4 · 15 号 §① 唯一基线）
+   本文件是 SPA 唯一取值来源；组件内禁止出现本文件之外的魔法值。
+   深色列：@media (prefers-color-scheme: dark) 全量覆盖（T-8 修复）。
+   ══════════════════════════════════════════════════════════════════ */
 :root {
-  --md-canvas: #FDFBF7;
-  --md-paper: #FDFBF7;
-  --md-gutter: #EFE4D3;
-  --md-meta-bar: #F8F5F0;
-  --md-top-bar-bg: #5D4D43;
-  --md-top-bar-fg: #F2F0EC;
-  --md-primary: #4A3B33;
-  --md-secondary: #90887E;
-  --md-meta-muted: #9E9E9E;
-  --md-notepad-ink: #5D5046;
-  --md-notepad-hint: #90887E;
-  --md-chip-surface: rgba(255, 255, 255, 0.55);
-  --md-input-bg: #F8F5F0;
-  --md-accent: #5D4D43;
-  --md-divider: #E4DDD2;
-  --md-divider-hairline: rgba(158, 158, 158, 0.32);
-  --md-error: #C06052;
-  --md-red: #FF453A;
+  /* ── 五色语义（15 §①；YELLOW=灵感黄，GREEN=会议，BLUE=笔记/accent）── */
+  --md-red: #E5484D;
   --md-orange: #FF9F0A;
   --md-yellow: #FFD60A;
   --md-green: #30D158;
   --md-blue: #0A84FF;
-  --md-recording: #E53935;
-  --md-processing: #1E88E5;
-  --md-error-state: #D32F2F;
-  --md-success: #2E7D32;
-  --md-overlay-bg: rgba(46, 62, 87, 0.92);
-  --md-overlay-fg: #FFFFFF;
-  --md-overlay-fg-secondary: rgba(255, 255, 255, 0.88);
-  --md-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-  --md-overlay-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  --md-accent: var(--md-blue);
+  --md-error: var(--md-red);
+
+  /* ── 品牌色（21 号 §4；不入五色语义系统，仅侧边栏品牌图标块使用）── */
+  --md-brand-wechat: #07C160;
+  --md-brand-alipay: #1677FF;
+
+  /* ── 中性 / 材质（浅色列）── */
+  --md-canvas: #F2F3F5;
+  --md-surface: #FFFFFF;
+  --md-paper: #F5F3EE;
+  --md-ink: #33363C;
+  --md-fg: #1C1C1E;
+  --md-fg2: #555555;
+  --md-fg3: #8A8A8E;
+  --md-divider: rgba(0, 0, 0, 0.08);
+  --md-divider-strong: rgba(0, 0, 0, 0.14);
+
+  /* ── 玻璃（15 §②）：α 接全局滑块（设置页 glassAlpha → 原生桥下发）── */
+  --md-glass-tint-rgb: 250, 250, 252;
+  --md-glass-alpha: 0.78; /* 0.30–1.00；由 Settings 滑块经 updateSettings 热写入 */
+  --md-glass-stroke: rgba(0, 0, 0, 0.10);
+  --md-glass-shadow: 0 14px 44px rgba(0, 0, 0, 0.18);
+  --md-paper-shadow: 0 1px 3px rgba(80, 60, 20, 0.10);
+
+  /* ── 字阶（15 §①）── */
+  --md-t-titleL: 700 16px/22px;
+  --md-t-body: 400 14px/20px;
+  --md-t-input: 400 15px/22px;
+  --md-t-micro: 500 10px/14px;
+
+  /* ── 圆角（15 §①）── */
+  --md-r-bubble: 26px;
+  --md-r-sheet: 22px;
+  --md-r-card: 16px;
+  --md-r-paper-card: 12px;
+  --md-r-pill: 999px;
+
+  /* ── 动效 / 触控（15 §①⑥）── */
   --md-touch-min: 44px;
   --md-capsule-min-height: 52px;
   --md-color-stripe-width: 4px;
   --md-duration-fast: 140ms;
   --md-duration-medium: 240ms;
   --md-duration-slow: 320ms;
-  --md-ease-standard: cubic-bezier(0.2, 0.0, 0.0, 1.0);
-  --md-ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+  --md-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
 }
 
-.md-chip-red { background: var(--md-red); color: #fff; }
-.md-chip-orange { background: var(--md-orange); color: #fff; }
-.md-chip-yellow { background: var(--md-yellow); color: #fff; }
-.md-chip-green { background: var(--md-green); color: #fff; }
-.md-chip-blue { background: var(--md-blue); color: #fff; }
-.md-chip-all { background: var(--md-secondary); color: #fff; }
+/* ── 深色模式全量覆盖（15 §① 深色列；玻璃两种底层都可读）
+   两条入口：① 设置页显式 data-theme="dark"；② 系统深色且未显式选浅色。 ── */
+:root[data-theme="dark"] {
+  --md-canvas: #0B0D10;
+  --md-surface: #14161B;
+  --md-paper: #1F232A;
+  --md-ink: #D7DBE2;
+  --md-fg: #E9EBEE;
+  --md-fg2: #9AA0AB;
+  --md-fg3: #6B7280;
+  --md-divider: rgba(255, 255, 255, 0.08);
+  --md-divider-strong: rgba(255, 255, 255, 0.14);
+  --md-glass-tint-rgb: 19, 21, 27;
+  --md-glass-stroke: rgba(255, 255, 255, 0.13);
+  --md-glass-shadow: 0 14px 44px rgba(0, 0, 0, 0.45);
+  --md-paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    --md-canvas: #0B0D10;
+    --md-surface: #14161B;
+    --md-paper: #1F232A;
+    --md-ink: #D7DBE2;
+    --md-fg: #E9EBEE;
+    --md-fg2: #9AA0AB;
+    --md-fg3: #6B7280;
+    --md-divider: rgba(255, 255, 255, 0.08);
+    --md-divider-strong: rgba(255, 255, 255, 0.14);
+    --md-glass-tint-rgb: 19, 21, 27;
+    --md-glass-stroke: rgba(255, 255, 255, 0.13);
+    --md-glass-shadow: 0 14px 44px rgba(0, 0, 0, 0.45);
+    --md-paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  }
+}
 
+/* ── 类型色条（卡片左缘 4dp；P3：颜色不做整卡填充）── */
 .md-stripe-red { border-left-color: var(--md-red); }
 .md-stripe-orange { border-left-color: var(--md-orange); }
 .md-stripe-yellow { border-left-color: var(--md-yellow); }
 .md-stripe-green { border-left-color: var(--md-green); }
 .md-stripe-blue { border-left-color: var(--md-blue); }
+
+/* ── 兼容别名（过渡期）：旧 token 名 → 新体系映射，供尚未重构的页面引用。
+   S4/S5/S6 页面重写完成后删除本段。 ── */
+:root {
+  --md-primary: var(--md-fg);
+  --md-secondary: var(--md-fg2);
+  --md-meta-muted: var(--md-fg3);
+  --md-notepad-hint: var(--md-fg3);
+  --md-top-bar-bg: var(--md-canvas);
+  --md-top-bar-fg: var(--md-fg);
+  --md-gutter: var(--md-divider);
+  --md-meta-bar: var(--md-surface);
+  --md-chip-surface: var(--md-surface);
+  --md-input-bg: var(--md-surface);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-primary: var(--md-fg);
+    --md-secondary: var(--md-fg2);
+    --md-meta-muted: var(--md-fg3);
+    --md-notepad-hint: var(--md-fg3);
+    --md-top-bar-bg: var(--md-canvas);
+    --md-top-bar-fg: var(--md-fg);
+    --md-gutter: var(--md-divider);
+    --md-meta-bar: var(--md-surface);
+    --md-chip-surface: var(--md-surface);
+    --md-input-bg: var(--md-surface);
+  }
+}
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 /*
@@ -73,9 +150,10 @@ body {
   min-height: 100dvh;
   min-height: -webkit-fill-available;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font: var(--md-t-body);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif;
   background: var(--md-canvas);
-  color: var(--md-primary);
+  color: var(--md-fg);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }

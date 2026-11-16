@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <queries>
+        <!-- 智能侧边栏外部动作包可见性（21 号 §5.2；targetSdk 30+ 必需） -->
+        <package android:name="com.tencent.mm" />
+        <package android:name="com.eg.android.AlipayGphone" />
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
@@ -60,7 +63,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- 输入泡宿主（M02 骨架；A4 填充泡 UI；B5 接 minddump://capture） -->
+        <!--
+            音量键悬浮录入宿主（06 号 R1 落地页统一）：translucent 承载 SPA #/capture，
+            独立空 affinity 任务（NEW_TASK 下不并入应用任务，浮层背后仍是用户当前应用）。
+            ACTION_CAPTURE 由 service 模块 setPackage 启动。
+        -->
         <activity
             android:name=".web.CaptureHostActivity"
             android:excludeFromRecents="true"
@@ -70,7 +77,13 @@
             android:theme="@style/Theme.MindDump.Overlay"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
-            tools:targetApi="o_mr1" />
+            android:windowSoftInputMode="adjustResize"
+            tools:targetApi="o_mr1">
+            <intent-filter>
+                <action android:name="com.minddump.app.action.CAPTURE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
 
         <activity

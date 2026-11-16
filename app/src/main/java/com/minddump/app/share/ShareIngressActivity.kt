@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 class ShareIngressActivity : ComponentActivity() {
 
     @Inject lateinit var capsuleRepository: CapsuleRepository
+    @Inject lateinit var webBridge: com.minddump.app.web.MindDumpWebBridge
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,6 +49,10 @@ class ShareIngressActivity : ComponentActivity() {
                 SaveSharedPayloadUseCase(capsuleRepository).execute(this@ShareIngressActivity, incoming)
             }
             // 广播 dataChanged：SPA 与悬浮层增量刷新（R-01）
+            result.getOrNull()?.let { capsuleId ->
+                val saved = withContext(Dispatchers.IO) { capsuleRepository.getById(capsuleId) }
+                webBridge.notifyCapsuleChanged("save", saved)
+            }
             val messageRes = when {
                 result.isSuccess -> R.string.share_ingress_saved
                 result.exceptionOrNull()?.message == "share_empty_payload" ->

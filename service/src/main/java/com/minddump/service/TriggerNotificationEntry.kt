@@ -96,7 +96,11 @@ object TriggerNotificationEntry {
             overlayIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notification = NotificationCompat.Builder(context, WAKE_CHANNEL_ID)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val canUseFullScreenIntent =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                manager.canUseFullScreenIntent()
+        val builder = NotificationCompat.Builder(context, WAKE_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(context.getString(R.string.fallback_notification_title))
             .setContentText(context.getString(R.string.fallback_notification_content))
@@ -104,9 +108,11 @@ object TriggerNotificationEntry {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true)
             .setContentIntent(fullScreenIntent)
-            .setFullScreenIntent(fullScreenIntent, true)
-            .build()
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (canUseFullScreenIntent) {
+            // 34+ 用户可撤销 USE_FULL_SCREEN_INTENT；被拒时降级为普通 heads-up。
+            builder.setFullScreenIntent(fullScreenIntent, true)
+        }
+        val notification = builder.build()
         return try {
             manager.notify(WAKE_NOTIFICATION_ID, notification)
             NotificationPostResult.POSTED

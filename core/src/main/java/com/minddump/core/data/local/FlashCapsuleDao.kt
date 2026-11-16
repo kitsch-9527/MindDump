@@ -27,6 +27,8 @@ data class CapsuleListItemRow(
     val todoCompletedCount: Int,
     val mediaCount: Int,
     val firstMediaUri: String?,
+    /** 前 4 张附件 URI（'|' 分隔，按 sortOrder）；卡片微缩略图用。 */
+    val mediaUrisCsv: String?,
     val hasVoice: Boolean,
 )
 
@@ -47,6 +49,10 @@ interface FlashCapsuleDao {
 
     @Query("SELECT * FROM flash_capsules WHERE id = :id")
     fun getById(id: String): FlashCapsuleEntity?
+
+    /** 附件 GC 判活：正文 markdown 内联引用（/media/<name>）也算引用；含回收站（恢复后须可用）。 */
+    @Query("SELECT COUNT(*) FROM flash_capsules WHERE content LIKE '%' || :attachmentName || '%'")
+    fun countContentRef(attachmentName: String): Int
 
     @Query(
         """
@@ -105,6 +111,15 @@ interface FlashCapsuleDao {
         """,
     )
     fun updateVoiceRecordingPath(id: String, path: String?, updatedAt: Long): Int
+
+    @Query(
+        """
+        UPDATE flash_capsules
+        SET inputMethod = :inputMethod, updatedAt = :updatedAt
+        WHERE id = :id
+        """,
+    )
+    fun updateInputMethod(id: String, inputMethod: String, updatedAt: Long): Int
 
     @Query(
         """
@@ -171,6 +186,12 @@ interface FlashCapsuleDao {
                IFNULL(t.completedCount, 0) AS todoCompletedCount,
                IFNULL(mc.mediaCount, 0) AS mediaCount,
                fm.firstMediaUri AS firstMediaUri,
+               (SELECT group_concat(uri, '|') FROM (
+                   SELECT uri FROM capsule_media_items m4
+                   WHERE m4.capsuleId = c.id
+                   ORDER BY m4.sortOrder ASC, m4.id ASC
+                   LIMIT 4
+               )) AS mediaUrisCsv,
                (c.voiceRecordingPath IS NOT NULL) AS hasVoice
         FROM flash_capsules c
         LEFT JOIN (
@@ -218,6 +239,12 @@ interface FlashCapsuleDao {
                IFNULL(t.completedCount, 0) AS todoCompletedCount,
                IFNULL(mc.mediaCount, 0) AS mediaCount,
                fm.firstMediaUri AS firstMediaUri,
+               (SELECT group_concat(uri, '|') FROM (
+                   SELECT uri FROM capsule_media_items m4
+                   WHERE m4.capsuleId = c.id
+                   ORDER BY m4.sortOrder ASC, m4.id ASC
+                   LIMIT 4
+               )) AS mediaUrisCsv,
                (c.voiceRecordingPath IS NOT NULL) AS hasVoice
         FROM flash_capsules c
         LEFT JOIN (
