@@ -7,8 +7,13 @@ import android.os.Looper
 import android.util.Log
 import android.webkit.JavascriptInterface
 import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.CapsuleSaveDraft
+import com.minddump.core.data.CapsuleSaveOutcome
+import com.minddump.core.data.CapsuleSaveConflictException
 import com.minddump.core.data.MediaDraft
-import com.minddump.core.data.TodoLineDraft
+import com.minddump.core.data.OverlayDataEvents
+import com.minddump.core.data.todo.TaskLines
+import com.minddump.core.data.todo.TodoCapsuleNotOrangeException
 import com.minddump.core.data.local.CapsuleListItemRow
 import com.minddump.core.data.local.CapsuleTypeValues
 import com.minddump.core.domain.FlashCapsule
@@ -122,6 +127,51 @@ class MindDumpWebBridge @Inject constructor(
 
     private val _modelInstallState = MutableStateFlow<ModelInstallState>(ModelInstallState.Idle)
     val modelInstallState: StateFlow<ModelInstallState> = _modelInstallState.asStateFlow()
+
+    init {
+        // 23 号 §3.4/P1-3：service 进程勾掉待办 → OverlayDataEvents → SPA 增量刷新。
+        // W5 载荷 {reason:"todo", capsuleIds}（reason 值域追加，α4 载荷语义复用）；
+        // 无 SPA 打开时事件随通道为空丢弃（R7），重开由 Room 查询兜底。
+        scope.launch {
+            OverlayDataEvents.todoChanged.collect { changes ->
+                // 25 号 §6.6：按胶囊分组，补全 dates（首页按日期重拉进度，F6）与实际改动的行
+                // （编辑器把外部标记变化套到本地正文，X7）。
+                changes.groupBy { it.capsuleId }.forEach { (capsuleId, list) ->
+                    val payload = JSONObject()
+                        .put("reason", "todo")
+                        .put("capsuleIds", JSONArray().put(capsuleId))
+                        .put(
+                            "todoChanges",
+                            JSONArray(
+                                list.map { change ->
+                                    JSONObject()
+                                        .put("ordinal", change.ordinal)
+                                        .put("done", change.done)
+                                        .put("text", change.text)
+                                },
+                            ),
+                        )
+                    capsuleRepository.getById(capsuleId)?.let { capsule ->
+                        payload.put("dates", JSONArray().put(localDate(capsule.createdAt)))
+                    }
+                    emit("dataChanged", payload.toString())
+                }
+            }
+        }
+        // 24 号 §3.4/P1-4：service 进程剪贴板一键落笔记 → capsuleCreated →
+        // dataChanged{reason:"save", capsuleIds}（**值域复用**既有 save，W8，不新增 reason）。
+        scope.launch {
+            OverlayDataEvents.capsuleCreated.collect { capsuleIds ->
+                emit(
+                    "dataChanged",
+                    JSONObject()
+                        .put("reason", "save")
+                        .put("capsuleIds", JSONArray(capsuleIds))
+                        .toString(),
+                )
+            }
+        }
+    }
 
     // ── SPA WebView 通道（多宿主） ────────────────────────────────────────────────
     //
@@ -238,9 +288,10 @@ class MindDumpWebBridge @Inject constructor(
         }
     }
 
-    /** CaptureHostActivity 注入：SPA closeCaptureHost → finish 悬浮宿主（单槽，无宿主时 no-op）。 */
+    /** CaptureHostActivity 注入：SPA closeCaptureHost → 关闭悬浮宿主（单槽，无宿主时 no-op）。
+     *  参数为关窗原因（CaptureCloseReason）：saved=保存成功（宿主触发 SAVE_SUCCESS 触感）。 */
     @Volatile
-    var hostCloser: (() -> Unit)? = null
+    var hostCloser: ((String) -> Unit)? = null
 
     /** 当前 pickMedia 请求（SPA 保活路由：Editor/Capture 同挂载，靠 requestId 只处理发起页）。 */
     private data class PendingPick(val requestId: String?, val source: String)
@@ -369,7 +420,7 @@ class MindDumpWebBridge @Inject constructor(
             "getTodoItems" -> getTodoItemsRpc(params)
             "addTodoItem" -> addTodoItemRpc(params)
             "updateTodoItem" -> updateTodoItemRpc(params)
-            "toggleTodoItem" -> toggleTodoItemRpc(params)
+            "toggleTodoItem", "setTodoDone" -> setTodoDoneRpc(params)
             "deleteTodoItem" -> deleteTodoItemRpc(params)
             "reorderTodoItems" -> reorderTodoItemsRpc(params)
             "getMediaItems" -> getMediaItemsRpc(params)
@@ -386,7 +437,7 @@ class MindDumpWebBridge @Inject constructor(
             "getVoiceCaptureState" -> getVoiceCaptureStateRpc(params)
             "isVoiceModelInstalled" -> isVoiceModelInstalledRpc()
             "ensureVoiceEngine" -> ensureVoiceEngineRpc()
-            "closeCaptureHost" -> closeCaptureHostRpc()
+            "closeCaptureHost" -> closeCaptureHostRpc(params)
             "getAppInfo" -> JSONObject()
                 .put("bridgeVersion", 2)
                 .put(
@@ -505,7 +556,11 @@ class MindDumpWebBridge @Inject constructor(
             )
     }
 
-    /** α2（C-2 修复）：saveCapsule 全量持久化 —— content + todo 轨道 + 媒体 + 来源行。 */
+    /**
+     * 带基线保存（25 号 X3 / X6）：正文 + 类型 + 输入法 + 来源行 + 媒体轨一段事务落库，
+     * 待办行随正文自动同步——`todoItems` 入参已忽略（行是正文的投影，X2）。
+     * 显式带 `baseContent` 时校验基线，不符抛 `conflict_capsule_updated`；缺省 = 兼容期盲写。
+     */
     private suspend fun saveCapsuleRpc(params: JSONObject): JSONObject {
         val capsuleJson = params.optJSONObject("capsule") ?: params
         val id = capsuleJson.optString("id", "").trim()
@@ -514,16 +569,8 @@ class MindDumpWebBridge @Inject constructor(
         val inputMethod = capsuleJson.optString("inputMethod", "manual").ifBlank { "manual" }
         val source = capsuleJson.optString("source", "web").ifBlank { "web" }
         val attributionSource = capsuleJson.optString("attributionSource", "").takeIf { it.isNotBlank() }
-        val todoArr = capsuleJson.optJSONArray("todoItems")
+        val baseContent = if (capsuleJson.has("baseContent")) capsuleJson.optString("baseContent", "") else null
         val mediaArr = capsuleJson.optJSONArray("mediaItems")
-
-        val todos = todoArr?.let { arr ->
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val text = o.optString("text", "").trim()
-                if (text.isEmpty()) null else TodoLineDraft(text, o.optBoolean("completed", false))
-            }
-        }.orEmpty()
 
         val media = mediaArr?.let { arr ->
             (0 until arr.length()).mapNotNull { i ->
@@ -543,33 +590,34 @@ class MindDumpWebBridge @Inject constructor(
             }
         }.orEmpty()
 
-        // D-12 双轨保存编排（α5）：正文（含任务行原文）与 todo_items 一次提交，
-        // 不再因 todos 非空而丢弃 content（旧逻辑把正文重写成待办行拼接）。
-        val savedId: String = capsuleRepository.upsertCapsuleWithTodos(
-            id = id.ifBlank { null },
-            rawContent = content,
-            todos = todos,
-            capsuleType = type,
-            inputMethod = inputMethod,
-            source = source,
+        val outcome = capsuleRepository.saveCapsule(
+            CapsuleSaveDraft(
+                id = id.ifBlank { null },
+                content = content,
+                capsuleType = type,
+                inputMethod = inputMethod,
+                source = source,
+                attributionSource = attributionSource,
+                // 显式传入 mediaItems（含空数组=清空）才触碰媒体轨
+                mediaItems = if (mediaArr != null) media else null,
+                baseContent = baseContent,
+            ),
         ).getOrElse { throw it }
+        val saved = when (outcome) {
+            is CapsuleSaveOutcome.Conflict -> throw CapsuleSaveConflictException(outcome.current)
+            is CapsuleSaveOutcome.Saved -> outcome.capsule
+        }
 
-        // 媒体轨道：显式传入 mediaItems（含空数组=清空）才触碰；TODO 胶囊由 replaceMediaItems 拒绝
-        if (mediaArr != null) {
-            capsuleRepository.replaceMediaItems(savedId, media).getOrElse { throw it }
-        }
-        if (attributionSource != null) {
-            capsuleRepository.updateAttributionSource(savedId, attributionSource)
-        }
         // 语音产物补挂（S4，旧链路 pending 同款）：本次录音 WAV → voiceRecordingPath。
-        attachPendingVoiceWav(savedId)
-        // 草稿更新轨（id 非空）不落 inputMethod（repository updateExisting 语义），显式补一次。
-        if (id.isNotBlank()) {
-            capsuleRepository.updateInputMethod(savedId, inputMethod)
-        }
+        attachPendingVoiceWav(saved.id)
 
-        emitDataChanged(reason = "save", capsule = capsuleRepository.getById(savedId))
-        return JSONObject().put("id", savedId)
+        val persisted = capsuleRepository.getById(saved.id)
+        emitDataChanged(reason = "save", capsule = persisted)
+        return JSONObject()
+            .put("id", saved.id)
+            .put("updatedAt", persisted?.updatedAt ?: saved.updatedAt)
+            // 落库正文（服务端 trim 过）：客户端以它为下一次保存的基线，避免「发出去的和存下来的不一样」
+            .put("content", persisted?.content ?: saved.content)
     }
 
     /** 本次会话录音 WAV 挂到刚保存的胶囊；final 尚未回调时在保存协程内同步转换，避免竞态丢产物。 */
@@ -587,10 +635,12 @@ class MindDumpWebBridge @Inject constructor(
         }
     }
 
-    /** SPA 请求关闭悬浮录入宿主（CaptureHostActivity 注入 hostCloser；主界面误调为 no-op）。 */
-    private fun closeCaptureHostRpc(): JSONObject {
+    /** SPA 请求关闭悬浮录入宿主（CaptureHostActivity 注入 hostCloser；主界面误调为 no-op）。
+     *  reason 判别位见 [CaptureCloseReason]：saved=保存成功关窗（宿主侧触发保存触感）。 */
+    private fun closeCaptureHostRpc(params: JSONObject): JSONObject {
+        val reason = CaptureCloseReason.fromParams(params)
         val closer = hostCloser
-        if (closer != null) mainHandler.post { closer() }
+        if (closer != null) mainHandler.post { closer(reason) }
         return JSONObject()
     }
 
@@ -645,67 +695,57 @@ class MindDumpWebBridge @Inject constructor(
         )
     }
 
+    /**
+     * 待办 RPC（25 号 §6.5）：全部是「正文变换」——待办行是正文的投影，由仓库在同一事务里同步。
+     * 按序号寻址（第 index 条任务行，X4）；非 ORANGE 胶囊没有待办（X9）。
+     */
+    private suspend fun transformTodo(capsuleId: String, transform: (FlashCapsule) -> String): FlashCapsule? =
+        capsuleRepository.transformContent(capsuleId) { capsule ->
+            if (capsule.capsuleType != CapsuleTypeValues.ORANGE) throw TodoCapsuleNotOrangeException(capsuleId)
+            transform(capsule)
+        }.getOrElse { throw it }
+
     private suspend fun addTodoItemRpc(params: JSONObject): JSONObject {
         val capsuleId = params.optString("capsuleId", "")
-        val text = params.optString("text", "").trim()
-        if (text.isEmpty()) throw IllegalArgumentException("empty_todo_text")
-        val capsule = capsuleRepository.getById(capsuleId)
-            ?: throw IllegalStateException("capsule_not_found:$capsuleId")
-        val existing = capsuleRepository.listTodoItemsSync(capsuleId)
-        // D-12 双轨：待办轨道变更不得重写正文（原 replaceTodoItems 会把 content 覆盖成待办行拼接）
-        capsuleRepository.replaceTodoItemsKeepContent(
-            capsuleId,
-            existing.map { TodoLineDraft(it.content, it.isDone) } + TodoLineDraft(text, false),
-            capsule.capsuleType,
-        ).getOrElse { throw it }
+        val text = params.optString("text", "")
+        val saved = transformTodo(capsuleId) { TaskLines.add(it.content, text) } ?: return JSONObject()
         emitDataChanged("todoAdd", capsuleRepository.getById(capsuleId))
-        return JSONObject().put("order", existing.size)
+        return JSONObject().put("order", TaskLines.parse(saved.content).size - 1)
     }
 
     private suspend fun updateTodoItemRpc(params: JSONObject): JSONObject {
         val capsuleId = params.optString("capsuleId", "")
         val index = params.getInt("index")
-        val text = params.optString("text", "").trim()
-        val capsule = capsuleRepository.getById(capsuleId)
-            ?: throw IllegalStateException("capsule_not_found:$capsuleId")
-        val todos = capsuleRepository.listTodoItemsSync(capsuleId)
-        if (index !in todos.indices) throw IndexOutOfBoundsException("todo_index:$index")
-        if (text.isEmpty()) throw IllegalArgumentException("empty_todo_text")
-        val lines = todos.mapIndexed { i, t ->
-            if (i == index) TodoLineDraft(text, t.isDone) else TodoLineDraft(t.content, t.isDone)
-        }
-        capsuleRepository.replaceTodoItemsKeepContent(capsuleId, lines, capsule.capsuleType).getOrElse { throw it }
+        val text = params.optString("text", "")
+        val saved = transformTodo(capsuleId) { TaskLines.setText(it.content, index, text) } ?: return JSONObject()
         emitDataChanged("todoUpdate", capsuleRepository.getById(capsuleId))
         return JSONObject()
     }
 
-    private suspend fun toggleTodoItemRpc(params: JSONObject): JSONObject {
+    /**
+     * `setTodoDone{capsuleId,index,done,expectedText?}`：显式目标态，重复调用幂等（W3）。
+     * `toggleTodoItem` 是它的别名——不带 `done` 时按库内现值取反。
+     * 事件由仓库发布（`dataChanged{reason:"todo", todoChanges}`），这里不再重复发。
+     */
+    private suspend fun setTodoDoneRpc(params: JSONObject): JSONObject {
         val capsuleId = params.optString("capsuleId", "")
         val index = params.getInt("index")
-        val todos = capsuleRepository.listTodoItemsSync(capsuleId)
-        if (index !in todos.indices) throw IndexOutOfBoundsException("todo_index:$index")
-        capsuleRepository.toggleTodoItemDone(todos[index].id, !todos[index].isDone).getOrElse { throw it }
-        emitDataChanged("todoToggle", capsuleRepository.getById(capsuleId))
-        return JSONObject()
+        val expectedText = params.optString("expectedText", "").takeIf { it.isNotBlank() }
+        val done = if (params.has("done")) {
+            params.getBoolean("done")
+        } else {
+            val rows = capsuleRepository.listTodoItemsSync(capsuleId).sortedBy { it.sortOrder }
+            if (index !in rows.indices) throw IndexOutOfBoundsException("todo_index:$index")
+            !rows[index].isDone
+        }
+        val change = capsuleRepository.setTodoDone(capsuleId, index, done, expectedText).getOrElse { throw it }
+        return JSONObject().put("applied", change != null)
     }
 
     private suspend fun deleteTodoItemRpc(params: JSONObject): JSONObject {
         val capsuleId = params.optString("capsuleId", "")
         val index = params.getInt("index")
-        val capsule = capsuleRepository.getById(capsuleId)
-            ?: throw IllegalStateException("capsule_not_found:$capsuleId")
-        val todos = capsuleRepository.listTodoItemsSync(capsuleId)
-        if (index !in todos.indices) throw IndexOutOfBoundsException("todo_index:$index")
-        val lines = todos.filterIndexed { i, _ -> i != index }
-            .map { TodoLineDraft(it.content, it.isDone) }
-        if (lines.isEmpty()) {
-            // 保留胶囊自身类型（NOTE 型不改色；ORANGE 由仓库层降级为 BLUE）
-            capsuleRepository.convertTodoCapsuleToNote(capsuleId, capsule.capsuleType)
-                .getOrElse { throw it }
-        } else {
-            capsuleRepository.replaceTodoItemsKeepContent(capsuleId, lines, capsule.capsuleType)
-                .getOrElse { throw it }
-        }
+        val saved = transformTodo(capsuleId) { TaskLines.remove(it.content, index) } ?: return JSONObject()
         emitDataChanged("todoDelete", capsuleRepository.getById(capsuleId))
         return JSONObject()
     }
@@ -714,20 +754,7 @@ class MindDumpWebBridge @Inject constructor(
         val capsuleId = params.optString("capsuleId", "")
         val from = params.getInt("from")
         val to = params.getInt("to")
-        val capsule = capsuleRepository.getById(capsuleId)
-            ?: throw IllegalStateException("capsule_not_found:$capsuleId")
-        val todos = capsuleRepository.listTodoItemsSync(capsuleId)
-        if (from !in todos.indices || to !in todos.indices) {
-            throw IndexOutOfBoundsException("todo_index:$from/$to")
-        }
-        val mutable = todos.toMutableList()
-        val item = mutable.removeAt(from)
-        mutable.add(to, item)
-        capsuleRepository.replaceTodoItemsKeepContent(
-            capsuleId,
-            mutable.map { TodoLineDraft(it.content, it.isDone) },
-            capsule.capsuleType,
-        ).getOrElse { throw it }
+        val saved = transformTodo(capsuleId) { TaskLines.move(it.content, from, to) } ?: return JSONObject()
         emitDataChanged("todoReorder", capsuleRepository.getById(capsuleId))
         return JSONObject()
     }
@@ -954,6 +981,10 @@ class MindDumpWebBridge @Inject constructor(
         if (patch.has("smartSidebarHandleYPct")) {
             store.setSmartSidebarHandleYPct(patch.getDouble("smartSidebarHandleYPct").toFloat())
         }
+        // 把手外观（23 号 §12.10：参考 ColorOS 浮标设置）。
+        if (patch.has("handleDisplayMode")) store.setHandleDisplayMode(patch.getString("handleDisplayMode"))
+        if (patch.has("handleSizeScale")) store.setHandleSizeScale(patch.getDouble("handleSizeScale").toFloat())
+        if (patch.has("handleOpacity")) store.setHandleOpacity(patch.getDouble("handleOpacity").toFloat())
         // α3：外观字段先经 AppearanceSettingsJson.applyPatch coerce，再落 Store（越界/非法值吸收）。
         val appearance = AppearanceSettingsJson.applyPatch(patch, store.settingsFlow.first())
         if (patch.has("glassAlpha")) store.setGlassAlpha(appearance.glassAlpha)
@@ -984,6 +1015,9 @@ class MindDumpWebBridge @Inject constructor(
             .put("showSmartSidebarHandle", s.showSmartSidebarHandle)
             .put("smartSidebarSide", s.smartSidebarSide)
             .put("smartSidebarHandleYPct", s.smartSidebarHandleYPct.toDouble())
+            .put("handleDisplayMode", s.handleDisplayMode)
+            .put("handleSizeScale", s.handleSizeScale.toDouble())
+            .put("handleOpacity", s.handleOpacity.toDouble())
             .put("glassAlpha", appearance.getDouble("glassAlpha"))
             .put("glassAlphaMin", appearance.getDouble("glassAlphaMin"))
             .put("glassAlphaMax", appearance.getDouble("glassAlphaMax"))

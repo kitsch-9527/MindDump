@@ -35,6 +35,30 @@ class NavigationTest {
     }
 
     @Test
+    fun navigate_settings_subRoute_trigger_andBack() {
+        // 09 号《设置分类导航改造计划》§8：分类首页 → 子页 → 返回（保活容器内分发）
+        onWebView()
+            .withElement(DriverAtoms.findElement(Locator.CSS_SELECTOR, "[data-testid=\"nav-settings\"]"))
+            .perform(DriverAtoms.webClick())
+
+        onWebView()
+            .withElement(DriverAtoms.findElement(Locator.CSS_SELECTOR, "[data-testid=\"settings-nav-trigger\"]"))
+            .perform(DriverAtoms.webClick())
+
+        onWebView()
+            .withElement(DriverAtoms.findElement(Locator.CSS_SELECTOR, "[data-testid=\"settings-sub-trigger\"]"))
+            .check(webMatches(DriverAtoms.getText(), containsString("")))
+
+        onWebView()
+            .withElement(DriverAtoms.findElement(Locator.CSS_SELECTOR, "[data-testid=\"settings-back\"]"))
+            .perform(DriverAtoms.webClick())
+
+        onWebView()
+            .withElement(DriverAtoms.findElement(Locator.CSS_SELECTOR, "[data-testid=\"settings-page\"]"))
+            .check(webMatches(DriverAtoms.getText(), containsString("")))
+    }
+
+    @Test
     fun navigate_home_quickCaptureButtonExists() {
         // Verify quick capture button opens sheet
         onWebView()

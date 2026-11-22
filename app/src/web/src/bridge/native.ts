@@ -185,7 +185,14 @@ export const Native = {
     return rpc<CapsuleJson | null>("getCapsule", { id });
   },
 
-  saveCapsule(capsule: Partial<CapsuleJson> & { content: string }): Promise<{ id: string }> {
+  /**
+   * 带基线保存（25 号 X3 / X6）：正文、类型、媒体轨一段事务落库，待办行随正文自动同步
+   * （`todoItems` 入参已忽略）。带 `baseContent`（上次同步到的正文原文）时，库内正文已被
+   * 别处修改会拒绝：`conflict_capsule_updated`。
+   */
+  saveCapsule(
+    capsule: Partial<CapsuleJson> & { content: string; baseContent?: string },
+  ): Promise<{ id: string; updatedAt?: number; content?: string }> {
     return rpc("saveCapsule", { capsule });
   },
 
@@ -209,6 +216,16 @@ export const Native = {
     return rpc("toggleFavorite", { id });
   },
 
+  /**
+   * 显式目标态（25 号 §6.5），重复调用幂等。`expectedText` 是点击时的行文本，
+   * 目标行已被别处改动时拒绝：`todo_text_mismatch`。
+   */
+  setTodoDone(capsuleId: string, index: number, done: boolean, expectedText?: string): Promise<{ applied: boolean }> {
+    return rpc("setTodoDone", { capsuleId, index, done, ...(expectedText ? { expectedText } : {}) });
+  },
+
+  // 以下 5 个按序号寻址的待办 RPC，桥侧已改为「正文变换」实现；编辑器不再调用它们
+  //（25 号 X5：轨卡是正文的派生视图），保留给其他宿主。
   getTodoItems(capsuleId: string): Promise<{ items: TodoItemJson[] }> {
     return rpc("getTodoItems", { capsuleId });
   },
@@ -318,9 +335,11 @@ export const Native = {
     return rpc("getVoiceCaptureState", consumeLastFinal ? { consumeLastFinal: true } : {});
   },
 
-  /** 悬浮录入宿主（CaptureHostActivity）内请求关窗；主界面 WebView 调用为 no-op。 */
-  closeCaptureHost(): Promise<void> {
-    return rpc("closeCaptureHost");
+  /** 悬浮录入宿主（CaptureHostActivity）内请求关窗；主界面 WebView 调用为 no-op。
+   *  reason（08 号 T1.1）：saved=保存成功关窗（宿主触发 SAVE_SUCCESS 触感）｜
+   *  cancel=取消/点外部关窗。缺省时桥侧按 cancel 处理，旧调用方语义不变。 */
+  closeCaptureHost(opts?: { reason?: "saved" | "cancel" }): Promise<void> {
+    return rpc("closeCaptureHost", opts?.reason ? { reason: opts.reason } : {});
   },
 
   async isVoiceModelInstalled(): Promise<boolean> {
@@ -469,6 +488,12 @@ export interface AppSettingsJson {
   smartSidebarSide: "left" | "right";
   /** 把手垂直位置，视口高度百分比 0.08–0.92；面板宽高自适应，不再持久化。 */
   smartSidebarHandleYPct: number;
+  /** 把手外观（23 号 §12.10，参考 ColorOS 浮标）：常驻 always | 自动隐藏 auto_hide。 */
+  handleDisplayMode: "always" | "auto_hide";
+  /** 把手大小缩放 0.80–1.40（仅视觉胶囊，热区不变）。 */
+  handleSizeScale: number;
+  /** 把手透明度 0.30–1.00（默认 0.55）。 */
+  handleOpacity: number;
   /** 外观：全局玻璃透明度 0.30–1.00（默认 0.78；R-07 单源，写入后全玻璃面热生效）。 */
   glassAlpha: number;
   glassAlphaMin: number;

@@ -7,11 +7,15 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,25 +23,39 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -46,6 +64,9 @@ import com.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.minddump.app.ui.fold.PostureBus
 import com.minddump.app.ui.theme.MindDumpTheme
+import com.minddump.app.ui.theme.MindDumpTokens
+import com.minddump.core.ui.haptics.HapticEvent
+import com.minddump.core.ui.haptics.Haptics
 import com.minddump.service.CAPTURE_MODE_KEYBOARD
 import com.minddump.service.CAPTURE_MODE_VOICE
 import com.minddump.service.EXTRA_CAPTURE_MODE
@@ -53,6 +74,8 @@ import com.minddump.service.EXTRA_TRIGGER_TRACE_ID
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
 /**
@@ -77,8 +100,11 @@ class CaptureHostActivity : ComponentActivity() {
     /** 冷启动时 Activity 尚未 onStart，语音开录推迟到可见后再执行。 */
     private var pendingVoiceTraceId: String? = null
 
-    /** SPA 请求关窗（closeCaptureHost rpc）→ finish；onDestroy 注销。 */
-    private val hostCloser: () -> Unit = { finish() }
+    /** 关窗原因信号：hostCloser / 点外部写入 → 卡片播退场动效，尾帧 finish（T1.2/T1.4）。 */
+    private val exitReason = MutableStateFlow<String?>(null)
+
+    /** SPA 请求关窗（closeCaptureHost rpc）：saved=保存成功（宿主触发 SAVE_SUCCESS 触感）。 */
+    private val hostCloser: (String) -> Unit = { reason -> exitReason.value = reason }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,7 +120,9 @@ class CaptureHostActivity : ComponentActivity() {
                 CaptureHostCard(
                     bridge = webBridge,
                     initialHash = initialHash,
-                    onHostExit = { finish() },
+                    exitReason = exitReason,
+                    onHostExit = { exitReason.value = CaptureCloseReason.CANCEL },
+                    onExitFinished = { finish() },
                 )
             }
         }
@@ -204,6 +232,11 @@ class CaptureHostActivity : ComponentActivity() {
                     android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
             )
         }
+        // 刘海屏：允许渲染进刘海区，几何由 WindowInsets.statusBars 兜住卡片留白（08 号 §4.1）
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         val nightMode = (resources.configuration.uiMode and
             Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         window.statusBarColor = android.graphics.Color.TRANSPARENT
@@ -219,17 +252,63 @@ class CaptureHostActivity : ComponentActivity() {
 }
 
 /**
- * 悬浮卡片容器：全屏透明点击层（点外部关窗）+ 圆角卡片（视觉参数同旧浮层 FlashNoteOverlayContent）。
- * 卡片内先渲染骨架（透明 WebView 加载 SPA 期间可见），SPA 首帧自绘后覆盖。
+ * 悬浮卡片容器（08 号 T1.3–T1.5）：全屏透明点击层（点外部关窗）+ 自适应圆角卡片。
+ *
+ * 几何由 [CaptureCardGeometry] 纯函数给出（宽屏限宽 640 / 竖屏高 ≤62% 横屏 ≤80% /
+ * insets+12dp 留白 / HOVER·横展铰链对齐）；Surface 透明化——卡片底色由 SPA 自绘
+ * （rgba(--md-panel-tint-rgb, 0.94) 磨砂），原生只负责 26dp 圆角 + 14dp 投影。
+ * 入场 scale .92→1 + fade（spring 0.8/MediumLow）；退场 140ms cubic(0.4,0,0.2,1)，
+ * 尾帧 [onExitFinished]（finish），退场前按 reason 触发保存成功触感。
  */
 @Composable
 private fun CaptureHostCard(
     bridge: MindDumpWebBridge,
     initialHash: String,
+    exitReason: StateFlow<String?>,
     onHostExit: () -> Unit,
+    onExitFinished: () -> Unit,
 ) {
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val maxCardHeight = (configuration.screenHeightDp * 0.6f).dp
+    val density = LocalDensity.current
+    val fold by PostureBus.state.collectAsState()
+    val topInsetDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
+    val bottomInsetDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
+
+    val geo = remember(
+        configuration.screenWidthDp, configuration.screenHeightDp, fold,
+        topInsetDp, bottomInsetDp, density,
+    ) {
+        CaptureCardGeometry.resolve(
+            screenWidthDp = configuration.screenWidthDp,
+            screenHeightDp = configuration.screenHeightDp,
+            posture = fold.posture.name,
+            hingeTopPx = fold.hingeBoundsPx?.top,
+            density = density.density,
+            topInsetDp = topInsetDp,
+            bottomInsetDp = bottomInsetDp,
+        )
+    }
+    val cardShape = RoundedCornerShape(MindDumpTokens.RBubble)
+
+    // 入场 scale .92→1 + alpha 0→1；退场共用同一 progress（1→0），尾帧 finish。
+    val progress = remember { Animatable(0f) }
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
+    }
+    LaunchedEffect(exitReason) {
+        exitReason.collect { reason ->
+            if (reason == null || leaving) return@collect
+            leaving = true
+            if (reason == CaptureCloseReason.SAVED) {
+                Haptics(context).perform(HapticEvent.SAVE_SUCCESS)
+            }
+            progress.animateTo(0f, tween(durationMillis = 140, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)))
+            onExitFinished()
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -241,17 +320,26 @@ private fun CaptureHostCard(
         Surface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 12.dp, vertical = 48.dp)
-                .fillMaxWidth()
-                .heightIn(max = maxCardHeight)
-                .clip(RoundedCornerShape(20.dp))
+                .padding(
+                    top = with(density) { geo.topPaddingPx.toDp() },
+                    bottom = with(density) { geo.bottomPaddingPx.toDp() },
+                )
+                .width(with(density) { geo.widthPx.toDp() })
+                .heightIn(max = with(density) { geo.maxHeightPx.toDp() })
+                .graphicsLayer {
+                    scaleX = progress.value.coerceIn(0.92f, 1f)
+                    scaleY = scaleX
+                    alpha = progress.value
+                    transformOrigin = TransformOrigin(0.5f, 0f) // 自顶部中心长出，贴近 ColorOS 录入卡手感
+                }
+                .shadow(elevation = 14.dp, shape = cardShape)
+                .clip(cardShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { /* 吃掉卡片内点击，避免冒泡到外部关闭层 */ },
-            shape = RoundedCornerShape(20.dp),
-            shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.surface,
+            shape = cardShape,
+            color = Color.Transparent, // 卡片 tint 由 SPA 自绘（08 号 T1.5）
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 BootSkeleton(modifier = Modifier.align(Alignment.Center))

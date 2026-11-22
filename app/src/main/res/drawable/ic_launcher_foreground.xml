@@ -4,7 +4,18 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,38h32v4H38zM38,46h24v4H38zM38,54h28v4H38zM38,62h20v4H38z" />
+    <!-- 闪念胶囊：倾斜的胶囊体 + 橙色端帽。整体落在自适应图标安全区内。 -->
+    <group
+        android:rotation="-45"
+        android:pivotX="54"
+        android:pivotY="54">
+        <!-- 胶囊体（白色） -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M40,40a14,14 0 0 1 28,0v28a14,14 0 0 1 -28,0z" />
+        <!-- 端帽（橙色），下半段 -->
+        <path
+            android:fillColor="#FF9F0A"
+            android:pathData="M40,54h28v14a14,14 0 0 1 -28,0z" />
+    </group>
 </vector>
