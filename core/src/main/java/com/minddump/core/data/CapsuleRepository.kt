@@ -11,6 +11,12 @@ import com.minddump.core.data.local.FlashCapsuleEntity
 import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.data.local.TodoItemDao
 import com.minddump.core.data.local.TodoItemEntity
+import com.minddump.core.data.todo.TaskLine
+import com.minddump.core.data.todo.TaskLines
+import com.minddump.core.data.todo.TodoCapsuleNotOrangeException
+import com.minddump.core.data.todo.TodoIndexException
+import com.minddump.core.data.todo.TodoProjection
+import com.minddump.core.data.todo.TodoTextMismatchException
 import com.minddump.core.data.media.AttachmentStore
 import com.minddump.core.domain.ActiveCapsuleFirstMedia
 import com.minddump.core.domain.CapsuleMediaItem
@@ -57,6 +63,44 @@ class EmptyCapsuleContentException : Exception("empty_capsule_content")
 class EmptyTodoItemsException : Exception("empty_todo_items")
 
 class CapsuleNotFoundException(val capsuleId: String) : Exception("capsule_not_found:$capsuleId")
+
+class CapsuleSaveConflictException(val current: FlashCapsule) : Exception("conflict_capsule_updated")
+
+/** 带基线保存的入参（25 号 X3 / X6）。 */
+data class CapsuleSaveDraft(
+    val id: String?,
+    val content: String,
+    val capsuleType: String,
+    val inputMethod: String,
+    val source: String,
+    val attributionSource: String? = null,
+    /** null = 不触碰媒体轨；非 null（含空表）= 整体替换。 */
+    val mediaItems: List<MediaDraft>? = null,
+    /** 上次同步到的正文原文；非 null 时做基线校验（X6），不符即拒绝。 */
+    val baseContent: String? = null,
+)
+
+sealed interface CapsuleSaveOutcome {
+    data class Saved(val capsule: FlashCapsule) : CapsuleSaveOutcome
+    data class Conflict(val current: FlashCapsule) : CapsuleSaveOutcome
+}
+
+/** 一次待办变换实际改动的行（`dataChanged{reason:"todo"}` 载荷）。 */
+data class TodoChange(
+    val capsuleId: String,
+    val ordinal: Int,
+    val done: Boolean,
+    val text: String,
+)
+
+/** 启动期投影修复的结果（25 号 §10）。 */
+data class TodoProjectionRepairReport(
+    val scanned: Int,
+    /** 正文被改写（回填 / TODO 模式转换）的胶囊。 */
+    val contentRewritten: List<String>,
+    /** 待办行被重新对齐（含清空）的胶囊。 */
+    val rowsRealigned: List<String>,
+)
 
 /**
  * DB 事务边界。生产环境由 DI 提供 [androidx.room.withTransaction] 实现；
@@ -131,13 +175,21 @@ class CapsuleRepository @Inject constructor(
                     deletedAt = null,
                     contentMode = ContentModeValues.NOTE,
                 )
-            capsuleDao.insert(entity)
+            transactionRunner.inTransaction {
+                capsuleDao.insert(entity)
+                syncTodoProjection(id, capsuleType, content, now)
+            }
             Result.success(id)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
+    /**
+     * 25 号注：旧模型遗留（世界 A 浮层 / 早期双轨），生产已无调用方或仅旧代码编译依赖；
+     * 不要在新代码里调用，更不要经此写 `capsule_todo_items`（I2）。
+     * 正文是无标记纯文本行、行是真相（`contentMode=TODO`）；产物由启动修复 M4 转为任务行。
+     */
     suspend fun insertTodoCapsule(
         rawContent: String,
         capsuleType: String,
@@ -253,7 +305,10 @@ class CapsuleRepository @Inject constructor(
                         deletedAt = null,
                         contentMode = ContentModeValues.NOTE,
                     )
-                capsuleDao.insert(entity)
+                transactionRunner.inTransaction {
+                    capsuleDao.insert(entity)
+                    syncTodoProjection(newId, capsuleType, content, now)
+                }
                 Result.success(newId)
             } else {
                 val existing = capsuleDao.getById(id)
@@ -266,7 +321,9 @@ class CapsuleRepository @Inject constructor(
                         inputMethod = inputMethod,
                         updatedAt = now,
                     )
-                val rows = capsuleDao.update(updated)
+                val rows = transactionRunner.inTransaction {
+                    capsuleDao.update(updated).also { syncTodoProjection(id, capsuleType, content, now) }
+                }
                 if (rows == 0) Result.failure(CapsuleNotFoundException(id))
                 else {
                     Result.success(id)
@@ -297,7 +354,9 @@ class CapsuleRepository @Inject constructor(
                     capsuleType = capsuleType,
                     updatedAt = now,
                 )
-            val rows = capsuleDao.update(updated)
+            val rows = transactionRunner.inTransaction {
+                capsuleDao.update(updated).also { syncTodoProjection(id, capsuleType, content, now) }
+            }
             if (rows == 0) Result.failure(CapsuleNotFoundException(id))
             else {
                 Result.success(Unit)
@@ -630,12 +689,10 @@ class CapsuleRepository @Inject constructor(
                             ),
                         )
                     if (rows == 0) throw CapsuleNotFoundException(newId)
+                    syncTodoProjection(newId, capsuleType, content, now)
                     newId to replaceRes
                 } else {
                     val existing = capsuleDao.getById(id) ?: throw CapsuleNotFoundException(id)
-                    if (existing.contentMode == ContentModeValues.TODO) {
-                        todoItemDao.deleteByCapsuleId(id)
-                    }
                     val replaceRes = replaceMediaItemsInternal(id, resolved, now)
                     val rows =
                         capsuleDao.update(
@@ -649,6 +706,7 @@ class CapsuleRepository @Inject constructor(
                             ),
                         )
                     if (rows == 0) throw CapsuleNotFoundException(id)
+                    syncTodoProjection(id, capsuleType, content, now)
                     id to replaceRes
                 }
             }
@@ -658,6 +716,193 @@ class CapsuleRepository @Inject constructor(
             onSuccess = { Result.success(it) },
             onFailure = { Result.failure(it) },
         )
+    }
+
+    // ── 25 号：单一写入口（正文变换 / 带基线保存 / 投影同步 / 存量修复）──────────
+
+    /**
+     * A 类写入口 · 正文变换（25 号 X3）：事务内读**最新**胶囊，[transform] 基于它给出新正文；
+     * 返回 null 表示无变化（不写、不发事件）。待办投影在同一事务内同步。
+     */
+    suspend fun transformContent(
+        id: String,
+        transform: (FlashCapsule) -> String?,
+    ): Result<FlashCapsule?> = withContext(Dispatchers.IO) {
+        runCatching {
+            transactionRunner.inTransaction {
+                val existing = capsuleDao.getById(id) ?: throw CapsuleNotFoundException(id)
+                val next = transform(existing.toDomain()) ?: return@inTransaction null
+                if (next == existing.content) return@inTransaction null
+                val now = System.currentTimeMillis()
+                val updated = existing.copy(content = next, updatedAt = now)
+                capsuleDao.update(updated)
+                syncTodoProjection(id, updated.capsuleType, next, now)
+                updated.toDomain()
+            }
+        }
+    }
+
+    /**
+     * 勾掉 / 撤销待办（25 号 X4）：按（胶囊，序号）寻址，可带点击时的行文本做校验。
+     * 已是目标态返回 `Result.success(null)`（W2 幂等）；写成功后发布 `todoChanged`。
+     */
+    suspend fun setTodoDone(
+        id: String,
+        ordinal: Int,
+        done: Boolean,
+        expectedText: String? = null,
+    ): Result<TodoChange?> = withContext(Dispatchers.IO) {
+        var lineText = ""
+        val outcome = transformContent(id) { capsule ->
+            if (capsule.capsuleType != CapsuleTypeValues.ORANGE) throw TodoCapsuleNotOrangeException(id)
+            val line = TaskLines.parse(capsule.content).getOrNull(ordinal) ?: throw TodoIndexException(ordinal)
+            if (expectedText != null && line.text != expectedText.trim()) throw TodoTextMismatchException()
+            lineText = line.text
+            if (line.done == done) null else TaskLines.setDone(capsule.content, ordinal, done)
+        }
+        val change = outcome.getOrNull()?.let { TodoChange(id, ordinal, done, lineText) }
+        if (change != null) OverlayDataEvents.todoChanged.tryEmit(listOf(change))
+        outcome.map { change }
+    }
+
+    /**
+     * B 类写入口 · 带基线保存（25 号 X3 / X6）：正文、类型、输入法、来源行、媒体轨一段事务落库，
+     * 待办投影同步。`baseContent` 非空且与库内正文不同 → [CapsuleSaveOutcome.Conflict]，不写。
+     */
+    suspend fun saveCapsule(draft: CapsuleSaveDraft): Result<CapsuleSaveOutcome> =
+        withContext(Dispatchers.IO) {
+            val content = trimmedNonBlankContent(draft.content)
+                ?: return@withContext Result.failure(EmptyCapsuleContentException())
+            if (!isKnownCapsuleType(draft.capsuleType)) {
+                return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:${draft.capsuleType}"))
+            }
+            if (!isKnownInputMethod(draft.inputMethod)) {
+                return@withContext Result.failure(IllegalArgumentException("unknown_input_method:${draft.inputMethod}"))
+            }
+            val draftId = draft.id?.takeIf { it.isNotBlank() }
+            val touchMedia = draft.mediaItems != null
+            runCatching {
+                val resolved = if (touchMedia) resolveMediaDrafts(draft.mediaItems.orEmpty()) else emptyList()
+                var mediaResult: ReplaceMediaResult? = null
+                val outcome = transactionRunner.inTransaction {
+                    val now = System.currentTimeMillis()
+                    if (draftId == null) {
+                        val newId = UUID.randomUUID().toString()
+                        capsuleDao.insert(
+                            FlashCapsuleEntity(
+                                id = newId,
+                                content = content,
+                                capsuleType = draft.capsuleType,
+                                inputMethod = draft.inputMethod,
+                                triggerSource = draft.source,
+                                createdAt = now,
+                                updatedAt = now,
+                                deletedAt = null,
+                                contentMode = ContentModeValues.NOTE,
+                            ),
+                        )
+                        if (touchMedia) mediaResult = replaceMediaItemsInternal(newId, resolved, now)
+                        syncTodoProjection(newId, draft.capsuleType, content, now)
+                        CapsuleSaveOutcome.Saved(capsuleDao.getById(newId)!!.toDomain())
+                    } else {
+                        val existing = capsuleDao.getById(draftId) ?: throw CapsuleNotFoundException(draftId)
+                        if (draft.baseContent != null && draft.baseContent != existing.content) {
+                            return@inTransaction CapsuleSaveOutcome.Conflict(existing.toDomain())
+                        }
+                        val rows =
+                            capsuleDao.update(
+                                existing.copy(
+                                    content = content,
+                                    capsuleType = draft.capsuleType,
+                                    inputMethod = draft.inputMethod,
+                                    updatedAt = now,
+                                    contentMode = ContentModeValues.NOTE,
+                                ),
+                            )
+                        if (rows == 0) throw CapsuleNotFoundException(draftId)
+                        if (draft.attributionSource != null) {
+                            capsuleDao.updateAttributionSource(draftId, draft.attributionSource)
+                        }
+                        if (touchMedia) mediaResult = replaceMediaItemsInternal(draftId, resolved, now)
+                        syncTodoProjection(draftId, draft.capsuleType, content, now)
+                        CapsuleSaveOutcome.Saved(capsuleDao.getById(draftId)!!.toDomain())
+                    }
+                }
+                mediaResult?.let { runPostReplaceMediaGc(it) }
+                outcome
+            }
+        }
+
+    /**
+     * 存量修复（25 号 §10，M1–M6）：每次启动幂等重跑。**只回填、不删除任何待办文本**；
+     * 正文与行不一致时一律以正文为准重新投影。
+     */
+    suspend fun repairTodoProjection(): Result<TodoProjectionRepairReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            val rewritten = ArrayList<String>()
+            val realigned = ArrayList<String>()
+            val all = capsuleDao.listAllSync()
+            for (capsule in all) {
+                var content = capsule.content
+                var mode = capsule.contentMode
+                val rows = todoItemDao.listByCapsuleIdSync(capsule.id)
+                    .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+
+                // M4：旧待办模式胶囊（正文是无标记纯文本行）→ 行转任务行，转 NOTE
+                if (mode == ContentModeValues.TODO) {
+                    val plainLines = content.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+                    if (plainLines.isNotEmpty()) {
+                        content = TaskLines.toTaskLines(
+                            plainLines.mapIndexed { i, text -> text to (rows.getOrNull(i)?.isDone == true) },
+                        )
+                    }
+                    mode = ContentModeValues.NOTE
+                }
+
+                // M1 / M6：行文本在正文任务行里找不到 → 回填到正文末尾
+                val bodyTexts = TaskLines.parse(content).map { it.text }.toMutableList()
+                for (row in rows) {
+                    val text = row.content.trim()
+                    if (text.isEmpty()) continue
+                    val at = bodyTexts.indexOfFirst { it == text }
+                    if (at >= 0) bodyTexts.removeAt(at) else content = TaskLines.add(content, text, row.isDone)
+                }
+
+                val nextContent = content
+                val nextMode = mode
+                transactionRunner.inTransaction {
+                    val now = System.currentTimeMillis()
+                    if (nextContent != capsule.content || nextMode != capsule.contentMode) {
+                        capsuleDao.update(
+                            capsule.copy(content = nextContent, contentMode = nextMode, updatedAt = now),
+                        )
+                        rewritten += capsule.id
+                    }
+                    if (syncTodoProjection(capsule.id, capsule.capsuleType, nextContent, now)) {
+                        realigned += capsule.id
+                    }
+                }
+            }
+            TodoProjectionRepairReport(scanned = all.size, contentRewritten = rewritten, rowsRealigned = realigned)
+        }
+    }
+
+    /**
+     * I1 的唯一执行点：让 `capsule_todo_items` 等于正文的投影（25 号 §6.3）。
+     * 必须与写胶囊在同一事务内调用；返回是否有行被改动。
+     */
+    private fun syncTodoProjection(capsuleId: String, capsuleType: String, content: String, now: Long): Boolean {
+        val plan = TodoProjection.plan(
+            capsuleId = capsuleId,
+            existing = todoItemDao.listByCapsuleIdSync(capsuleId),
+            target = TodoProjection.target(capsuleType, content),
+            now = now,
+        )
+        if (plan.isEmpty) return false
+        plan.deleteIds.forEach { todoItemDao.deleteById(it) }
+        plan.updates.forEach { todoItemDao.updateRow(it) }
+        if (plan.inserts.isNotEmpty()) todoItemDao.insertAll(plan.inserts)
+        return true
     }
 
     suspend fun updateExistingNoteWithMedia(
@@ -678,6 +923,12 @@ class CapsuleRepository @Inject constructor(
         ).map { Unit }
     }
 
+    /**
+     * 25 号注：旧模型遗留（世界 A 浮层 / 早期双轨），生产已无调用方或仅旧代码编译依赖；
+     * 不要在新代码里调用，更不要经此写 `capsule_todo_items`（I2）。
+     * 会把正文覆盖成无标记纯文本行。
+     */
+    @Deprecated("25 号 X9：待办模式已退役，待办写入统一走 saveCapsule / transformContent")
     suspend fun replaceTodoItems(
         capsuleId: String,
         lines: List<TodoLineDraft>,
@@ -734,6 +985,9 @@ class CapsuleRepository @Inject constructor(
         }
 
     /**
+     * 25 号注：旧模型遗留（世界 A 浮层 / 早期双轨），生产已无调用方或仅旧代码编译依赖；
+     * 不要在新代码里调用，更不要经此写 `capsule_todo_items`（I2）。
+     *
      * D-12 双轨保存编排：正文轨（任务行原文保留在 content，contentMode=NOTE）
      * 与待办轨（todo_items 全量替换）一次提交，供 Web 键盘直录（泡/编辑器）共用。
      * - id=null + content 非空：insertNew(content) → 替换 todo_items（保留正文）
@@ -767,15 +1021,18 @@ class CapsuleRepository @Inject constructor(
                 else ->
                     insertTodoCapsule(normalizedTodos, capsuleType, inputMethod, source).getOrElse { throw it }
             }
-            if (normalizedTodos.isNotEmpty()) {
-                replaceTodoItemsKeepContent(targetId, normalizedTodos, capsuleType).getOrElse { throw it }
-            }
+            // 25 号 X2：待办行是正文的投影，随正文写入自动同步；todos 入参不再读取。
             targetId
         }
     }
 
-    /** [replaceTodoItems] 的「保留正文」变体：只替换 todo_items 行，不改 content/contentMode。
-     *  Web 桥的待办增删改排序一律走本方法（D-12 双轨：正文轨不被待办操作重写）。 */
+    /**
+     * 25 号注：旧模型遗留（世界 A 浮层 / 早期双轨），生产已无调用方或仅旧代码编译依赖；
+     * 不要在新代码里调用，更不要经此写 `capsule_todo_items`（I2）。
+     * 只替换 todo_items 行、不动正文——这正是 25 号要消除的「行与正文分叉」；
+     * 桥的待办 RPC 已改为正文变换，本方法仅为编译兼容保留。
+     */
+    @Deprecated("25 号 I2：待办行只能由投影同步写；请用 transformContent + TaskLines 命令")
     suspend fun replaceTodoItemsKeepContent(
         capsuleId: String,
         lines: List<TodoLineDraft>,
@@ -815,19 +1072,6 @@ class CapsuleRepository @Inject constructor(
         }
     }
 
-    suspend fun toggleTodoItemDone(itemId: Long, isDone: Boolean): Result<Unit> =
-        withContext(Dispatchers.IO) {
-            val now = System.currentTimeMillis()
-            val rows = todoItemDao.updateDone(
-                id = itemId,
-                isDone = isDone,
-                doneAt = if (isDone) now else null,
-                updatedAt = now,
-            )
-            if (rows == 0) Result.failure(IllegalStateException("todo_item_not_found:$itemId"))
-            else Result.success(Unit)
-        }
-
     fun observeTodoProgress(capsuleId: String): Flow<TodoProgress> =
         todoItemDao.observeByCapsuleId(capsuleId).map { rows ->
             val completed = rows.count { it.isDone }
@@ -845,6 +1089,9 @@ class CapsuleRepository @Inject constructor(
         }
 
     /**
+     * 25 号注：旧模型遗留（世界 A 浮层 / 早期双轨），生产已无调用方或仅旧代码编译依赖；
+     * 不要在新代码里调用，更不要经此写 `capsule_todo_items`（I2）。
+     *
      * Converts a todo capsule to a plain note: merges todo lines into [FlashCapsuleEntity.content]
      * as plain text (no `[ ]` / `[x]` markers), sets [FlashCapsuleEntity.contentMode] to
      * [ContentModeValues.NOTE], deletes todo rows, and persists [newCapsuleType] (the color the user

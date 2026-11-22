@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
+  import { fade } from "svelte/transition";
   import { Native } from "../bridge/native";
   import SiyuanEditor from "../components/SiyuanEditor.svelte";
   import SystemHealthBanner from "../components/SystemHealthBanner.svelte";
   import { routeState, navigate } from "../stores/routeStore";
   import { lastVoiceFinal, type VoiceFinalPayload } from "../stores/voiceCaptureStore";
-  import { extractTodoLines } from "../lib/todomd";
   import { toast } from "../lib/toast";
 
   // β1：保活挂载 —— source/traceId/mode 来自顶层 trigger 事件写入的路由参数
@@ -18,6 +18,37 @@
   let capsuleTypeValue: string = "BLUE";
   let editorRef: SiyuanEditor;
   let saving = false;
+
+  // IME 自适应（08 号 T1.9 / A3「操作行贴底」）：adjustResize 下 100vh 链路不缩，
+  // 用 visualViewport 精确可视高度直接驱动卡片高度，IME 弹出时操作行始终贴键盘上缘。
+  let visibleH = "";
+  onMount(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const apply = () => {
+      visibleH = `${Math.round(vv.height)}px`;
+    };
+    apply();
+    vv.addEventListener("resize", apply);
+    return () => vv.removeEventListener("resize", apply);
+  });
+
+  /** 类型相关 placeholder（08 号 T1.9）：五色语义各一句话。 */
+  function placeholderFor(type: string): string {
+    switch (type) {
+      case "ORANGE":
+        return "「- [ ] 」开头直接记待办";
+      case "YELLOW":
+        return "捕捉一个灵感…";
+      case "GREEN":
+        return "记会议要点…";
+      case "RED":
+        return "记一件重要的事…";
+      default:
+        return "随手记一条…";
+    }
+  }
+  $: placeholderText = placeholderFor(capsuleTypeValue);
 
   // 音量键语音：Native 在 Activity onStart 提前开录，SPA 只做状态/文本落地。
   let voiceRecording = false;
@@ -66,6 +97,7 @@
     voiceContributed = false;
     lastConsumedFinalTrace = "";
     draftId = null;
+    draftBaseContent = null;
     draftCreatedForAttach = false;
     editorRef?.resetMediaSession();
     editorRef?.setMarkdown("");
@@ -83,6 +115,8 @@
   // 插图（06 §媒体 / D-09）：组件负责选图/入库/内联；本页只负责首次插图前落草稿。
   let draftId: string | null = null;
   let draftCreatedForAttach = false;
+  /** 草稿创建时写下的正文：之后保存到这条草稿的基线（25 号 X6）。 */
+  let draftBaseContent: string | null = null;
 
   function currentMarkdown(): string {
     return (editorRef?.getMarkdown() || "").trim();
@@ -101,6 +135,7 @@
         inputMethod: voiceContributed ? "mixed" : "manual",
       } as any);
       draftId = (res as any)?.id ?? null;
+      draftBaseContent = draftId ? content || "图片" : null;
       draftCreatedForAttach = !!draftId && content.length === 0;
       return draftId;
     } catch (err: any) {
@@ -115,6 +150,7 @@
     if (!targetId) return;
     if (draftCreatedForAttach && targetId === draftId && !currentMarkdown()) {
       draftId = null;
+      draftBaseContent = null;
       await Native.permanentlyDeleteCapsule(targetId).catch((err: any) =>
         console.error("cleanup draft failed", err),
       );
@@ -218,7 +254,7 @@
   function goBack() {
     stopVoiceCapture(true);
     if (isHostCapture) {
-      // 悬浮宿主：关窗回到触发前的应用（rpc 失败兜底回 Home，避免卡死在无路由态）
+      // 悬浮宿主：取消关窗（缺省 reason=cancel，宿主静默退场）；rpc 失败兜底回 Home
       void Native.closeCaptureHost().catch(() => navigate("#/home"));
       return;
     }
@@ -306,6 +342,10 @@
     } catch {
       /* 保底 BLUE */
     }
+    // 键盘模式入场自动聚焦（08 号 T1.9）：入场动效后 200ms 拉起编辑器焦点
+    if (mode === "keyboard") {
+      setTimeout(() => editorRef?.focus(), 200);
+    }
   });
 
   function handleMarkdownChange(_e: CustomEvent<{ markdown: string }>) {
@@ -326,12 +366,6 @@
     }
     saving = true;
     try {
-      // D-12 双轨：ORANGE 时任务行落 todo_items，正文轨保留原文（Repository 编排）
-      const todos = extractTodoLines(content).map((t) => ({
-        text: t.text,
-        completed: t.done,
-        order: t.line,
-      }));
       await Native.saveCapsule({
         id: draftId || undefined,
         content,
@@ -339,11 +373,13 @@
         source: source || "home",
         // S4：有语音贡献 → mixed（旧链路语义）；桥随保存把录音 WAV 补挂到 voiceRecordingPath
         inputMethod: voiceContributed ? "mixed" : "manual",
-        todoItems: capsuleTypeValue === "ORANGE" && todos.length > 0 ? todos : undefined,
+        // 25 号 X2 / X6：待办行由原生按正文同步（这里不再传 todoItems）；落到既有草稿时带基线
+        ...(draftId && draftBaseContent !== null ? { baseContent: draftBaseContent } : {}),
       } as any);
       toast("已保存");
       if (isHostCapture) {
-        void Native.closeCaptureHost().catch(() => navigate("#/home"));
+        // 保存成功关窗（08 号 T1.1）：reason=saved → 宿主 SAVE_SUCCESS 触感 + 收缩退场
+        void Native.closeCaptureHost({ reason: "saved" }).catch(() => navigate("#/home"));
       } else {
         navigate("#/home");
       }
@@ -359,11 +395,13 @@
   }
 </script>
 
-<!-- S5（D-12）：键盘输入 = vditor 通用编辑器 —— 长文 / - [ ] 待办直录 / 拍照插图 / 类型即选。 -->
-<div class="capture" data-testid="quick-capture-sheet">
+<!-- 08 号 T1.9/T1.5：面板同底（近实色磨砂 + 1px 细描边），去嵌套白卡；
+     原生 CaptureHostCard 只出 26dp 圆角 + 投影，卡片表面全部由本页自绘。 -->
+<div class="capture" data-testid="quick-capture-sheet" style={visibleH ? `height:${visibleH}` : undefined}>
   <SystemHealthBanner />
   <div class="capture-body">
     {#if voiceRecording || voiceLatched || voicePartial}
+      <!-- 语音条：录音=绿系 / latched=红系（色彩联想约定：语音绿、停止红） -->
       <div class="voice-strip" class:latched={voiceLatched} role="status">
         <span class="voice-dot" aria-hidden="true"></span>
         <span class="voice-text">
@@ -385,7 +423,9 @@
         capsuleId={draftId}
         ensureCapsuleId={ensureMediaHost}
         initialMarkdown=""
-        placeholder=""
+        placeholder={placeholderText}
+        voiceEnabled={false}
+        panelTinted
         on:change={handleMarkdownChange}
         on:mediaChange={handleMediaChange}
         on:mediaCancelled={handleMediaCancelled}
@@ -397,6 +437,12 @@
         </button>
       </SiyuanEditor>
     </div>
+    {#if capsuleTypeValue === "ORANGE"}
+      <!-- ORANGE 条件提示（08 号 §4.6）：仅在待办类型出现，替代原常驻 hint -->
+      <div class="cap-note" transition:fade={{ duration: 140 }} role="note">
+        <span class="ndot" aria-hidden="true"></span>「- [ ] 」行自动落待办清单
+      </div>
+    {/if}
     <div class="actions">
       <button
         class="voice-btn"
@@ -407,7 +453,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>
         {voiceRecording ? "停止语音" : "切语音"}
       </button>
-      <span class="hint">ORANGE 待办：「- [ ] 」行自动落待办清单</span>
       <span class="grow"></span>
       <button class="save-btn" on:click={handleSave} disabled={saving} aria-label="保存">
         {saving ? "保存中…" : "保存"}
@@ -421,7 +466,10 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--md-canvas);
+    /* 近实色磨砂面板（08 号 §4.4）：原生 Surface 透明，tint 94% 由 SPA 自绘 */
+    background: rgba(var(--md-panel-tint-rgb), var(--md-panel-alpha));
+    box-shadow: inset 0 0 0 1px var(--md-glass-stroke);
+    border-radius: 26px; /* 与宿主 clip(RBubble) 同值，描边随形 */
     /* 原标题行承担的状态栏安全区移到页面根部（悬浮宿主内该值为 0，不受影响） */
     padding-top: env(safe-area-inset-top);
   }
@@ -450,21 +498,39 @@
     margin: 0 auto;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
+  /* 编辑区与面板同底（去嵌套白卡），仅上下 1px 分隔 —— ColorOS 凌动便签式 */
   .editor-shell {
     flex: 1;
-    min-height: 0;
+    min-height: 160px;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
-    background: var(--md-surface);
-    border: 1px solid var(--md-divider);
-    border-radius: var(--md-r-paper-card);
-    margin: 8px 16px;
+    border-top: 1px solid var(--md-divider);
+    border-bottom: 1px solid var(--md-divider);
+    margin: 8px 0 0;
+  }
+  .cap-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 16px 0;
+    font-size: 11px;
+    color: var(--cap-orange-ink);
+  }
+  .cap-note .ndot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--md-orange);
+    flex: none;
   }
   .actions {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 4px 16px 0;
+    padding: 8px 16px 0;
   }
+  /* 语音 pill：绿 tint + 绿描边 + 语义墨绿；录音中 → 红系（v3 §7.4「按住说话」同语言） */
   .voice-btn {
     display: inline-flex;
     align-items: center;
@@ -472,9 +538,9 @@
     min-height: 44px;
     padding: 0 14px;
     border-radius: var(--md-r-pill);
-    border: 1px solid rgba(10, 132, 255, 0.35);
-    background: rgba(10, 132, 255, 0.10);
-    color: var(--md-accent);
+    border: 1px solid color-mix(in srgb, var(--md-green) 30%, transparent);
+    background: color-mix(in srgb, var(--md-green) 13%, transparent);
+    color: var(--cap-green-ink);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -482,34 +548,35 @@
   }
   .voice-btn svg { width: 16px; height: 16px; fill: currentColor; }
   .voice-btn.recording {
-    background: rgba(255, 59, 48, 0.12);
-    border-color: rgba(255, 59, 48, 0.35);
-    color: var(--md-error);
+    background: color-mix(in srgb, var(--md-error) 11%, transparent);
+    border-color: color-mix(in srgb, var(--md-error) 34%, transparent);
+    color: var(--cap-red-ink);
   }
+  /* 语音条：录音=绿系 / latched=红系 */
   .voice-strip {
     position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 4px 16px 0;
+    margin: 8px 16px 0;
     padding: 8px 12px 10px;
     min-height: 44px;
     border-radius: var(--md-r-paper-card);
-    background: rgba(10, 132, 255, 0.08);
-    border: 1px solid rgba(10, 132, 255, 0.22);
+    background: color-mix(in srgb, var(--md-green) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--md-green) 24%, transparent);
     color: var(--md-fg);
     font-size: 13px;
     overflow: hidden;
   }
   .voice-strip.latched {
-    background: rgba(255, 59, 48, 0.10);
-    border-color: rgba(255, 59, 48, 0.30);
+    background: color-mix(in srgb, var(--md-error) 10%, transparent);
+    border-color: color-mix(in srgb, var(--md-error) 30%, transparent);
   }
   .voice-dot {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--md-accent);
+    background: var(--md-green);
     flex: none;
   }
   .voice-strip.latched .voice-dot { background: var(--md-error); }
@@ -537,10 +604,10 @@
     left: 0;
     bottom: 0;
     height: 3px;
-    background: var(--md-accent);
+    background: var(--md-green);
     transition: width 80ms linear;
   }
-  .hint { font-size: 11px; color: var(--md-fg3); }
+  .voice-strip.latched .voice-level { background: var(--md-error); }
   .grow { flex: 1; }
   .save-btn {
     min-height: 44px;
@@ -553,6 +620,36 @@
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    box-shadow: 0 2px 10px color-mix(in srgb, var(--md-accent) 28%, transparent);
   }
   .save-btn:disabled { opacity: 0.6; }
+
+  /* ── 自适应断点（08 号 T1.10 / 设计稿 §7.1）────────────────────────────── */
+  /* 窄卡 ≤380px：chips 32px · 操作行内距收紧 · 语音 pill 字号降档 */
+  @media (max-width: 380px) {
+    .capture :global(.type-chip) {
+      min-height: 32px;
+      height: 32px;
+      padding: 0 10px;
+      font-size: 12px;
+    }
+    .capture :global(.type-chip::after) { inset: -6px -2px; }
+    .capture :global(.command-bar) { gap: 0; }
+    .actions { padding: 6px 10px 0; }
+    .voice-btn { font-size: 12px; padding: 0 10px; }
+    .save-btn { padding: 0 18px; }
+  }
+  /* 横屏 ≤480px 高视口：编辑区 120px 起步、语音条贴边收紧 */
+  @media (max-height: 480px) {
+    .editor-shell { min-height: 120px; margin-top: 4px; }
+    .voice-strip { margin: 4px 8px 0; }
+    .capture :global(.type-picker) { padding: 2px 8px; }
+    .capture :global(.command-bar) { height: 36px; }
+    .capture :global(.cmd-btn) { height: 36px; }
+    .actions { padding-top: 4px; }
+  }
+  /* ≥600px 宽视口：内容自然铺开，密度不变（卡片已限宽 640，不会出现超宽行） */
+  @media (min-width: 600px) {
+    .capture-body { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  }
 </style>

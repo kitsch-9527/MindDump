@@ -1,9 +1,19 @@
 <script lang="ts">
   import { onMount, onDestroy, createEventDispatcher } from "svelte";
+  import { fade, fly } from "svelte/transition";
   import Vditor from "vditor";
   import "vditor/dist/index.css";
   import { Native, newMediaPickRequestId, type MediaItemJson } from "../bridge/native";
   import { toast } from "../lib/toast";
+  import {
+    MAIN_TOOLBAR_ITEMS,
+    MEDIA_BAR_ITEMS,
+    MORE_PANEL_ITEMS,
+    buildCommandToolbar,
+    execCommand,
+    isCommandActive,
+    type ToolbarItemDef,
+  } from "../lib/vditorCommands";
   import CapsuleTypePicker from "./CapsuleTypePicker.svelte";
 
   /**
@@ -12,7 +22,8 @@
    * 组件内收口：
    * - 胶囊类别选择（五色 chips，不含列表筛选用的 ALL）；
    * - Vditor 实例生命周期（mount / destroy / keep-alive 回填 / flush-on-leave）；
-   * - 工具栏定稿集（undo/redo | bold… | 相册/拍照 | 语音占位）；
+   * - 自绘工具栏主行 + 更多面板（08 号 T1.7）：内置命令按钮仅作命令通道（display:none），
+   *   命令驱动与激活态镜像见 lib/vditorCommands；
    * - 选图请求 requestId 归属（保活路由下只处理本组件发起的 mediaPicked）；
    * - 选图 → attachMediaItems 入库 → 同源 /media/ URL 内联插入；
    * - 页面只需提供胶囊 id（或 ensureCapsuleId 惰性创建草稿）。
@@ -29,10 +40,12 @@
   export let capsuleType: string = "BLUE";
   /** 是否显示类别选择（默认显示；只读预览场景可关闭）。 */
   export let showTypePicker: boolean = true;
-  /** 是否显示相册/拍照按钮（ORANGE 等场景可关闭）。 */
+  /** 是否显示相册/拍照入口（更多面板内；ORANGE 等场景可关闭）。 */
   export let mediaEnabled: boolean = true;
-  /** 是否显示语音入口。 */
+  /** 是否显示语音入口（仅编辑页更多面板）。 */
   export let voiceEnabled: boolean = true;
+  /** 面板同底（08 号 T1.9）：录入卡 true → vditor 底透明融入磨砂面板；编辑页 false → surface 白卡。 */
+  export let panelTinted: boolean = false;
 
   const dispatch = createEventDispatcher<{
     change: { markdown: string };
@@ -56,6 +69,58 @@
   let pendingPickId = "";
   let pendingPickCapsuleId: string | null = null;
 
+  // ── 自绘工具栏（08 号 T1.7）：主行 + 更多面板 + 激活态镜像 ────────────────────
+  let activeCommands: Record<string, boolean> = {};
+  let moreOpen = false;
+  let mirrorTimer: ReturnType<typeof setTimeout> | null = null;
+  const MIRROR_COMMANDS = ["bold", "italic", "strike", "list", "check", "ordered-list", "quote", "code"];
+  const reduceMotion =
+    typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  /** 可见主行项：7 命令 + 媒体组（相册/拍照默认进命令栏，随 mediaEnabled）。 */
+  $: mainItems = mediaEnabled ? [...MAIN_TOOLBAR_ITEMS, ...MEDIA_BAR_ITEMS] : MAIN_TOOLBAR_ITEMS;
+  /** 更多面板项：格式长尾 + 语音（仅编辑页）。 */
+  $: moreItems = MORE_PANEL_ITEMS.filter((item) => !item.editorOnly || voiceEnabled);
+
+  /** 激活态镜像刷新（R5：vditor 在 keyup/input/mouseup 后防抖维护隐藏按钮 class，
+   *  这里在原生 selectionchange 与本组件命令执行后兜底读一次，纯视觉无副作用）。 */
+  function scheduleMirrorRefresh() {
+    if (mirrorTimer) clearTimeout(mirrorTimer);
+    mirrorTimer = setTimeout(() => {
+      mirrorTimer = null;
+      refreshCommandMirror();
+    }, 60);
+  }
+
+  function refreshCommandMirror() {
+    if (!vditor || !ready) return;
+    const next: Record<string, boolean> = {};
+    for (const name of MIRROR_COMMANDS) next[name] = isCommandActive(vditor, name);
+    activeCommands = next;
+  }
+
+  /** 供页面扩展的统一命令入口（undo/redo/格式命令；媒体/语音由组件内部处理）。 */
+  export function execToolbarCommand(name: string): boolean {
+    const ok = execCommand(vditor, name);
+    if (ok) scheduleMirrorRefresh();
+    return ok;
+  }
+
+  function onCommandClick(item: ToolbarItemDef) {
+    if (item.kind === "gallery" || item.kind === "camera") {
+      moreOpen = false; // 插图类执行后自动关面板（设计稿 §8.3）
+      void pickMedia(item.kind);
+      return;
+    }
+    if (item.kind === "voice") {
+      moreOpen = false;
+      dispatch("voiceHint");
+      return;
+    }
+    // 格式命令：执行 + 刷新镜像；更多面板保持打开
+    execToolbarCommand(item.name);
+  }
+
   function scheduleChange(value: string) {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
@@ -71,6 +136,15 @@
       debounceTimer = null;
     }
     if (vditor && ready) dispatch("change", { markdown: vditor.getValue() });
+  }
+
+  let lastInputAt = 0;
+  const IDLE_AFTER_INPUT_MS = 400;
+
+  /** vditor 是否正在被输入（有焦点且 400ms 内有击键）。别处的变更要等它空闲再套用（25 号 R1）。 */
+  export function isEditing(): boolean {
+    const focused = !!el && !!document.activeElement && el.contains(document.activeElement);
+    return focused && Date.now() - lastInputAt < IDLE_AFTER_INPUT_MS;
   }
 
   /** 供父组件 bind:this 直取最新 markdown。 */
@@ -190,6 +264,16 @@
   // 用户输入回流的 change 与 getValue() 相同 → 跳过 setValue，避免光标跳动。
   $: syncFromStore(initialMarkdown);
 
+  // placeholder 动态跟随（08 号 T1.9 类型相关提示）：vditor 经 CSS attr(placeholder) 渲染，
+  // 公开 DOM 契约 = .vditor-reset[placeholder]，直接更新属性即可热生效。
+  $: syncPlaceholder(placeholder, ready);
+
+  function syncPlaceholder(_ph: string, isReady: boolean) {
+    if (!isReady || !el) return;
+    const reset = el.querySelector(".vditor-wysiwyg .vditor-reset");
+    if (reset) reset.setAttribute("placeholder", _ph);
+  }
+
   function syncFromStore(md: string) {
     if (!vditor || !ready) {
       pendingValue = md;
@@ -200,56 +284,14 @@
   }
 
   function buildToolbar(): any[] {
-    const toolbar: any[] = [
-      { name: "undo", tipPosition: "s" },
-      { name: "redo", tipPosition: "s" },
-      "|",
-      { name: "bold", tipPosition: "s" },
-      { name: "italic", tipPosition: "s" },
-      { name: "strike", tipPosition: "s" },
-      "|",
-      { name: "list", tipPosition: "s" },
-      { name: "ordered-list", tipPosition: "s" },
-      { name: "check", tipPosition: "s" },
-      "|",
-      { name: "quote", tipPosition: "s" },
-      { name: "code", tipPosition: "s" },
-      "|",
-    ];
-    if (mediaEnabled) {
-      toolbar.push(
-        {
-          // 相册：系统照片选择器；与拍照是两个独立按钮
-          name: "gallery-insert",
-          icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>',
-          tip: "从相册插入图片",
-          tipPosition: "s",
-          click: () => void pickMedia("gallery"),
-        },
-        {
-          // 拍照：系统相机（FileProvider 输出），结果同样入库并内联
-          name: "camera-insert",
-          icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 5h-3.17L15 3H9L7.17 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-8 13c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.65 0-3 1.35-3 3s1.35 3 3 3 3-1.35 3-3-1.35-3-3-3z"/></svg>',
-          tip: "拍照插入",
-          tipPosition: "s",
-          click: () => void pickMedia("camera"),
-        },
-      );
-    }
-    if (voiceEnabled) {
-      toolbar.push({
-        // 05 §6.6：语音追加入口（占位；随语音会话重构 M03 提供）
-        name: "voice-append",
-        icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg>',
-        tip: "语音追加（随语音会话重构提供）",
-        tipPosition: "s",
-        click: () => dispatch("voiceHint"),
-      });
-    }
-    return toolbar;
+    // 08 号 T1.7：仅保留 13 命令项（保证 elements 键齐全）；按钮经 CSS display:none 隐藏，
+    // gallery/camera/voice 不再注册（更多面板直调）。
+    return buildCommandToolbar();
   }
 
   onMount(() => {
+    // R5 兜底：纯键盘移动光标时 select 回调不触发，靠 selectionchange 拉镜像
+    document.addEventListener("selectionchange", scheduleMirrorRefresh);
     vditor = new Vditor(el, {
       cdn: "./vditor", // 相对路径 → assets/web/vditor/dist/
       mode: "wysiwyg",
@@ -260,7 +302,11 @@
       toolbar: buildToolbar(),
       toolbarConfig: { pin: true },
       minHeight: 240,
-      input: (value: string) => scheduleChange(value),
+      input: (value: string) => {
+        lastInputAt = Date.now();
+        scheduleChange(value);
+        scheduleMirrorRefresh();
+      },
       after: () => {
         ready = true;
         console.log(`[MindDump][perf] vditor_ready at=${Math.round(performance.now())}ms`);
@@ -275,6 +321,7 @@
           v.insertValue(text);
           dispatch("change", { markdown: v.getValue() });
         }
+        refreshCommandMirror();
       },
     });
 
@@ -323,12 +370,14 @@
 
     return () => {
       unsubMedia();
+      document.removeEventListener("selectionchange", scheduleMirrorRefresh);
     };
   });
 
   onDestroy(() => {
     flush();
     if (debounceTimer) clearTimeout(debounceTimer);
+    if (mirrorTimer) clearTimeout(mirrorTimer);
     if (vditor) {
       vditor.destroy();
       vditor = null;
@@ -336,7 +385,7 @@
   });
 </script>
 
-<div class="editor-component">
+<div class="editor-component" class:panel-tinted={panelTinted}>
   {#if showTypePicker}
     <div class="type-row">
       {#if $$slots.typeLeading}
@@ -351,8 +400,53 @@
       />
     </div>
   {/if}
+  <!-- 自绘工具栏主行（08 号 T1.7）：内置工具栏隐藏（display:none 是唯一干净隐藏方式，
+       :hover 复原陷阱见 R3），命令驱动/激活态镜像见 lib/vditorCommands。 -->
+  <div class="command-bar" role="toolbar" aria-label="格式工具栏">
+    {#each mainItems as item (item.name)}
+      <button
+        class="cmd-btn"
+        class:active={activeCommands[item.name] === true}
+        aria-label={item.label}
+        aria-pressed={activeCommands[item.name] === true}
+        on:click={() => onCommandClick(item)}
+      >
+        {@html item.icon}
+      </button>
+    {/each}
+    <span class="bar-grow" aria-hidden="true"></span>
+    <button class="cmd-btn more" aria-label="更多" on:click={() => (moreOpen = true)}>
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+    </button>
+  </div>
   <div class="siyuan-editor" bind:this={el}></div>
 </div>
+
+{#if moreOpen}
+  <!-- 更多面板（08 号 §4.3）：底部滑出 sheet，scrim fade；插图类执行后自动关，格式类保持开 -->
+  <div
+    class="sheet-scrim"
+    role="presentation"
+    transition:fade={{ duration: reduceMotion ? 0 : 140 }}
+    on:click={() => (moreOpen = false)}
+    on:keydown={(e) => e.key === "Escape" && (moreOpen = false)}
+  ></div>
+  <div
+    class="more-sheet"
+    role="menu"
+    aria-label="更多操作"
+    transition:fly={{ y: 24, duration: reduceMotion ? 0 : 240 }}
+  >
+    <div class="more-grid">
+      {#each moreItems as item (item.name)}
+        <button class="more-item" role="menuitem" aria-label={item.label} on:click={() => onCommandClick(item)}>
+          <span class="more-icon">{@html item.icon}</span>
+          <span class="more-label">{item.label}</span>
+        </button>
+      {/each}
+    </div>
+  </div>
+{/if}
 
 <style>
   .editor-component {
@@ -366,34 +460,145 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0; /* chips 横滚约束在容器内（溢出会顶破 paper-card 圆角） */
   }
+  .type-row :global(.type-picker) {
+    flex: 1;
+    min-width: 0;
+  }
+  /* ── 自绘工具栏主行：图标 16px（≈正文字号）；舒展钮 36/间距 8，窄卡收缩钮 28/间距 4 ── */
+  .command-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--md-divider);
+  }
+  .cmd-btn {
+    position: relative;
+    flex: 1 1 36px; /* 富余均摊、不足收缩，下限 28px 保证 10 项 + ⋯ 恒在一行 */
+    min-width: 28px;
+    max-width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    border-radius: 10px;
+    color: var(--md-fg2);
+    cursor: pointer;
+  }
+  /* 命中区外扩到 ≥44px（N1-10 教训，同 chips 手法）；间距由 gap 提供，外扩左右各 2px 不粘连 */
+  .cmd-btn::after {
+    content: "";
+    position: absolute;
+    inset: -4px -2px;
+  }
+  .cmd-btn svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+  }
+  .cmd-btn:active { background: var(--md-divider); }
+  .cmd-btn.active {
+    color: var(--md-accent);
+    background: rgba(10, 132, 255, 0.10);
+  }
+  /* ⋯更多：三点图标小，定宽 22 收在卡内（窄卡 10 钮溢出时唯一被顶裁的钮——用户反馈修复） */
+  .cmd-btn.more {
+    flex: 0 0 22px;
+    min-width: 22px;
+  }
+  @media (max-width: 380px) {
+    .command-bar { gap: 4px; padding: 0 6px; }
+  }
+  .bar-grow { flex: 1; }
   .siyuan-editor {
     display: flex;
     flex-direction: column;
     min-height: 0;
     flex: 1;
   }
-  /* 融入页面：去边框圆角、随内容自动增高（外层 editor-body 滚动） */
+  /* 融入页面：去边框圆角、随内容自动增高（外层 editor-body 滚动）。
+     vditor 主题变量接 SPA token（T-8 深色修复）：面板/文字色随 --md-surface/--md-fg 翻转，
+     不再依赖 vditor 自带浅色主题白底。 */
   .siyuan-editor :global(.vditor) {
     border: none;
     border-radius: 0;
+    background: transparent;
+    --panel-background-color: var(--md-surface);
+    --textarea-background-color: var(--md-surface);
+    --textarea-text-color: var(--md-fg);
+    --toolbar-background-color: var(--md-surface);
+    --toolbar-icon-color: var(--md-fg2);
+    --toolbar-icon-hover-color: var(--md-accent);
+    --border-color: var(--md-divider);
+    --heading-border-color: var(--md-divider);
+    --blockquote-color: var(--md-fg2);
   }
-  /* 工具栏可见（Vditor 内置），按 15 §① 命中 ≥44px 补 padding */
-  .siyuan-editor :global(.vditor-toolbar) {
-    border-bottom: 1px solid var(--md-divider);
-    background: var(--md-canvas);
+  .siyuan-editor :global(.vditor-reset) {
+    color: var(--md-fg);
   }
-  .siyuan-editor :global(.vditor-toolbar__item) {
-    min-width: 44px;
-    height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--md-secondary);
-  }
-  .siyuan-editor :global(.vditor-toolbar__item:hover),
-  .siyuan-editor :global(.vditor-toolbar__item--current) {
-    color: var(--md-accent);
+  /* 面板同底（08 号 T1.9）：录入卡编辑区透明，磨砂面板 tint 透出；置于基础规则之后以生效 */
+  .editor-component.panel-tinted :global(.vditor) {
+    --panel-background-color: transparent;
+    --textarea-background-color: transparent;
     background: transparent;
   }
+  /* 内置工具栏 = 命令通道（display:none 是唯一干净隐藏方式；保留按钮构造供 dispatchEvent） */
+  .siyuan-editor :global(.vditor-toolbar) {
+    display: none;
+  }
+  /* ── 更多面板 ───────────────────────────────────────────────── */
+  .sheet-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.32);
+    z-index: 60;
+  }
+  .more-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 61;
+    background: var(--md-surface);
+    border-radius: var(--md-r-sheet) var(--md-r-sheet) 0 0;
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+    box-shadow: var(--md-glass-shadow);
+  }
+  .more-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+  .more-item {
+    min-height: 64px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    border-radius: 12px;
+    color: var(--md-fg);
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .more-item:active { background: var(--md-divider); }
+  .more-icon {
+    width: 44px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: var(--md-canvas);
+  }
+  .more-icon :global(svg) { width: 20px; height: 20px; fill: var(--md-fg2); }
+  .more-label { color: var(--md-fg2); }
 </style>

@@ -136,7 +136,8 @@ function showPage(name: string) {
 
 function routeToPage(state: RouteState): string {
   if (state.route === "/home" || state.route === "/" || state.route === "") return "home";
-  if (state.route === "/settings") return "settings";
+  // 09 号《设置分类导航改造计划》：#/settings 与子路由 #/settings/* 同归 settings 保活容器
+  if (state.route === "/settings" || state.route.startsWith("/settings/")) return "settings";
   if (state.route === "/trash") return "trash";
   if (state.route === "/debug/editor") return "debugEditor";
   if (state.route.startsWith("/editor")) return "editor";

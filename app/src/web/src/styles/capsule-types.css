@@ -28,12 +28,20 @@
   --md-divider: rgba(0, 0, 0, 0.08);
   --md-divider-strong: rgba(0, 0, 0, 0.14);
 
-  /* ── 玻璃（15 §②）：α 接全局滑块（设置页 glassAlpha → 原生桥下发）── */
-  --md-glass-tint-rgb: 250, 250, 252;
+  /* ── 玻璃（15 §②）：α 接全局滑块（设置页 glassAlpha → 原生桥下发）──
+     09 号 P3：RGB 通道改 CSS Color 4 空格分隔——旧逗号值使
+     rgb(var() / α) 混合语法非法，声明被丢弃（玻璃面背景透明）。 */
+  --md-glass-tint-rgb: 250 250 252;
   --md-glass-alpha: 0.78; /* 0.30–1.00；由 Settings 滑块经 updateSettings 热写入 */
   --md-glass-stroke: rgba(0, 0, 0, 0.10);
   --md-glass-shadow: 0 14px 44px rgba(0, 0, 0, 0.18);
   --md-paper-shadow: 0 1px 3px rgba(80, 60, 20, 0.10);
+
+  /* ── 录入卡片面板（08 号 T1.6 / 设计稿 §4.4）：0.94 近实色磨砂，原生 Surface 透明 ── */
+  --md-panel-tint-rgb: 242, 242, 245;
+  --md-panel-alpha: 0.94;
+  /* chips 视觉高 36px（命中区另扩至 ≥44px，见 CapsuleTypePicker） */
+  --md-chip-h: 36px;
 
   /* ── 字阶（15 §①）── */
   --md-t-titleL: 700 16px/22px;
@@ -71,10 +79,11 @@
   --md-fg3: #6B7280;
   --md-divider: rgba(255, 255, 255, 0.08);
   --md-divider-strong: rgba(255, 255, 255, 0.14);
-  --md-glass-tint-rgb: 19, 21, 27;
+  --md-glass-tint-rgb: 19 21 27;
   --md-glass-stroke: rgba(255, 255, 255, 0.13);
   --md-glass-shadow: 0 14px 44px rgba(0, 0, 0, 0.45);
   --md-paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --md-panel-tint-rgb: 27, 27, 31;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
@@ -87,10 +96,36 @@
     --md-fg3: #6B7280;
     --md-divider: rgba(255, 255, 255, 0.08);
     --md-divider-strong: rgba(255, 255, 255, 0.14);
-    --md-glass-tint-rgb: 19, 21, 27;
+    --md-glass-tint-rgb: 19 21 27;
     --md-glass-stroke: rgba(255, 255, 255, 0.13);
     --md-glass-shadow: 0 14px 44px rgba(0, 0, 0, 0.45);
     --md-paper-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    --md-panel-tint-rgb: 27, 27, 31;
+  }
+}
+
+/* ── chips 选中态语义墨色（08 号 T1.8 / 设计稿 §5.3）：浅色深墨 / 深色亮墨，随主题切换 ── */
+:root {
+  --cap-blue-ink: #0A6CCE;
+  --cap-orange-ink: #B26A00;
+  --cap-yellow-ink: #8A6D00;
+  --cap-green-ink: #1E8F3C;
+  --cap-red-ink: #C53036;
+}
+:root[data-theme="dark"] {
+  --cap-blue-ink: #6FB6FF;
+  --cap-orange-ink: #FFB74D;
+  --cap-yellow-ink: #EAD24A;
+  --cap-green-ink: #6FDE8B;
+  --cap-red-ink: #FF8A8E;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    --cap-blue-ink: #6FB6FF;
+    --cap-orange-ink: #FFB74D;
+    --cap-yellow-ink: #EAD24A;
+    --cap-green-ink: #6FDE8B;
+    --cap-red-ink: #FF8A8E;
   }
 }
 

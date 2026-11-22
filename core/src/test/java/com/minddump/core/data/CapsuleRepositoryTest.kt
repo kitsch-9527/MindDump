@@ -10,16 +10,24 @@ import com.minddump.core.data.local.CapsuleTypeValues
 import com.minddump.core.data.local.ContentModeValues
 import com.minddump.core.data.local.FlashCapsuleDao
 import com.minddump.core.data.local.FlashCapsuleEntity
+import com.minddump.core.data.local.RecentFeedRow
 import com.minddump.core.data.local.InputMethodValues
+import com.minddump.core.data.local.TodoFeedRow
 import com.minddump.core.data.local.TodoItemDao
 import com.minddump.core.data.local.TodoItemEntity
 import com.minddump.core.data.local.TodoProgressRow
+import com.minddump.core.data.todo.TaskLines
+import com.minddump.core.data.todo.TodoCapsuleNotOrangeException
+import com.minddump.core.data.todo.TodoIndexException
+import com.minddump.core.data.todo.TodoTextMismatchException
 import com.minddump.core.data.media.AttachmentStore
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +66,8 @@ private class FakeFlashCapsuleDao : FlashCapsuleDao {
         }
 
     override fun getById(id: String): FlashCapsuleEntity? = entities[id]
+
+    override fun listAllSync(): List<FlashCapsuleEntity> = entities.values.toList()
 
     override fun observeActiveDesc(): Flow<List<FlashCapsuleEntity>> =
         flowOf(
@@ -178,11 +188,17 @@ private class FakeTodoItemDao : TodoItemDao {
     override fun observeTodoItemsForActiveTodoCapsules(): Flow<List<TodoItemEntity>> =
         flowOf(items.values.sortedWith(compareBy<TodoItemEntity> { it.capsuleId }.thenBy { it.sortOrder }))
 
-    override fun updateDone(id: Long, isDone: Boolean, doneAt: Long?, updatedAt: Long): Int {
-        val e = items[id] ?: return 0
-        items[id] = e.copy(isDone = isDone, doneAt = doneAt, updatedAt = updatedAt)
+    override fun observeTodoFeedForSidebar(): Flow<List<TodoFeedRow>> = flowOf(emptyList())
+
+    override fun observeRecentFeedForSidebar(): Flow<List<RecentFeedRow>> = flowOf(emptyList())
+
+    override fun updateRow(item: TodoItemEntity): Int {
+        if (!items.containsKey(item.id)) return 0
+        items[item.id] = item
         return 1
     }
+
+    override fun deleteById(id: Long): Int = if (items.remove(id) != null) 1 else 0
 
     override fun countByCapsuleId(capsuleId: String): Int =
         items.values.count { it.capsuleId == capsuleId }
@@ -641,7 +657,7 @@ class CapsuleRepositoryTest {
     }
 
     @Test
-    fun upsertExistingUpdatesContentAndReplacesTodos() = runTest {
+    fun upsertExistingProjectsRowsFromBody_ignoringTodosParam() = runTest {
         val repository = repo()
         val id = repository.insertNew("旧内容", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web")
             .getOrThrow()
@@ -669,10 +685,11 @@ class CapsuleRepositoryTest {
 
         assertEquals(id, outId)
         assertEquals("新内容\n- [ ] 新待办A", repository.getById(id)!!.content)
+        // 25 号 X2：行是正文的投影，todos 入参不再读取——正文只有一条任务行，旧的「旧待办」行被替换掉
         val saved = todoDao.listByCapsuleIdSync(id)
-        assertEquals(2, saved.size)
+        assertEquals(1, saved.size)
         assertEquals("新待办A", saved[0].content)
-        assertTrue(saved[1].isDone)
+        assertFalse(saved[0].isDone)
     }
 
     @Test
@@ -687,5 +704,286 @@ class CapsuleRepositoryTest {
             source = "web",
         )
         assertTrue(result.isFailure)
+    }
+
+    // ── 25 号：单一写入口（正文变换 / 带基线保存 / 投影同步 / 存量修复）────────────
+
+    private fun rowsOf(id: String) = todoDao.listByCapsuleIdSync(id).sortedBy { it.sortOrder }
+
+    private fun bodyOf(id: String) = capsuleDao.entities.getValue(id).content
+
+    private fun legacyRow(capsuleId: String, text: String, sortOrder: Int, done: Boolean) = TodoItemEntity(
+        capsuleId = capsuleId, content = text, sortOrder = sortOrder, isDone = done,
+        doneAt = null, createdAt = 1L, updatedAt = 1L,
+    )
+
+    /** I1：行 == 正文的投影（仅 ORANGE 胶囊有投影，X9），序号归一化。 */
+    private fun assertProjection(id: String) {
+        val capsule = capsuleDao.entities.getValue(id)
+        val expected =
+            if (capsule.capsuleType == CapsuleTypeValues.ORANGE) TaskLines.parse(capsule.content).map { it.text to it.done }
+            else emptyList()
+        assertEquals("rows == f(content) for $id", expected, rowsOf(id).map { it.content to it.isDone })
+        assertEquals("sortOrder normalized for $id", (0 until expected.size).toList(), rowsOf(id).map { it.sortOrder })
+    }
+
+    @Test
+    fun contentWritesProjectTaskLines_forOrangeOnly() = runTest {
+        val repository = repo()
+        val orange = repository.insertNew("周末\n\n- [ ] 买牛奶\n- [x] 回邮件", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web")
+            .getOrThrow()
+        assertEquals(listOf("买牛奶" to false, "回邮件" to true), rowsOf(orange).map { it.content to it.isDone })
+        // 新建即已完成：完成时刻无法从正文还原 → null（G4）
+        assertNull(rowsOf(orange)[1].doneAt)
+
+        val blue = repository.insertNew("周末\n\n- [ ] 买牛奶", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "web")
+            .getOrThrow()
+        assertTrue(rowsOf(blue).isEmpty())
+        assertProjection(orange)
+        assertProjection(blue)
+    }
+
+    @Test
+    fun setTodoDone_rewritesBodyMarker_updatesRowInPlace_andPublishesChange() = runTest {
+        val repository = repo()
+        val id = repository.insertNew("周末\n\n- [ ] 买牛奶\n- [ ] 回邮件", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web")
+            .getOrThrow()
+        val rowIdBefore = rowsOf(id).first().id
+        val events = mutableListOf<TodoChange>()
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            OverlayDataEvents.todoChanged.collect { events += it }
+        }
+
+        val change = repository.setTodoDone(id, ordinal = 0, done = true, expectedText = "买牛奶").getOrThrow()
+
+        collectJob.cancel()
+        assertEquals(TodoChange(id, 0, true, "买牛奶"), change)
+        assertEquals("周末\n\n- [x] 买牛奶\n- [ ] 回邮件", bodyOf(id)) // 只动目标行
+        assertEquals(rowIdBefore, rowsOf(id).first().id) // 行 id 保留（原位更新）
+        assertTrue(rowsOf(id)[0].isDone)
+        assertNotNull(rowsOf(id).first().doneAt)
+        assertEquals(listOf(change), events)
+        assertProjection(id)
+    }
+
+    @Test
+    fun setTodoDone_isIdempotentAndSilentWhenAlreadyInState() = runTest {
+        val repository = repo()
+        val id = repository.insertNew("- [ ] 买牛奶", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web").getOrThrow()
+        val events = mutableListOf<TodoChange>()
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            OverlayDataEvents.todoChanged.collect { events += it }
+        }
+
+        repository.setTodoDone(id, 0, done = true).getOrThrow()
+        val doneAt = rowsOf(id).single().doneAt
+        val again = repository.setTodoDone(id, 0, done = true).getOrThrow() // W2/W3：重复调用结果一致
+
+        assertNull(again)
+        assertEquals(doneAt, rowsOf(id).single().doneAt)
+        assertEquals(1, events.size)
+
+        repository.setTodoDone(id, 0, done = false).getOrThrow() // 撤销 = 第二次写入（W2）
+        collectJob.cancel()
+        assertEquals("- [ ] 买牛奶", bodyOf(id))
+        assertFalse(rowsOf(id).single().isDone)
+        assertEquals(2, events.size)
+    }
+
+    @Test
+    fun setTodoDone_rejectsStaleText_badIndex_andNonOrangeCapsules() = runTest {
+        val repository = repo()
+        val id = repository.insertNew("- [ ] 买牛奶", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web").getOrThrow()
+        val blue = repository.insertNew("- [ ] 不是待办", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "web").getOrThrow()
+
+        assertTrue(repository.setTodoDone(id, 0, true, expectedText = "已被别处改写").exceptionOrNull() is TodoTextMismatchException)
+        assertTrue(repository.setTodoDone(id, 5, true).exceptionOrNull() is TodoIndexException)
+        assertTrue(repository.setTodoDone(blue, 0, true).exceptionOrNull() is TodoCapsuleNotOrangeException)
+        assertTrue(repository.setTodoDone("missing", 0, true).exceptionOrNull() is CapsuleNotFoundException)
+
+        assertEquals("- [ ] 买牛奶", bodyOf(id))
+        assertEquals("- [ ] 不是待办", bodyOf(blue))
+        assertFalse(rowsOf(id).single().isDone)
+    }
+
+    @Test
+    fun sidebarCheck_survivesEditorSave_andKeepsRowIds() = runTest {
+        // 25 号 F1 / F2 的回归：侧边栏勾掉后编辑器保存，勾选不回滚、行不被整表重建
+        val repository = repo()
+        val id = repository.insertNew("周末\n\n- [ ] 买牛奶\n- [ ] 回邮件", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web")
+            .getOrThrow()
+        repository.setTodoDone(id, 0, done = true).getOrThrow()
+        val ids = rowsOf(id).map { it.id }
+
+        val saved = repository.saveCapsule(
+            CapsuleSaveDraft(
+                id = id, content = bodyOf(id), capsuleType = CapsuleTypeValues.ORANGE,
+                inputMethod = InputMethodValues.MANUAL, source = "web", baseContent = bodyOf(id),
+            ),
+        ).getOrThrow()
+
+        assertTrue(saved is CapsuleSaveOutcome.Saved)
+        assertEquals(listOf(true, false), rowsOf(id).map { it.isDone })
+        assertEquals(ids, rowsOf(id).map { it.id }) // 任务行没变 → 不重建行
+    }
+
+    @Test
+    fun saveCapsule_rejectsStaleBaseContent_andWritesNothing() = runTest {
+        val repository = repo()
+        val id = repository.insertNew("- [ ] 买牛奶", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web").getOrThrow()
+
+        val outcome = repository.saveCapsule(
+            CapsuleSaveDraft(
+                id = id, content = "- [ ] 被覆盖", capsuleType = CapsuleTypeValues.ORANGE,
+                inputMethod = InputMethodValues.MANUAL, source = "web", baseContent = "- [ ] 旧基线",
+            ),
+        ).getOrThrow()
+
+        assertTrue(outcome is CapsuleSaveOutcome.Conflict)
+        assertEquals("- [ ] 买牛奶", bodyOf(id))
+
+        // 不带基线 = 兼容期盲写
+        val saved = repository.saveCapsule(
+            CapsuleSaveDraft(
+                id = id, content = "- [ ] 买牛奶\n- [ ] 回邮件", capsuleType = CapsuleTypeValues.ORANGE,
+                inputMethod = InputMethodValues.MANUAL, source = "web",
+            ),
+        ).getOrThrow()
+        assertTrue(saved is CapsuleSaveOutcome.Saved)
+        assertEquals(2, rowsOf(id).size)
+    }
+
+    @Test
+    fun saveCapsule_typeSwitchReprojects_andKeepsMarkersInBody() = runTest {
+        val repository = repo()
+        val id = repository.insertNew("- [x] a\n- [ ] b", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "web").getOrThrow()
+
+        suspend fun save(type: String) = repository.saveCapsule(
+            CapsuleSaveDraft(
+                id = id, content = "- [x] a\n- [ ] b", capsuleType = type,
+                inputMethod = InputMethodValues.MANUAL, source = "web", baseContent = "- [x] a\n- [ ] b",
+            ),
+        ).getOrThrow()
+
+        save(CapsuleTypeValues.BLUE)
+        assertTrue(rowsOf(id).isEmpty()) // ORANGE → 其他：行清空
+        assertEquals("- [x] a\n- [ ] b", bodyOf(id)) // 正文任务行保留为普通清单
+
+        save(CapsuleTypeValues.ORANGE)
+        assertEquals(listOf(true, false), rowsOf(id).map { it.isDone }) // 其他 → ORANGE：按正文物化，完成态来自标记
+        assertProjection(id)
+    }
+
+    @Test
+    fun otherContentWriters_stayConsistent() = runTest {
+        // upsertDraft（旧浮层草稿）、upsertNoteWithMedia（分享入库）、upsertCapsuleWithTodos 都经同一投影同步
+        val repository = repo()
+        val draft = repository.upsertDraft(null, "- [ ] a", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "overlay")
+            .getOrThrow()!!
+        assertEquals(listOf("a"), rowsOf(draft).map { it.content })
+        repository.upsertDraft(draft, "没有任务了", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "overlay").getOrThrow()
+        assertTrue(rowsOf(draft).isEmpty())
+
+        val shared = repository.upsertNoteWithMedia(null, "- [ ] b", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "share", emptyList())
+            .getOrThrow()
+        assertEquals(listOf("b"), rowsOf(shared).map { it.content })
+
+        // todos 入参被忽略：行只跟正文走
+        val upserted = repository.upsertCapsuleWithTodos(
+            id = null, rawContent = "正文\n- [ ] 只有一条",
+            todos = listOf(TodoLineDraft("多余的一条", true)),
+            capsuleType = CapsuleTypeValues.ORANGE, inputMethod = InputMethodValues.MANUAL, source = "web",
+        ).getOrThrow()
+        assertEquals(listOf("只有一条"), rowsOf(upserted).map { it.content })
+        assertProjection(draft)
+        assertProjection(shared)
+        assertProjection(upserted)
+    }
+
+    @Test
+    fun repair_backfillsRowsThatHaveNoBodyTaskLines() = runTest {
+        // 真机 c59a7806 形态：ORANGE，正文没有任务行，却有 3 条行（2 条已勾）
+        val repository = repo()
+        val id = repository.insertNew("实体机待办卡", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "overlay").getOrThrow()
+        todoDao.insertAll(
+            listOf(
+                legacyRow(id, "真机门禁项", 0, done = true),
+                legacyRow(id, "语音链路", 1, done = false),
+                legacyRow(id, "新增待办验证", 2, done = true),
+            ),
+        )
+
+        val report = repository.repairTodoProjection().getOrThrow()
+
+        assertEquals("实体机待办卡\n\n- [x] 真机门禁项\n- [ ] 语音链路\n- [x] 新增待办验证", bodyOf(id))
+        assertEquals(listOf("真机门禁项", "语音链路", "新增待办验证"), rowsOf(id).map { it.content })
+        assertEquals(listOf(true, false, true), rowsOf(id).map { it.isDone })
+        assertEquals(listOf(id), report.contentRewritten)
+        assertProjection(id)
+    }
+
+    @Test
+    fun repair_materializesOrange_clearsNonOrange_andNeverLosesText() = runTest {
+        val repository = repo()
+        // b6904880 形态：ORANGE 正文有任务行、没有行 → 物化。
+        // 直写 DAO 模拟存量（经仓库插入会立刻投影，造不出这个形态）
+        val orange = "orange-legacy"
+        capsuleDao.insert(
+            FlashCapsuleEntity(
+                id = orange, content = "* [ ] 三安\n* [ ] 打架就打架", capsuleType = CapsuleTypeValues.ORANGE,
+                inputMethod = InputMethodValues.MANUAL, triggerSource = "overlay",
+                createdAt = 1L, updatedAt = 1L, deletedAt = null, contentMode = ContentModeValues.NOTE,
+            ),
+        )
+        // BLUE 胶囊正文有任务行：按规则保持无行
+        val blue = repository.insertNew("- [ ] 不是待办", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "overlay").getOrThrow()
+        // BLUE 胶囊却有行，且行文本不在正文里（早期编辑器给任何类型物化的产物）→ 回填正文后清空行
+        val stray = repository.insertNew("普通笔记", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "overlay").getOrThrow()
+        todoDao.insertAll(listOf(legacyRow(stray, "遗留待办", 0, done = true)))
+
+        val report = repository.repairTodoProjection().getOrThrow()
+
+        assertEquals(listOf("三安", "打架就打架"), rowsOf(orange).map { it.content })
+        assertTrue(rowsOf(blue).isEmpty())
+        assertEquals("- [ ] 不是待办", bodyOf(blue))
+        assertTrue(rowsOf(stray).isEmpty())
+        assertEquals("普通笔记\n\n- [x] 遗留待办", bodyOf(stray))
+        assertEquals(setOf(orange, stray), report.rowsRealigned.toSet())
+        assertEquals(listOf(stray), report.contentRewritten)
+    }
+
+    @Test
+    fun repair_convertsLegacyTodoModeCapsules() = runTest {
+        val repository = repo()
+        val id = repository.insertTodoCapsule(
+            listOf(TodoLineDraft("a", false), TodoLineDraft("b", true)),
+            CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "overlay",
+        ).getOrThrow()
+        assertEquals(ContentModeValues.TODO, capsuleDao.entities.getValue(id).contentMode)
+
+        repository.repairTodoProjection().getOrThrow()
+
+        assertEquals(ContentModeValues.NOTE, capsuleDao.entities.getValue(id).contentMode)
+        assertEquals("- [ ] a\n- [x] b", bodyOf(id))
+        assertEquals(listOf(false, true), rowsOf(id).map { it.isDone })
+        assertProjection(id)
+    }
+
+    @Test
+    fun repair_isIdempotent() = runTest {
+        val repository = repo()
+        val id = repository.insertNew("标题", CapsuleTypeValues.ORANGE, InputMethodValues.MANUAL, "overlay").getOrThrow()
+        todoDao.insertAll(listOf(legacyRow(id, "只有轨", 0, done = true)))
+
+        repository.repairTodoProjection().getOrThrow()
+        val body = bodyOf(id)
+        val rows = rowsOf(id)
+
+        val second = repository.repairTodoProjection().getOrThrow()
+
+        assertTrue(second.contentRewritten.isEmpty())
+        assertTrue(second.rowsRealigned.isEmpty())
+        assertEquals(body, bodyOf(id))
+        assertEquals(rows, rowsOf(id))
     }
 }

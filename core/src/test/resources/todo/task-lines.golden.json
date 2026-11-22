@@ -1,0 +1,62 @@
+{
+  "$comment": "任务行解析与命令集的黄金用例（25 号 G2）：core 的 TaskLinesTest 与 web 的 taskLines.test.ts 共用同一份。改规则必须双端同一提交，并同步更新这里。",
+  "parse": [
+    { "name": "标准", "markdown": "- [ ] 买牛奶", "expect": [{ "line": 0, "text": "买牛奶", "done": false }] },
+    { "name": "星号列表符（vditor 输出）", "markdown": "* [ ] 三安\n* [x] 打架", "expect": [{ "line": 0, "text": "三安", "done": false }, { "line": 1, "text": "打架", "done": true }] },
+    { "name": "加号与大写 X", "markdown": "+ [x] a\n- [X] b", "expect": [{ "line": 0, "text": "a", "done": true }, { "line": 1, "text": "b", "done": true }] },
+    { "name": "方括号后无空格也算", "markdown": "- [x]无空格项", "expect": [{ "line": 0, "text": "无空格项", "done": true }] },
+    { "name": "嵌套缩进（2 空格 / 4 空格 / Tab）都占序号", "markdown": "- [ ] 父\n  - [ ] 子\n    - [x] 孙\n\t- [ ] Tab子", "expect": [{ "line": 0, "text": "父", "done": false }, { "line": 1, "text": "子", "done": false }, { "line": 2, "text": "孙", "done": true }, { "line": 3, "text": "Tab子", "done": false }] },
+    { "name": "引用块里的任务不识别（v1 已知边界）", "markdown": "> - [ ] 引用内任务", "expect": [] },
+    { "name": "有序列表项不是任务", "markdown": "1. [ ] 不是任务", "expect": [] },
+    { "name": "行中间出现的不算", "markdown": "备注 - [ ] 不是任务", "expect": [] },
+    { "name": "普通列表项不是任务", "markdown": "- 普通列表项\n  - 缩进普通项", "expect": [] },
+    { "name": "围栏代码块内会被误识别（v1 已知边界）", "markdown": "```md\n- [ ] 代码里的假任务\n```", "expect": [{ "line": 1, "text": "代码里的假任务", "done": false }] },
+    { "name": "空文本的任务行不计入序号", "markdown": "- [ ]\n- [x]   \n- [ ] 有字", "expect": [{ "line": 2, "text": "有字", "done": false }] },
+    { "name": "与普通正文混排", "markdown": "# 清单\n\n- [ ] 买牛奶\n普通行\n- [x] 取快递\n", "expect": [{ "line": 2, "text": "买牛奶", "done": false }, { "line": 4, "text": "取快递", "done": true }] },
+    { "name": "空正文", "markdown": "", "expect": [] },
+    { "name": "多空格与尾随空格", "markdown": "- [x]   多空格  ", "expect": [{ "line": 0, "text": "多空格", "done": true }] },
+    { "name": "文本里的方括号不会被当成标记", "markdown": "- [ ] 数组 a[0] 不能被当成标记", "expect": [{ "line": 0, "text": "数组 a[0] 不能被当成标记", "done": false }] }
+  ],
+  "commands": [
+    { "name": "setDone 勾掉", "cmd": "setDone", "args": [0, true], "markdown": "- [ ] a", "expect": "- [x] a" },
+    { "name": "setDone 取消", "cmd": "setDone", "args": [0, false], "markdown": "- [x] a", "expect": "- [ ] a" },
+    { "name": "setDone 幂等：已勾再勾原样返回", "cmd": "setDone", "args": [0, true], "markdown": "- [x] a", "expect": "- [x] a" },
+    { "name": "setDone 保留大写 X", "cmd": "setDone", "args": [0, true], "markdown": "- [X] a", "expect": "- [X] a" },
+    { "name": "setDone 保留缩进、列表符与间距", "cmd": "setDone", "args": [0, true], "markdown": "  * [ ]   子项", "expect": "  * [x]   子项" },
+    { "name": "setDone 只动目标行", "cmd": "setDone", "args": [1, true], "markdown": "- [ ] a\n- [ ] b\n- [ ] c", "expect": "- [ ] a\n- [x] b\n- [ ] c" },
+    { "name": "setDone 无空格标记", "cmd": "setDone", "args": [0, false], "markdown": "- [x]无空格项", "expect": "- [ ]无空格项" },
+    { "name": "setDone 空文本任务行不占序号", "cmd": "setDone", "args": [0, true], "markdown": "- [ ]\n- [ ] a", "expect": "- [ ]\n- [x] a" },
+    { "name": "setDone 越界", "cmd": "setDone", "args": [3, true], "markdown": "- [ ] a", "error": "todo_index:3" },
+    { "name": "setDone 负序号", "cmd": "setDone", "args": [-1, true], "markdown": "- [ ] a", "error": "todo_index:-1" },
+
+    { "name": "setText 改文本保留标记", "cmd": "setText", "args": [0, "新文本"], "markdown": "- [x] 旧文本", "expect": "- [x] 新文本" },
+    { "name": "setText 标记后无空格时补一个空格", "cmd": "setText", "args": [0, "新文本"], "markdown": "- [ ]旧文本", "expect": "- [ ] 新文本" },
+    { "name": "setText 换行折成空格", "cmd": "setText", "args": [0, "两\n行"], "markdown": "- [ ] a", "expect": "- [ ] 两 行" },
+    { "name": "setText 嵌套行", "cmd": "setText", "args": [1, "子2"], "markdown": "- [ ] 父\n  - [ ] 子", "expect": "- [ ] 父\n  - [ ] 子2" },
+    { "name": "setText 幂等", "cmd": "setText", "args": [0, "a"], "markdown": "- [ ] a", "expect": "- [ ] a" },
+    { "name": "setText 空文本", "cmd": "setText", "args": [0, "   "], "markdown": "- [ ] a", "error": "empty_todo_text" },
+    { "name": "setText 越界", "cmd": "setText", "args": [5, "x"], "markdown": "- [ ] a", "error": "todo_index:5" },
+
+    { "name": "add 追加在最后一条之后并沿用列表符", "cmd": "add", "args": ["新", false], "markdown": "* [ ] a\n\n正文", "expect": "* [ ] a\n* [ ] 新\n\n正文" },
+    { "name": "add 沿用最后一条顶层任务行的列表符", "cmd": "add", "args": ["新", true], "markdown": "- [ ] 父\n  * [ ] 子", "expect": "- [ ] 父\n  * [ ] 子\n- [x] 新" },
+    { "name": "add 正文无任务行且有内容：空一行接在末尾", "cmd": "add", "args": ["新", false], "markdown": "标题\n\n正文", "expect": "标题\n\n正文\n\n- [ ] 新" },
+    { "name": "add 正文为空", "cmd": "add", "args": ["新", false], "markdown": "", "expect": "- [ ] 新" },
+    { "name": "add 正文只有空行", "cmd": "add", "args": ["新", false], "markdown": "\n\n", "expect": "- [ ] 新" },
+    { "name": "add 保留尾随换行", "cmd": "add", "args": ["新", false], "markdown": "- [ ] a\n", "expect": "- [ ] a\n- [ ] 新\n" },
+    { "name": "add 空文本任务行也算最后一条任务行", "cmd": "add", "args": ["新", false], "markdown": "- [ ]\n正文", "expect": "- [ ]\n- [ ] 新\n正文" },
+    { "name": "add 空文本", "cmd": "add", "args": ["  ", false], "markdown": "- [ ] a", "error": "empty_todo_text" },
+
+    { "name": "remove 删中间", "cmd": "remove", "args": [1], "markdown": "- [ ] a\n- [ ] b\n- [ ] c", "expect": "- [ ] a\n- [ ] c" },
+    { "name": "remove 嵌套子行只删这一行", "cmd": "remove", "args": [1], "markdown": "- [ ] 父\n  - [ ] 子\n- [ ] b", "expect": "- [ ] 父\n- [ ] b" },
+    { "name": "remove 越界", "cmd": "remove", "args": [4], "markdown": "- [ ] a", "error": "todo_index:4" },
+
+    { "name": "move 下移一位", "cmd": "move", "args": [0, 1], "markdown": "- [ ] a\n- [ ] b\n- [ ] c", "expect": "- [ ] b\n- [ ] a\n- [ ] c" },
+    { "name": "move 移到首位", "cmd": "move", "args": [2, 0], "markdown": "- [ ] a\n- [ ] b\n- [ ] c", "expect": "- [ ] c\n- [ ] a\n- [ ] b" },
+    { "name": "move 移到末位", "cmd": "move", "args": [0, 2], "markdown": "- [ ] a\n- [ ] b\n- [ ] c", "expect": "- [ ] b\n- [ ] c\n- [ ] a" },
+    { "name": "move 原地不动", "cmd": "move", "args": [0, 0], "markdown": "- [ ] a", "expect": "- [ ] a" },
+    { "name": "move 非任务行的相对顺序不变", "cmd": "move", "args": [0, 1], "markdown": "前\n- [ ] a\n中\n- [ ] b\n后", "expect": "前\n中\n- [ ] b\n- [ ] a\n后" },
+    { "name": "move 嵌套行按序号参与移动", "cmd": "move", "args": [2, 0], "markdown": "- [ ] 父\n  - [ ] 子\n- [ ] b", "expect": "- [ ] b\n- [ ] 父\n  - [ ] 子" },
+    { "name": "move 目标越界", "cmd": "move", "args": [0, 5], "markdown": "- [ ] a", "error": "todo_index:5" },
+    { "name": "move 来源越界", "cmd": "move", "args": [9, 0], "markdown": "- [ ] a", "error": "todo_index:9" }
+  ]
+}

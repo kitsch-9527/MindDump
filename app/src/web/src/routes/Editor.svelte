@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import { fade, fly } from "svelte/transition";
   import {
     loadCapsule,
     capsule,
@@ -10,7 +11,10 @@
     loading,
     saving,
     saveError,
+    lastSavedAt,
     flushSaveNow,
+    flushTrackText,
+    setEditorBridge,
     resetEditor,
     addTodo,
     toggleTodo,
@@ -18,6 +22,7 @@
     removeTodo,
     reorderTodos,
   } from "../stores/editorStore";
+  import { saveStatus } from "../lib/saveStatus";
   import { routeState } from "../stores/routeStore";
   import { toast } from "../lib/toast";
   import { Native } from "../bridge/native";
@@ -46,8 +51,7 @@
     }
   }
 
-  // 页面隐藏（切回 Home）时 Svelte 不触发路由回调兜底 —— 路由回调已覆盖；此处处理导航离开
-  // 相册/拍照/入库/内联插入统一由 SiyuanEditor 组件承担；本页只同步附件轨。
+  // 相册/拍照/入库/内联插入统一由 SiyuanEditor 承担（更多面板直调 pickMedia）；本页只同步附件轨。
   function handleMediaChange(e: CustomEvent<{ items: any[] }>) {
     // 附件轨同步：避免后续 saveCapsule 用旧快照 replaceMediaItems 把新图删掉
     mediaItems.set(e.detail.items);
@@ -78,6 +82,9 @@
     toast("语音追加入口随语音会话重构（M03）提供");
   }
 
+  // ── 保存状态行（08 号 T2.2）：三态派生，常驻 18px；失败可点 = flushSaveNow ──────
+  $: status = saveStatus($saving, $saveError, $lastSavedAt);
+
   // 删除到回收站（10 号 §2：软删可恢复；二次确认避免误删）
   let deleteConfirm = false;
   let deleting = false;
@@ -102,17 +109,24 @@
     capsuleType.set(e.detail.capsuleType);
   }
 
+  // 25 号 X7：store 处理「别处改了当前胶囊」时，先收这里的挂起输入、等它空闲再动正文
+  onMount(() => {
+    setEditorBridge({
+      flush: () => siyuanRef?.flush(),
+      isEditing: () => siyuanRef?.isEditing() ?? false,
+    });
+  });
+
   onDestroy(() => {
     siyuanRef?.flush();
     flushSaveNow();
+    setEditorBridge(null);
   });
 </script>
 
 <div class="editor">
   <EditorToolbar
     on:back={goBack}
-    on:gallery={() => void siyuanRef?.pickMedia("gallery")}
-    on:camera={() => void siyuanRef?.pickMedia("camera")}
     on:done={goBack}
     on:delete={() => (deleteConfirm = true)}
   />
@@ -133,37 +147,62 @@
   {/if}
 
   {#if $loading}
-    <div class="loading">加载中…</div>
+    <!-- 加载骨架（shimmer）：正文卡形状预览，避免加载闪跳 -->
+    <div class="editor-scroll" aria-label="加载中">
+      <div class="paper-card skeleton-card">
+        <div class="sk-chips"></div>
+        <div class="sk-bar"></div>
+        <div class="sk-bar sk-bar--85"></div>
+        <div class="sk-bar sk-bar--70"></div>
+        <div class="sk-bar sk-bar--40"></div>
+      </div>
+    </div>
   {:else if !$capsule}
-    <div class="loading">胶囊不存在或已删除。</div>
+    <!-- 空态（胶囊不存在或已删除）+ 返回列表 pill -->
+    <div class="editor-empty" in:fade={{ duration: 140 }}>
+      <p>胶囊不存在或已删除。</p>
+      <button class="back-pill" on:click={goBack}>返回列表</button>
+    </div>
   {:else}
-    <div class="editor-body">
-      {#if $saveError}
-        <div class="save-error" role="alert">保存失败：{$saveError}</div>
-      {:else if $saving}
-        <div class="save-hint">保存中…</div>
+    <div
+      class="editor-scroll"
+      in:fly={{ y: 8, duration: 200 }}
+    >
+      <!-- 保存状态行：常驻 18px 防跳动；失败态可点重试（08 号 T2.2） -->
+      {#if status.state === "error"}
+        <button class="status-line error" role="alert" on:click={() => flushSaveNow()}>
+          {status.text}
+        </button>
+      {:else}
+        <div class="status-line" data-state={status.state}>{status.text}</div>
       {/if}
-      <SiyuanEditor
-        bind:this={siyuanRef}
-        capsuleId={lastLoadedId}
-        capsuleType={$capsuleType}
-        initialMarkdown={$markdown}
-        placeholder="开始写…"
-        on:change={handleMarkdownChange}
-        on:typeChange={handleTypeChange}
-        on:mediaChange={handleMediaChange}
-        on:voiceHint={handleVoiceHint}
-      />
-
-      {#if $capsuleType === "ORANGE" || ($todoItems && $todoItems.length > 0)}
-        <TodoSection
-          items={$todoItems}
-          on:add={handleAddTodo}
-          on:toggle={(e) => void toggleTodo(e.detail)}
-          on:remove={(e) => void removeTodo(e.detail)}
-          on:textChange={handleTodoTextChange}
-          on:reorder={(e) => void reorderTodos(e.detail.from, e.detail.to)}
+      <div class="paper-card">
+        <SiyuanEditor
+          bind:this={siyuanRef}
+          capsuleId={lastLoadedId}
+          capsuleType={$capsuleType}
+          initialMarkdown={$markdown}
+          placeholder="开始写…"
+          on:change={handleMarkdownChange}
+          on:typeChange={handleTypeChange}
+          on:mediaChange={handleMediaChange}
+          on:voiceHint={handleVoiceHint}
         />
+      </div>
+
+      <!-- 待办轨 = 正文的派生视图（25 号 X5）；只有 ORANGE 胶囊有待办（X9） -->
+      {#if $capsuleType === "ORANGE"}
+        <div class="todo-card">
+          <TodoSection
+            items={$todoItems}
+            on:add={handleAddTodo}
+            on:toggle={(e) => void toggleTodo(e.detail)}
+            on:remove={(e) => void removeTodo(e.detail)}
+            on:textChange={handleTodoTextChange}
+            on:blur={() => flushTrackText()}
+            on:reorder={(e) => void reorderTodos(e.detail.from, e.detail.to)}
+          />
+        </div>
       {/if}
     </div>
   {/if}
@@ -176,15 +215,102 @@
     height: 100%;
     background: var(--md-canvas);
   }
-  .editor-body { flex: 1; overflow-y: auto; }
-  .loading { padding: 24px; text-align: center; color: var(--md-secondary); }
-  .save-hint { padding: 4px 16px; font-size: 12px; color: var(--md-secondary); }
-  .save-error {
-    padding: 8px 16px;
-    font-size: 13px;
-    color: var(--md-error);
-    background: rgba(229, 72, 77, 0.08);
+  .editor-scroll { flex: 1; overflow-y: auto; }
+  /* ≥600dp 视口限宽 640 居中（08 号 T2.4，平板/折叠展开） */
+  @media (min-width: 600px) {
+    .editor-scroll {
+      max-width: 640px;
+      margin: 0 auto;
+      width: 100%;
+    }
   }
+  /* 白卡几何（08 号 T2.4）：radius 16 · margin 12 */
+  .paper-card {
+    background: var(--md-surface);
+    border-radius: var(--md-r-card);
+    margin: 0 12px 12px;
+    min-height: 240px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .todo-card {
+    background: var(--md-surface);
+    border-radius: var(--md-r-card);
+    margin: 0 12px 12px;
+    overflow: hidden;
+  }
+  .todo-card :global(.todo-section) { background: var(--md-surface); border-top: none; }
+
+  /* ── 保存状态行：常驻 18px（08 号 T2.2）────────────────────────── */
+  .status-line {
+    height: 18px;
+    line-height: 18px;
+    margin: 4px 16px 0;
+    font-size: 11px;
+    color: var(--md-fg3);
+    background: none;
+    border: none;
+    padding: 0;
+    text-align: left;
+  }
+  .status-line.error {
+    color: var(--md-error);
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  /* ── 加载骨架（shimmer）────────────────────────────────────────── */
+  .skeleton-card { padding: 16px; gap: 12px; }
+  .sk-chips, .sk-bar {
+    border-radius: 8px;
+    background: linear-gradient(
+      100deg,
+      var(--md-divider) 30%,
+      color-mix(in srgb, var(--md-fg) 6%, var(--md-divider)) 50%,
+      var(--md-divider) 70%
+    );
+    background-size: 200% 100%;
+    animation: sk-shimmer 1.2s linear infinite;
+  }
+  .sk-chips { width: 70%; height: 32px; }
+  .sk-bar { width: 100%; height: 16px; }
+  .sk-bar--85 { width: 85%; }
+  .sk-bar--70 { width: 70%; }
+  .sk-bar--40 { width: 40%; }
+  @keyframes sk-shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sk-chips, .sk-bar { animation: none; }
+  }
+
+  /* ── 空态 ──────────────────────────────────────────────────────── */
+  .editor-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    color: var(--md-secondary);
+    font-size: 14px;
+  }
+  .back-pill {
+    min-height: 44px;
+    padding: 0 22px;
+    border-radius: var(--md-r-pill);
+    border: 1px solid var(--md-divider-strong);
+    background: var(--md-surface);
+    color: var(--md-fg);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .back-pill:active { background: var(--md-divider); }
+
+  /* ── 删除确认 sheet（pill 语言对齐）───────────────────────────── */
   .confirm-mask {
     position: fixed;
     inset: 0;
