@@ -26,7 +26,8 @@ export const PERMISSION_COPY: Record<PermissionId, PermissionCopy> = {
   accessibility: {
     title: "无障碍服务",
     description: "音量键手势与悬浮把手的基础能力；仅监听音量键，不读取屏幕内容。",
-    missing: "未开启将无法使用音量键触发与边缘把手。",
+    missing:
+      "未开启将无法使用音量键触发与边缘把手；部分系统（如 ColorOS 16）的安全策略可能自动关闭它，请重新开启。",
   },
   microphone: {
     title: "麦克风",
@@ -99,7 +100,7 @@ export function permissionActionLabel(item: PermissionStatusJson): string {
   return "";
 }
 
-export type PermissionTone = "ok" | "warn" | "muted";
+export type PermissionTone = "ok" | "warn" | "danger" | "muted";
 
 export function permissionTone(state: PermissionState): PermissionTone {
   if (state === "granted") return "ok";
@@ -111,6 +112,8 @@ export interface PermissionSummary {
   missingRequired: number;
   warnings: number;
   text: string | null;
+  /** 厂商安全策略引导（如 ColorOS 16 自动关闭无障碍）；仅 a11y 缺失且系统较新时给出。 */
+  hint: string | null;
   tone: PermissionTone;
 }
 
@@ -120,6 +123,16 @@ const REQUIRED_IDS: PermissionId[] = [
   "notifications",
   "exact_alarm",
 ];
+
+/**
+ * ColorOS 16（API 36，2026-11-29 PLY110 真机取证）等厂商系统会由安全策略在开机后
+ * ~15s 清空第三方无障碍开关（docs/设计/23 §12.9 实测记录）。a11y 缺失且系统足够新时，
+ * 横幅附上针对性引导，避免用户误以为应用自身崩溃。
+ */
+export function a11yPolicyHint(apiLevel: number): string | null {
+  if (apiLevel < 36) return null;
+  return "ColorOS 16 等系统的安全策略可能在开机或清理后台后自动关闭无障碍服务：重新开启即可恢复；若反复失效，请在手机管家中允许自启动与后台运行。";
+}
 
 /** 摘要只统计必需项；可选能力（相机/悬浮窗/自启动）不制造红色横幅。 */
 export function summarizePermissions(items: PermissionStatusJson[]): PermissionSummary {
@@ -135,13 +148,26 @@ export function summarizePermissions(items: PermissionStatusJson[]): PermissionS
       !REQUIRED_IDS.includes(item.id),
   ).length;
 
+  // 无障碍是核心触发通道：缺失时单独升级为红色横幅 + 专项文案（覆盖被系统清洗的常见场景）。
+  const a11y = map.get("accessibility");
+  if (a11y !== undefined && !a11y.granted && a11y.state !== "not_applicable") {
+    return {
+      missingRequired,
+      warnings,
+      text: "无障碍服务已失效：音量键触发与边缘把手不可用，点「去设置」重新开启。",
+      hint: a11yPolicyHint(a11y.apiLevel),
+      tone: "danger",
+    };
+  }
+
   if (missingRequired === 0) {
-    return { missingRequired, warnings, text: null, tone: "ok" };
+    return { missingRequired, warnings, text: null, hint: null, tone: "ok" };
   }
   return {
     missingRequired,
     warnings,
     text: `${missingRequired} 项权限未开启，可能影响音量键触发、语音或提醒。`,
+    hint: null,
     tone: "warn",
   };
 }

@@ -29,7 +29,12 @@
     <p class="hint">正在检查权限…</p>
   {:else if snapshot}
     {#if summary?.text}
-      <div class="perm-summary" role="status">{summary.text}</div>
+      <div class="perm-summary" class:danger={summary?.tone === "danger"} role="status">
+        <span class="perm-summary-text">{summary.text}</span>
+        {#if summary.hint}
+          <span class="perm-summary-hint">{summary.hint}</span>
+        {/if}
+      </div>
     {/if}
 
     {#each orderedItems as item (item.id)}
@@ -64,6 +69,18 @@
     color: var(--md-orange);
     font-size: 12.5px;
     line-height: 1.45;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* 无障碍失效升格为红色摘要（与 Home 健康横幅一致）。 */
+  .perm-summary.danger {
+    background: color-mix(in srgb, var(--md-red) 14%, transparent);
+    color: var(--md-red);
+  }
+  .perm-summary-hint {
+    font-size: 11.5px;
+    opacity: 0.85;
   }
   .perm-error {
     margin: 8px 0 0;

@@ -1,0 +1,212 @@
+/*
+ * 设置分类子页共享样式（09 号《设置分类导航改造计划》P2）：
+ * 由各 sections/*.svelte 以副作用 import 引入（vite 全局注入）。
+ * 控件样式为旧单页 <style> 的平移，控件实现不变。
+ */
+
+.set-groups { padding: 8px 16px 32px; }
+.set-group {
+  margin-bottom: 16px;
+  background: var(--md-paper);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+.set-group-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--md-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  font-size: 14px;
+  color: var(--md-primary);
+}
+.set-row-value { color: var(--md-secondary); font-size: 13px; }
+.set-groups input[type="range"] { width: 100%; margin-bottom: 8px; }
+.set-hint { font-size: 12px; color: var(--md-secondary); margin: 4px 0 8px; }
+.set-seg { display: inline-flex; border: 1px solid var(--md-divider-strong); border-radius: 999px; overflow: hidden; }
+.set-seg button {
+  border: none;
+  background: none;
+  color: var(--md-fg2);
+  font-size: 12px;
+  padding: 7px 12px;
+  cursor: pointer;
+  min-height: 36px;
+}
+.set-seg button.seg-on { background: var(--md-accent); color: #fff; }
+.set-sidebar-reset-btn {
+  padding: 7px 14px;
+  border: 1px solid var(--md-divider-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--md-fg2);
+  font-size: 12px;
+  cursor: pointer;
+  min-height: 36px;
+}
+.set-sidebar-reset-btn:active { background: var(--md-divider); }
+.set-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: var(--md-touch-min);
+  padding: 8px 0;
+  border: none;
+  background: none;
+  color: var(--md-primary);
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+.set-entry:active { opacity: 0.7; }
+.set-voice-test { padding: 8px 0; }
+.set-voice-btn {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 8px;
+  background: var(--md-accent);
+  color: var(--md-top-bar-fg);
+  font-size: 14px;
+  cursor: pointer;
+}
+.set-level-bar {
+  height: 4px;
+  background: var(--md-accent);
+  border-radius: 2px;
+  margin-top: 8px;
+  transition: width 80ms linear;
+}
+.set-partial { font-size: 13px; color: var(--md-primary); margin-top: 8px; }
+.set-glass-preview {
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: var(--md-fg);
+  border: 1px solid var(--md-glass-stroke, var(--md-divider));
+  /* 09 号 P3：tint 改 CSS Color 4 空格语法——旧「逗号+斜杠」混合形式无效，
+     声明被浏览器丢弃导致玻璃面背景透明（token 值已同步改空格分隔）。 */
+  background: rgb(var(--md-glass-tint-rgb, 250 250 252) / var(--md-glass-alpha, 0.78));
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  margin-bottom: 10px;
+}
+.set-type-row { display: flex; gap: 8px; flex-wrap: wrap; padding: 4px 0 8px; }
+.set-type-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid var(--md-divider-strong); background: var(--md-surface);
+  color: var(--md-fg); font-size: 13px; cursor: pointer;
+}
+.set-type-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.set-type-chip.chip-on { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); font-weight: 600; }
+
+/* 首页分类导航 */
+.nav-groups { padding: 8px 16px 32px; }
+.nav-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: var(--md-paper);
+  border: 1px solid var(--md-divider);
+  border-radius: 12px;
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.nav-banner:active { opacity: 0.85; }
+.nav-banner .dot-warn {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--md-orange);
+  flex: none;
+  box-shadow: 0 0 0 3px rgba(255, 159, 10, 0.18);
+}
+.nav-banner .t { display: block; font-size: 13px; color: var(--md-primary); font-weight: 600; }
+.nav-banner .d { display: block; font-size: 11.5px; color: var(--md-secondary); }
+.nav-banner .arrow { margin-left: auto; color: var(--md-fg3); font-size: 14px; }
+.nav-group-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--md-fg3);
+  letter-spacing: 0.08em;
+  margin: 14px 4px 6px;
+}
+.navlist {
+  background: var(--md-paper);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--md-paper-shadow);
+}
+.nav-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  color: var(--md-primary);
+  position: relative;
+  min-height: var(--md-touch-min);
+  transition: background 0.12s;
+}
+.nav-row:active { background: var(--md-divider); }
+.nav-row + .nav-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 56px;
+  right: 0;
+  height: 1px;
+  background: var(--md-divider);
+}
+.nav-ic {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.nav-ic svg { width: 16px; height: 16px; }
+.nav-ic.tint-blue { background: color-mix(in srgb, var(--md-blue) 14%, transparent); color: var(--md-blue); }
+.nav-ic.tint-green { background: color-mix(in srgb, var(--md-green) 14%, transparent); color: var(--md-green); }
+.nav-ic.tint-orange { background: color-mix(in srgb, var(--md-orange) 16%, transparent); color: var(--md-orange); }
+.nav-ic.tint-red { background: color-mix(in srgb, var(--md-red) 14%, transparent); color: var(--md-red); }
+.nav-ic.tint-gray { background: var(--md-divider); color: var(--md-fg2); }
+.nav-ic.dim { opacity: 0.55; }
+.nav-row .txt { flex: 1; min-width: 0; }
+.nav-row .name { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; }
+.nav-row .sum {
+  display: block;
+  font-size: 11.5px;
+  color: var(--md-secondary);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-row .chev { color: var(--md-fg3); font-size: 14px; flex: none; }
+.nav-row .badge {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--md-orange);
+  box-shadow: 0 0 0 3px rgba(255, 159, 10, 0.18);
+}
+.nav-row.off .name { color: var(--md-secondary); }
+.nav-sync-disabled { opacity: 0.55; }

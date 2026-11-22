@@ -39,7 +39,7 @@ describe("permissionCopy", () => {
     ]);
   });
 
-  it("summarizes only required missing permissions", () => {
+  it("escalates missing accessibility to danger with dedicated copy", () => {
     const summary = summarizePermissions([
       status("accessibility", { state: "denied", granted: false, action: "open_settings" }),
       status("microphone", { state: "denied", granted: false, action: "request" }),
@@ -51,7 +51,42 @@ describe("permissionCopy", () => {
 
     expect(summary.missingRequired).toBe(2);
     expect(summary.warnings).toBe(2);
+    expect(summary.tone).toBe("danger");
+    expect(summary.text).toContain("无障碍服务已失效");
+    // API 34（ColorOS 16 之前）不给厂商策略提示。
+    expect(summary.hint).toBeNull();
+  });
+
+  it("attaches vendor policy hint for accessibility loss on API 36+", () => {
+    const summary = summarizePermissions([
+      status("accessibility", {
+        state: "needs_attention",
+        granted: false,
+        action: "open_settings",
+        detail: "a11y_key_filter_missing",
+        apiLevel: 36,
+      }),
+      status("microphone"),
+      status("notifications"),
+      status("exact_alarm"),
+    ]);
+
+    expect(summary.tone).toBe("danger");
+    expect(summary.hint).toContain("ColorOS 16");
+    expect(summary.hint).toContain("自动关闭无障碍");
+  });
+
+  it("keeps the generic warn summary when only non-a11y required permissions are missing", () => {
+    const summary = summarizePermissions([
+      status("accessibility"),
+      status("microphone", { state: "denied", granted: false, action: "request" }),
+      status("notifications", { state: "disabled", granted: false, action: "open_settings" }),
+      status("exact_alarm"),
+    ]);
+
+    expect(summary.missingRequired).toBe(2);
     expect(summary.text).toContain("2 项权限未开启");
+    expect(summary.hint).toBeNull();
     expect(summary.tone).toBe("warn");
   });
 
@@ -66,6 +101,7 @@ describe("permissionCopy", () => {
 
     expect(summary.missingRequired).toBe(0);
     expect(summary.text).toBeNull();
+    expect(summary.hint).toBeNull();
     expect(summary.tone).toBe("ok");
   });
 

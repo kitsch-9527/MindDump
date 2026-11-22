@@ -8,13 +8,19 @@
   $: visible = Boolean(summary?.text) && summary?.text !== dismissedText;
 
   function openSettings() {
-    navigate("#/settings");
+    // 权限横幅直达权限中心子页（09 号《设置分类导航改造计划》§4 深链）
+    navigate("#/settings/permissions");
   }
 </script>
 
 {#if visible && summary?.text}
-  <div class="health-banner" role="status" data-testid="permission-health-banner">
-    <span class="health-text">{summary.text}</span>
+  <div class="health-banner" class:danger={summary?.tone === "danger"} role="status" data-testid="permission-health-banner">
+    <div class="health-body">
+      <span class="health-text">{summary.text}</span>
+      {#if summary.hint}
+        <span class="health-hint">{summary.hint}</span>
+      {/if}
+    </div>
     <button class="health-action" type="button" on:click={openSettings}>去设置</button>
     <button
       class="health-close"
@@ -38,9 +44,24 @@
     font-size: 12.5px;
     line-height: 1.4;
   }
-  .health-text {
+  /* 无障碍失效（核心触发通道）升格为红色横幅，覆盖被系统安全策略清洗的场景。 */
+  .health-banner.danger {
+    background: color-mix(in srgb, var(--md-red) 14%, transparent);
+    color: var(--md-red);
+  }
+  .health-body {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .health-text {
+    min-width: 0;
+  }
+  .health-hint {
+    font-size: 11.5px;
+    opacity: 0.85;
   }
   .health-action {
     flex: none;
