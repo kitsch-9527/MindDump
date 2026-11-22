@@ -14,6 +14,10 @@ import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.view.animation.PathInterpolator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -74,15 +78,24 @@ class SmartSidebarOverlayController(
 
     private var handleView: EdgeHandleView? = null
     private var handleParams: WindowManager.LayoutParams? = null
-    private var handleEdgeGapPx = 0
     private var panelView: ComposeView? = null
     private var panelOwner: SidebarOverlayLifecycleOwner? = null
-    private var panelOpen = false
+    private var panelParams: WindowManager.LayoutParams? = null
+    private var panelPhase = PanelPhase.HIDDEN
+    private var panelInteractive = true
+    private var revealSpanPx = 1f
+    private var settleAnimator: ValueAnimator? = null
+    private var settleGeneration = 0
+
+    /** 面板滑出比例 0..1：内滑期间跟手变化，commit/cancel 由 settle 动画接管。 */
+    private val revealFraction = MutableStateFlow(0f)
+
+    private enum class PanelPhase { HIDDEN, REVEALING, OPEN, CLOSING }
 
     private val toolsState = MutableStateFlow(defaultTools())
     val tools: StateFlow<List<SidebarToolUi>> = toolsState.asStateFlow()
 
-    val isPanelOpen: Boolean get() = panelOpen
+    val isPanelOpen: Boolean get() = panelPhase != PanelPhase.HIDDEN
 
     fun start() {
         settingsJob?.cancel()
@@ -97,14 +110,16 @@ class SmartSidebarOverlayController(
     fun stop() {
         settingsJob?.cancel()
         settingsJob = null
-        runCatching { closePanel() }
+        settleAnimator?.cancel()
+        settleAnimator = null
+        runCatching { detachPanel() }
         removeHandle()
     }
 
     fun onConfigurationChanged() {
         runCatching {
             isDark = resolveDark(theme)
-            if (panelOpen) {
+            if (panelPhase != PanelPhase.HIDDEN) {
                 closePanel()
             } else {
                 updateHandleLayout()
@@ -134,17 +149,17 @@ class SmartSidebarOverlayController(
             return
         }
 
-        if (panelOpen && (prevSide != side || prevY != handleYPct || prevDark != isDark || prevGlass != glassAlpha)) {
+        if (panelPhase != PanelPhase.HIDDEN && (prevSide != side || prevY != handleYPct || prevDark != isDark || prevGlass != glassAlpha)) {
             closePanel()
         }
 
         if (handleView == null) {
-            if (!panelOpen) attachHandle()
+            if (panelPhase == PanelPhase.HIDDEN) attachHandle()
         } else {
             updateHandleLayout()
         }
 
-        if (!wasEnabled && !panelOpen) {
+        if (!wasEnabled && panelPhase == PanelPhase.HIDDEN) {
             Log.i(TAG, "sidebar_handle_enabled side=$side y=$handleYPct")
         }
     }
@@ -152,20 +167,40 @@ class SmartSidebarOverlayController(
     // ── Handle ──────────────────────────────────────────────────────────────────
 
     private fun attachHandle() {
-        if (handleView != null || panelOpen || !enabled) return
-        val initialGap = SidebarGeometry.edgeGapPx(readMetrics(), side, density)
+        if (handleView != null || panelPhase != PanelPhase.HIDDEN || !enabled) return
         val view = EdgeHandleView(
             context,
             object : EdgeHandleView.Callbacks {
+                // 仅无障碍激活（TalkBack）走 onOpen；触摸开门全部由内滑手势完成。
                 override fun onOpen() = openPanel()
-                override fun onDragStart() {
-                    haptics.perform(HapticEvent.SWIPE_REVEAL)
+
+                override fun onSwipeStart() {
+                    if (isKeyguardLocked()) return
+                    // 原生只在开门瞬间震一次，滑动过程中不震。
+                    revealSpanPx = (SidebarGeometry.panelWidthPx(readMetrics(), density) *
+                        REVEAL_SPAN_FRACTION).coerceAtLeast(1f)
+                    attachPanel(interactive = false)
                 }
+
+                override fun onSwipeMove(dxPx: Float) {
+                    if (panelPhase == PanelPhase.HIDDEN) return
+                    revealFraction.value = (dxPx / revealSpanPx).coerceIn(0f, 1f)
+                }
+
+                override fun onSwipeEnd(committed: Boolean) {
+                    if (panelPhase == PanelPhase.HIDDEN) return
+                    if (committed) {
+                        settleReveal(1f, OPEN_SETTLE_MS) { commitPanel() }
+                    } else {
+                        settleReveal(0f, CANCEL_SETTLE_MS) { detachPanel() }
+                    }
+                }
+
+                override fun onDragStart() = Unit
 
                 override fun onDragMove(dyPx: Float) = moveHandleBy(dyPx)
                 override fun onDragEnd() {
                     persistHandleY()
-                    haptics.perform(HapticEvent.SWIPE_REVEAL)
                 }
 
                 override fun onReset() = resetHandle()
@@ -173,11 +208,11 @@ class SmartSidebarOverlayController(
         ).apply {
             setSide(side)
             setDark(isDark)
-            setEdgeGap(initialGap)
+            setEdgeInset(dpInt(SidebarGeometry.HANDLE_EDGE_INSET_DP))
         }
         val params = WindowManager.LayoutParams(
-            dpInt(40f),
-            dpInt(96f),
+            SidebarGeometry.handleHotWidthPx(density),
+            dpInt(SidebarGeometry.HANDLE_PILL_HEIGHT_DP + 20f),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -218,11 +253,8 @@ class SmartSidebarOverlayController(
 
     private fun updateHandleParams(params: WindowManager.LayoutParams) {
         val metrics = readMetrics()
-        val gap = SidebarGeometry.edgeGapPx(metrics, side, density)
-        handleEdgeGapPx = gap
-        // 窗口宽度 = 内移留白 + 40dp 热区，并一直延伸到屏幕边缘：
-        // 这样从胶囊向右(朝边缘)滑动时 MOVE 不会移出窗口。
-        params.width = gap + dpInt(40f)
+        // 窗口 = 贴边触发条(见 handleHotWidthPx)：从屏幕边缘到内侧捕获区整段接手势。
+        params.width = SidebarGeometry.handleHotWidthPx(density)
         params.x = 0
         params.gravity = sideGravity(side) or Gravity.CENTER_VERTICAL
         params.y = SidebarGeometry.handleWindowYOffsetPx(
@@ -231,7 +263,7 @@ class SmartSidebarOverlayController(
             windowHeightPx = params.height,
             density = density,
         )
-        handleView?.setEdgeGap(gap)
+        handleView?.setEdgeInset(dpInt(SidebarGeometry.HANDLE_EDGE_INSET_DP))
     }
 
     private fun moveHandleBy(dyPx: Float) {
@@ -273,15 +305,10 @@ class SmartSidebarOverlayController(
     private fun applyGestureExclusion(view: EdgeHandleView) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val params = handleParams ?: return
-        val hot = dpInt(40f)
-        val left = if (side == SidebarSide.RIGHT) {
-            params.width - handleEdgeGapPx - hot
-        } else {
-            handleEdgeGapPx
-        }
+        // 排除区覆盖整条触发条：返回手势不抢触摸，内滑 MOVE 也不中断。
         runCatching {
             view.setSystemGestureExclusionRects(
-                listOf(Rect(left, 0, left + hot, params.height)),
+                listOf(Rect(0, 0, params.width, params.height)),
             )
         }.onFailure { Log.w(TAG, "gesture_exclusion_failed", it) }
     }
@@ -296,37 +323,38 @@ class SmartSidebarOverlayController(
 
     // ── Panel ───────────────────────────────────────────────────────────────────
 
+    /** 无障碍激活入口：不经过手势，直接动画展开。 */
     private fun openPanel() {
-        if (panelOpen) return
-        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        if (keyguard?.isKeyguardLocked == true) return
-        // API 29- 的手势/系统栏 insets 依赖把手 rootWindowInsets，先取快照再移除把手。
-        val metrics = readMetrics()
-        removeHandle()
+        if (panelPhase != PanelPhase.HIDDEN) return
+        if (isKeyguardLocked()) return
         toolsState.value = buildTools(availability = null)
-        showPanel(metrics)
-        haptics.perform(HapticEvent.HANDLE_WAKE)
-        refreshAvailability()
+        attachPanel(interactive = false)
+        settleReveal(1f, OPEN_SETTLE_MS) { commitPanel() }
     }
 
-    private fun showPanel(metrics: SidebarScreenMetrics) {
+    /** 内滑期间预附面板窗口：不可触摸、fraction 从 0 跟手增长。 */
+    private fun attachPanel(interactive: Boolean) {
+        if (panelPhase != PanelPhase.HIDDEN) return
+        // API 29- 的系统栏 insets 依赖把手 rootWindowInsets；此时把手仍挂载，可直接读。
+        val metrics = readMetrics()
         val owner = SidebarOverlayLifecycleOwner()
         val view = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
+                val reveal by revealFraction.collectAsState()
                 val tools by toolsState.collectAsState()
                 MaterialTheme(
                     colorScheme = if (isDark) darkColorScheme() else lightColorScheme(),
                 ) {
                     SidebarPanelContent(
                         side = side,
-                        handleYPct = handleYPct,
-                        edgeGapPx = SidebarGeometry.edgeGapPx(metrics, side, density),
+                        panelMarginPx = SidebarGeometry.panelEdgeMarginPx(density),
                         topInsetPx = metrics.topInsetPx,
                         bottomInsetPx = metrics.bottomInsetPx,
                         glassAlpha = glassAlpha,
                         isDark = isDark,
+                        revealFraction = reveal,
                         tools = tools,
                         onToolClick = { tool -> launchExternal(tool) },
                         onCapture = { launchApp(route = null, capture = true) },
@@ -347,34 +375,104 @@ class SmartSidebarOverlayController(
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             title = "MindDumpSidebarPanel"
+            if (!interactive) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         }
         tryEnableBlur(params)
         try {
             windowManager.addView(view, params)
             panelView = view
             panelOwner = owner
-            panelOpen = true
-            Log.i(TAG, "panel_opened side=$side y=$handleYPct")
+            panelParams = params
+            panelInteractive = interactive
+            panelPhase = PanelPhase.REVEALING
+            Log.i(TAG, "panel_attached interactive=$interactive side=$side y=$handleYPct")
         } catch (t: Throwable) {
             Log.e(TAG, "panel_attach_failed", t)
             owner.destroy()
-            if (enabled) attachHandle()
         }
     }
 
-    fun closePanel() {
-        val view = panelView
-        if (!panelOpen && view == null) return
-        if (view != null) {
-            runCatching { windowManager.removeViewImmediate(view) }
-                .onFailure { Log.w(TAG, "panel_remove_failed", it) }
-        }
+    /** 松手提交：面板定格展开、接管触摸、移除把手。 */
+    private fun commitPanel() {
+        if (panelPhase != PanelPhase.REVEALING) return
+        panelPhase = PanelPhase.OPEN
+        setPanelInteractive(true)
+        removeHandle()
+        haptics.perform(HapticEvent.HANDLE_WAKE)
+        refreshAvailability()
+        Log.i(TAG, "panel_opened side=$side y=$handleYPct")
+    }
+
+    /** 收回面板并恢复把手（回弹/关闭共用终点）。 */
+    private fun detachPanel() {
+        val view = panelView ?: return
+        runCatching { windowManager.removeViewImmediate(view) }
+            .onFailure { Log.w(TAG, "panel_remove_failed", it) }
         panelOwner?.destroy()
         panelView = null
         panelOwner = null
-        panelOpen = false
+        panelParams = null
+        panelPhase = PanelPhase.HIDDEN
+        revealFraction.value = 0f
         if (enabled) attachHandle()
         Log.i(TAG, "panel_closed")
+    }
+
+    fun closePanel() {
+        when (panelPhase) {
+            PanelPhase.HIDDEN, PanelPhase.CLOSING -> return
+            PanelPhase.OPEN, PanelPhase.REVEALING -> Unit
+        }
+        panelPhase = PanelPhase.CLOSING
+        settleReveal(0f, CANCEL_SETTLE_MS) { detachPanel() }
+    }
+
+    /**
+     * 把手仍挂载时把面板动画到目标比例；结束时执行提交/回弹/收尾。
+     * 用平台 ValueAnimator：服务进程没有 Compose MonotonicFrameClock，Animatable 会崩。
+     */
+    private fun settleReveal(target: Float, durationMs: Long, onDone: () -> Unit) {
+        settleAnimator?.cancel()
+        val generation = ++settleGeneration
+        val animator = ValueAnimator.ofFloat(revealFraction.value, target).apply {
+            this.duration = durationMs
+            interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+            addUpdateListener {
+                if (generation == settleGeneration) revealFraction.value = it.animatedValue as Float
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled && generation == settleGeneration) onDone()
+                }
+            })
+        }
+        settleAnimator = animator
+        animator.start()
+    }
+
+    private fun setPanelInteractive(interactive: Boolean) {
+        val params = panelParams ?: return
+        val view = panelView ?: return
+        if (panelInteractive == interactive) return
+        panelInteractive = interactive
+        params.flags = if (interactive) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "panel_interactive_update_failed", it) }
+    }
+
+    private fun isKeyguardLocked(): Boolean {
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return keyguard?.isKeyguardLocked == true
     }
 
     private fun refreshAvailability() {
@@ -542,5 +640,10 @@ class SmartSidebarOverlayController(
 
     private companion object {
         const val TAG = "MindDumpSidebar"
+
+        /** 内滑满开距离占面板宽度的比例；1/0.55 ≈ 手指滑过 55% 卡片宽度即满开。 */
+        const val REVEAL_SPAN_FRACTION = 0.55f
+        const val OPEN_SETTLE_MS = 180L
+        const val CANCEL_SETTLE_MS = 140L
     }
 }

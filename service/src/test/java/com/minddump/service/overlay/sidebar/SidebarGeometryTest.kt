@@ -2,26 +2,20 @@ package com.minddump.service.overlay.sidebar
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class SidebarGeometryTest {
     private val density = 2.75f
 
     @Test
-    fun edgeGap_hasMinimum16dp_withoutGestureInset() {
-        val metrics = SidebarScreenMetrics(widthPx = 1080, heightPx = 2400)
-        assertEquals(44, SidebarGeometry.edgeGapPx(metrics, SidebarSide.RIGHT, density))
+    fun panelEdgeMargin_isFixed24dp() {
+        assertEquals((24 * density).roundToInt(), SidebarGeometry.panelEdgeMarginPx(density))
     }
 
     @Test
-    fun edgeGap_followsSystemGestureInset() {
-        val metrics = SidebarScreenMetrics(
-            widthPx = 1080,
-            heightPx = 2400,
-            leftGestureInsetPx = 30,
-            rightGestureInsetPx = 60,
-        )
-        assertEquals(77, SidebarGeometry.edgeGapPx(metrics, SidebarSide.RIGHT, density))
-        assertEquals(47, SidebarGeometry.edgeGapPx(metrics, SidebarSide.LEFT, density))
+    fun handleHotWidth_isInsetPlusPillPlusCatch() {
+        // 2dp 贴边 + 5dp 胶囊 + 21dp 内侧捕获区 = 28dp 触发条。
+        assertEquals((28 * density).roundToInt(), SidebarGeometry.handleHotWidthPx(density))
     }
 
     @Test
@@ -75,35 +69,29 @@ class SidebarGeometryTest {
     }
 
     @Test
-    fun panelWidth_isAdaptive() {
+    fun panelWidth_capsAt146dp_andShrinksOnNarrowScreens() {
         val wide = SidebarScreenMetrics(widthPx = 1080, heightPx = 2400)
-        assertEquals(825, SidebarGeometry.panelWidthPx(wide, SidebarSide.RIGHT, density))
+        assertEquals((146 * density).roundToInt(), SidebarGeometry.panelWidthPx(wide, density))
 
-        val narrow = SidebarScreenMetrics(widthPx = 700, heightPx = 2400)
-        assertEquals(612, SidebarGeometry.panelWidthPx(narrow, SidebarSide.RIGHT, density))
+        // 500px 屏：扣除左右 24dp 后不足 146dp 上限，随留白收敛。
+        val narrow = SidebarScreenMetrics(widthPx = 500, heightPx = 2400)
+        assertEquals(500 - 2 * (24 * density).roundToInt(), SidebarGeometry.panelWidthPx(narrow, density))
     }
 
     @Test
-    fun panelTop_followsHandleAndClamps() {
+    fun panelTop_centersOnScreen_andClampsToSafeArea() {
         val metrics = SidebarScreenMetrics(
             widthPx = 1080,
             heightPx = 2400,
             topInsetPx = 80,
             bottomInsetPx = 60,
         )
-        val panelH = 800
-        assertEquals(
-            800,
-            SidebarGeometry.panelTopPx(metrics, 0.5f, panelH, density),
-        )
-        assertEquals(
-            124,
-            SidebarGeometry.panelTopPx(metrics, 0.08f, panelH, density),
-        )
-        assertEquals(
-            1496,
-            SidebarGeometry.panelTopPx(metrics, 0.92f, panelH, density),
-        )
+        // 面板 800 高：屏幕居中 = (2400-800)/2 = 800，且在安全区范围内。
+        assertEquals(800, SidebarGeometry.panelTopPx(metrics, 800, density))
+
+        // 面板过高时钳制到状态栏 + 16dp 间隙。
+        assertEquals(124, SidebarGeometry.panelTopPx(metrics, 2200, density))
+        assertEquals(124, SidebarGeometry.panelTopPx(metrics, 2400, density))
     }
 
     @Test

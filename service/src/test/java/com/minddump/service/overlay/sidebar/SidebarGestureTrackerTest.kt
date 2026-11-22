@@ -11,38 +11,62 @@ class SidebarGestureTrackerTest {
     private fun tracker() = SidebarGestureTracker(density = density)
 
     @Test
-    fun tap_opens() {
+    fun tap_doesNothing() {
+        // 对齐原生：轻点把手不开门（无障碍激活走 View.performClick）。
         val t = tracker()
         t.onDown(0f, 0f, 0L)
-        assertEquals(SidebarGestureResult.Open, t.onUp(0f, 0f, 200L))
+        assertEquals(SidebarGestureResult.None, t.onUp(0f, 0f, 200L))
     }
 
     @Test
-    fun smallJitter_stillTaps() {
+    fun smallJitter_doesNothing() {
         val t = tracker()
         t.onDown(0f, 0f, 0L)
         assertEquals(SidebarGestureResult.None, t.onMove(5f, 5f))
-        assertEquals(SidebarGestureResult.Open, t.onUp(5f, 5f, 120L))
+        assertEquals(SidebarGestureResult.None, t.onUp(5f, 5f, 120L))
     }
 
     @Test
-    fun longPress_resets_andUpDoesNotOpen() {
+    fun longPress_resets_andConsumesGesture() {
         val t = tracker()
         t.onDown(0f, 0f, 0L)
         assertEquals(SidebarGestureResult.Reset, t.onLongPress())
         assertEquals(SidebarGestureResult.None, t.onUp(0f, 0f, 700L))
+        assertEquals(SidebarGestureResult.None, t.onMove(0f, 60f))
     }
 
     @Test
-    fun rightSwipe_opens() {
+    fun inwardSwipe_followsFingerAndCommitsByDistance() {
         val t = tracker()
         t.onDown(0f, 0f, 0L)
-        assertEquals(SidebarGestureResult.None, t.onMove(60f, 0f))
-        assertEquals(SidebarGestureResult.Open, t.onUp(60f, 0f, 80L))
+        assertEquals(SidebarGestureResult.SwipeStart, t.onMove(16f, 0f)) // 8dp 锁定
+        assertEquals(SidebarGestureResult.SwipeMove(100f), t.onMove(100f, 0f))
+        // dx=50dp ≥ 40dp → 提交
+        assertEquals(SidebarGestureResult.SwipeCommit, t.onUp(100f, 0f, 300L))
     }
 
     @Test
-    fun leftSwipe_doesNotOpen() {
+    fun inwardSwipe_slowShortSwipe_bouncesBack() {
+        val t = tracker()
+        t.onDown(0f, 0f, 0L)
+        assertEquals(SidebarGestureResult.SwipeStart, t.onMove(16f, 0f))
+        assertEquals(SidebarGestureResult.SwipeMove(30f), t.onMove(30f, 0f))
+        // dx=15dp < 40dp，300ms 慢速 → 回弹
+        assertEquals(SidebarGestureResult.SwipeCancel, t.onUp(30f, 0f, 300L))
+    }
+
+    @Test
+    fun quickFlick_commitsByVelocity() {
+        val t = tracker()
+        t.onDown(0f, 0f, 0L)
+        assertEquals(SidebarGestureResult.SwipeStart, t.onMove(16f, 0f))
+        assertEquals(SidebarGestureResult.SwipeMove(40f), t.onMove(40f, 0f))
+        // 40px/20ms = 2px/ms ≥ flingMin 1.6px/ms(0.8dp/ms*density2) → 提交
+        assertEquals(SidebarGestureResult.SwipeCommit, t.onUp(40f, 0f, 20L))
+    }
+
+    @Test
+    fun leftSwipe_doesNothing() {
         val t = tracker()
         t.onDown(0f, 0f, 0L)
         assertEquals(SidebarGestureResult.None, t.onMove(-60f, 0f))
@@ -68,21 +92,26 @@ class SidebarGestureTrackerTest {
     }
 
     @Test
-    fun movementBeyondTapTolerance_butBelowThresholds_doesNotOpenOrReset() {
+    fun swipeLocked_staysSwipeEvenIfVerticalMovementGrows() {
         val t = tracker()
         t.onDown(0f, 0f, 0L)
-        assertEquals(SidebarGestureResult.None, t.onMove(20f, 0f))
-        assertEquals(SidebarGestureResult.None, t.onUp(20f, 0f, 100L))
-        assertEquals(SidebarGestureResult.None, t.onLongPress())
+        assertEquals(SidebarGestureResult.SwipeStart, t.onMove(20f, 0f))
+        assertEquals(SidebarGestureResult.SwipeMove(40f), t.onMove(40f, 80f))
+        assertEquals(SidebarGestureResult.SwipeCancel, t.onUp(40f, 80f, 400L))
     }
 
     @Test
-    fun cancel_endsDragWithoutOpen() {
+    fun cancel_endsDragAndSwipeWithoutAction() {
         val t = tracker()
         t.onDown(0f, 0f, 0L)
         assertEquals(SidebarGestureResult.DragStart, t.onMove(0f, 40f))
         assertEquals(SidebarGestureResult.DragEnd, t.onCancel())
         assertEquals(SidebarGestureResult.None, t.onUp(0f, 40f, 100L))
+
+        val s = tracker()
+        s.onDown(0f, 0f, 0L)
+        assertEquals(SidebarGestureResult.SwipeStart, s.onMove(20f, 0f))
+        assertEquals(SidebarGestureResult.SwipeCancel, s.onCancel())
     }
 
     @Test

@@ -1,8 +1,5 @@
 package com.minddump.service.overlay.sidebar
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,32 +22,30 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Payment
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,18 +64,21 @@ data class SidebarToolUi(
 /**
  * 原生智能侧边栏面板（21 号 §3.4/§4）。
  *
- * 全屏 scrim + 浮动卡片：与把手同侧、四边留白、垂直贴近把手 Y、宽高自适应。
+ * 全屏 scrim + 浮动卡片：与把手同侧、右边距 24dp、屏幕垂直居中、宽高自适应
+ * （相对位置对齐 ColorOS 原生面板实测值：宽 146dp / 边距 24dp / 不随把手 Y 移动）。
+ * 卡片滑出与 scrim 透明度由外部 [revealFraction]（0..1）驱动：
+ * 内滑手势期间跟手连续变化（对齐原生跟手滑出），程序化开门则由 controller 动画到 1。
  * 由 [SmartSidebarOverlayController] 放进 TYPE_ACCESSIBILITY_OVERLAY 窗口。
  */
 @Composable
 fun SidebarPanelContent(
     side: SidebarSide,
-    handleYPct: Float,
-    edgeGapPx: Int,
+    panelMarginPx: Int,
     topInsetPx: Int,
     bottomInsetPx: Int,
     glassAlpha: Float,
     isDark: Boolean,
+    revealFraction: Float,
     tools: List<SidebarToolUi>,
     onToolClick: (SidebarToolUi) -> Unit,
     onCapture: () -> Unit,
@@ -88,12 +86,12 @@ fun SidebarPanelContent(
     onClose: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val edgeGapDp = with(density) { edgeGapPx.toDp() }
-    val fgPrimary = Color(SidebarVisualTokens.textPrimary(isDark))
+    val panelMarginDp = with(density) { panelMarginPx.toDp() }
+    // 面板无可见关闭按钮（对齐原生）；关闭走"点面板外"，scrim 语义供 TalkBack 使用。
+    val closeLabel = stringResource(R.string.sidebar_close)
     val fgSecondary = Color(SidebarVisualTokens.textSecondary(isDark))
     val fgTertiary = Color(SidebarVisualTokens.textTertiary(isDark))
     val shape = RoundedCornerShape(22.dp)
-    val scrim = Color(SidebarVisualTokens.scrim())
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val screenW = constraints.maxWidth
@@ -104,89 +102,69 @@ fun SidebarPanelContent(
             topInsetPx = topInsetPx,
             bottomInsetPx = bottomInsetPx,
         )
-        val panelWidth = minOf(300.dp, (maxWidth - edgeGapDp * 2).coerceAtLeast(0.dp))
+        val panelWidth = minOf(146.dp, (maxWidth - panelMarginDp * 2).coerceAtLeast(0.dp))
         val panelMaxHeight = (maxHeight - with(density) { (topInsetPx + bottomInsetPx).toDp() } - 32.dp)
             .coerceAtLeast(0.dp)
         var panelHeightPx by remember { mutableIntStateOf(0) }
         val panelTopPx = SidebarGeometry.panelTopPx(
             metrics = metrics,
-            handleYPct = handleYPct,
             panelHeightPx = panelHeightPx,
             density = density.density,
         )
-        var entered by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { entered = true }
+        val reveal = revealFraction.coerceIn(0f, 1f)
+        val panelWidthPx = with(density) { panelWidth.toPx() }
 
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(scrim)
+                    .alpha(reveal)
+                    .background(Color(SidebarVisualTokens.scrim()))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onClose,
-                    ),
+                    )
+                    .semantics {
+                        contentDescription = closeLabel
+                    },
             )
 
-            AnimatedVisibility(
-                visible = entered,
-                enter = slideInHorizontally(
-                    initialOffsetX = { if (side == SidebarSide.RIGHT) it else -it },
-                ) + fadeIn(),
-                modifier = Modifier.align(
-                    if (side == SidebarSide.RIGHT) Alignment.TopEnd else Alignment.TopStart,
-                ),
+            Box(
+                modifier = Modifier
+                    .align(
+                        if (side == SidebarSide.RIGHT) Alignment.TopEnd else Alignment.TopStart,
+                    )
+                    .offset { IntOffset(0, panelTopPx) }
+                    .graphicsLayer {
+                        // 跟手滑出：fraction=0 时卡片完全在屏幕外，1 时归位。
+                        translationX = panelWidthPx * (1f - reveal) *
+                            (if (side == SidebarSide.RIGHT) 1f else -1f)
+                        alpha = reveal
+                    }
+                    .padding(
+                        start = if (side == SidebarSide.LEFT) panelMarginDp else 0.dp,
+                        end = if (side == SidebarSide.RIGHT) panelMarginDp else 0.dp,
+                    )
+                    .width(panelWidth)
+                    .heightIn(max = panelMaxHeight)
+                    .onSizeChanged { panelHeightPx = it.height }
+                    .shadow(18.dp, shape, clip = false)
+                    .clip(shape)
+                    .background(Color(SidebarVisualTokens.panelColor(isDark, glassAlpha)))
+                    .border(1.dp, Color(SidebarVisualTokens.panelBorder(isDark)), shape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
             ) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(0, panelTopPx) }
-                        .padding(
-                            start = if (side == SidebarSide.LEFT) edgeGapDp else 0.dp,
-                            end = if (side == SidebarSide.RIGHT) edgeGapDp else 0.dp,
-                        )
-                        .width(panelWidth)
-                        .heightIn(max = panelMaxHeight)
-                        .onSizeChanged { panelHeightPx = it.height }
-                        .shadow(18.dp, shape, clip = false)
-                        .clip(shape)
-                        .background(Color(SidebarVisualTokens.panelColor(isDark, glassAlpha)))
-                        .border(1.dp, Color(SidebarVisualTokens.panelBorder(isDark)), shape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        ),
-                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 14.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.sidebar_panel_title),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = fgPrimary,
-                            )
-                            Spacer(modifier = Modifier.weight(1f))
-                            IconButton(
-                                onClick = onClose,
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = stringResource(R.string.sidebar_close),
-                                    tint = fgSecondary,
-                                )
-                            }
-                        }
-
                         SectionTitle(stringResource(R.string.sidebar_section_pay), fgTertiary)
                         ToolGrid(
                             tools = tools,
@@ -216,7 +194,6 @@ fun SidebarPanelContent(
                         }
                     }
                 }
-            }
         }
     }
 }

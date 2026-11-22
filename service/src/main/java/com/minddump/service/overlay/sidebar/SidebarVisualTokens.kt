@@ -3,21 +3,27 @@ package com.minddump.service.overlay.sidebar
 import android.graphics.Color
 
 /**
- * 智能侧边栏 v2 视觉 token（21 号 §4 / 05 号 §4.6）。
+ * 智能侧边栏 v2 视觉 token（21 号 §4 / 05 号 §4.6；把手观感对齐 ColorOS 浮标）。
  *
  * 只放颜色与透明度，不放尺寸/布局；尺寸由调用方用 dp 换算。
  */
 object SidebarVisualTokens {
-    const val HANDLE_ALPHA = 0.85f
+    /**
+     * 把手整体不透明度：把手颜色是不透明的中性灰，"半透明"由这一层统一控制，
+     * 按下时动画到 [PRESSED_ALPHA] 提亮。对齐原生浮标的半透明灰玻璃观感。
+     */
+    const val HANDLE_ALPHA = 0.55f
+    const val PRESSED_ALPHA = 0.95f
     const val SCRIM_ALPHA = 0.24f
 
     val WECHAT = Color.rgb(0x07, 0xC1, 0x60)
     val ALIPAY = Color.rgb(0x16, 0x77, 0xFF)
 
-    private val HANDLE_LIGHT_TOP = Color.rgb(0xF7, 0xF7, 0xFA)
-    private val HANDLE_LIGHT_BOTTOM = Color.rgb(0xD8, 0xD8, 0xDF)
-    private val HANDLE_DARK_TOP = Color.rgb(0xE2, 0xE2, 0xE8)
-    private val HANDLE_DARK_BOTTOM = Color.rgb(0xB9, 0xB9, 0xC2)
+    // 中性灰胶囊：顶部略亮、底部略深，形成极轻的玻璃纵深感；无描边（原生浮标无边框）。
+    private val HANDLE_LIGHT_TOP = Color.rgb(0x8E, 0x90, 0x95)
+    private val HANDLE_LIGHT_BOTTOM = Color.rgb(0x71, 0x73, 0x78)
+    private val HANDLE_DARK_TOP = Color.rgb(0x99, 0x9B, 0xA0)
+    private val HANDLE_DARK_BOTTOM = Color.rgb(0x7B, 0x7D, 0x82)
 
     private val PANEL_LIGHT = Color.rgb(0xF2, 0xF2, 0xF5)
     private val PANEL_DARK = Color.rgb(0x1B, 0x1B, 0x1F)
@@ -25,10 +31,6 @@ object SidebarVisualTokens {
     fun handleColors(isDark: Boolean): IntArray =
         if (isDark) intArrayOf(HANDLE_DARK_TOP, HANDLE_DARK_BOTTOM)
         else intArrayOf(HANDLE_LIGHT_TOP, HANDLE_LIGHT_BOTTOM)
-
-    fun handleStroke(isDark: Boolean): Int =
-        if (isDark) Color.argb(72, 0xFF, 0xFF, 0xFF)
-        else Color.argb(115, 0xFF, 0xFF, 0xFF)
 
     fun panelColor(isDark: Boolean, alpha: Float): Int {
         val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()

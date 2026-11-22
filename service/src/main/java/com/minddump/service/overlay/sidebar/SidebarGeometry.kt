@@ -15,33 +15,33 @@ data class SidebarScreenMetrics(
 )
 
 /**
- * 智能侧边栏 v2 几何（21 号 §3.2/§3.4）。
+ * 智能侧边栏 v2 几何（21 号 §3.2/§3.4；把手贴边参数对齐 ColorOS 原生智能侧边栏实测值）。
  *
  * 所有函数只做 Int/Float 数学；density 由调用方传入，便于单测覆盖不同屏幕。
  */
 object SidebarGeometry {
-    const val EDGE_GAP_MIN_DP = 16f
-    const val EDGE_GAP_EXTRA_DP = 6f
-    const val PANEL_MAX_WIDTH_DP = 300f
+    const val PANEL_MAX_WIDTH_DP = 146f
+    const val PANEL_EDGE_MARGIN_DP = 24f
     const val PANEL_VERTICAL_GAP_DP = 16f
+    const val HANDLE_EDGE_INSET_DP = 2f
+    const val HANDLE_PILL_WIDTH_DP = 5f
+    const val HANDLE_PILL_HEIGHT_DP = 76f
+    const val HANDLE_HOT_EXTRA_DP = 21f
     const val HANDLE_EXTRA_SAFE_DP = 8f
     const val HANDLE_Y_MIN_PCT = 0.08f
     const val HANDLE_Y_MAX_PCT = 0.92f
 
-    /** 视觉胶囊外缘距屏幕边缘：至少 16dp；有系统返回手势 inset 时再让 6dp。 */
-    fun edgeGapPx(
-        metrics: SidebarScreenMetrics,
-        side: SidebarSide,
-        density: Float,
-    ): Int {
-        val gestureInset = when (side) {
-            SidebarSide.LEFT -> metrics.leftGestureInsetPx
-            SidebarSide.RIGHT -> metrics.rightGestureInsetPx
-        }
-        val minimum = (EDGE_GAP_MIN_DP * density).roundToInt()
-        val safe = gestureInset + (EDGE_GAP_EXTRA_DP * density).roundToInt()
-        return max(minimum, safe)
-    }
+    /**
+     * 把手触发条宽度（= 把手窗口宽度）：贴边留白 + 视觉胶囊 + 内侧捕获区。
+     * 原生触发条仅 ~8dp 宽但依赖系统级边缘检测；非系统应用取 ~28dp 近似等效手感。
+     */
+    fun handleHotWidthPx(density: Float): Int =
+        ((HANDLE_EDGE_INSET_DP + HANDLE_PILL_WIDTH_DP + HANDLE_HOT_EXTRA_DP) * density)
+            .roundToInt()
+
+    /** 面板外缘距屏幕边缘：固定 24dp（对齐 ColorOS 原生面板实测边距）。 */
+    fun panelEdgeMarginPx(density: Float): Int =
+        (PANEL_EDGE_MARGIN_DP * density).roundToInt()
 
     /** 把手窗口中心 Y 的像素值（带安全区钳制）。 */
     fun handleCenterYPx(
@@ -80,15 +80,14 @@ object SidebarGeometry {
         return (center.toFloat() / metrics.heightPx).coerceIn(HANDLE_Y_MIN_PCT, HANDLE_Y_MAX_PCT)
     }
 
-    /** 面板宽度：默认 300dp，窄屏按左右留白收敛。 */
+    /** 面板宽度：146dp（对齐原生面板实测宽度），窄屏按左右留白收敛。 */
     fun panelWidthPx(
         metrics: SidebarScreenMetrics,
-        side: SidebarSide,
         density: Float,
     ): Int {
-        val gap = edgeGapPx(metrics, side, density)
+        val margin = panelEdgeMarginPx(density)
         val maxWidth = (PANEL_MAX_WIDTH_DP * density).roundToInt()
-        return min(maxWidth, metrics.widthPx - 2 * gap).coerceAtLeast(0)
+        return min(maxWidth, metrics.widthPx - 2 * margin).coerceAtLeast(0)
     }
 
     /** 面板最大高度：上下各 16dp + 系统栏安全区。 */
@@ -101,20 +100,19 @@ object SidebarGeometry {
             .coerceAtLeast(0)
     }
 
-    /** 面板顶部：贴近把手高度，但不越出上下安全区。 */
+    /**
+     * 面板顶部：屏幕垂直居中（对齐原生：面板位置与把手 Y 无关），带安全区钳制。
+     */
     fun panelTopPx(
         metrics: SidebarScreenMetrics,
-        handleYPct: Float,
         panelHeightPx: Int,
         density: Float,
     ): Int {
         val gap = (PANEL_VERTICAL_GAP_DP * density).roundToInt()
         val topGap = metrics.topInsetPx + gap
-        val bottomGap = metrics.bottomInsetPx + gap
-        val maxTop = metrics.heightPx - bottomGap - panelHeightPx
-        val desired = (handleYPct.coerceIn(HANDLE_Y_MIN_PCT, HANDLE_Y_MAX_PCT) * metrics.heightPx)
-            .roundToInt() - panelHeightPx / 2
+        val maxTop = metrics.heightPx - metrics.bottomInsetPx - gap - panelHeightPx
         if (maxTop < topGap) return topGap
+        val desired = (metrics.heightPx - panelHeightPx) / 2
         return desired.coerceIn(topGap, maxTop)
     }
 }
