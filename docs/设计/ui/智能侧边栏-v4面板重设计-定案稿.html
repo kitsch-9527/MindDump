@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能侧边栏 v4 · 面板重设计 · 定案稿</title>
+<style>
+  :root{
+    --md-red:#E5484D; --md-orange:#FF9F0A; --md-blue:#0A84FF;
+    --pill-blue:#2168E8; --pill-orange:#C8770A; --pill-green:#1E8E3E; --pill-red:#D5383D; --pill-yellow:#E8B90C;
+    --cap-blue-ink:#0A6CCE;
+    --brand-wechat:#07C160; --brand-alipay:#1677FF;
+    --doc-bg:#E9EBF0; --doc-fg:#1B1D22; --doc-fg2:#5B6068; --doc-card:#fff; --doc-line:rgba(0,0,0,.09);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  [hidden]{display:none!important}
+  body{background:var(--doc-bg);color:var(--doc-fg);font:400 14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 28px 80px}
+  header.doc{padding:48px 0 18px;border-bottom:1px solid var(--doc-line)}
+  h1{font-size:24px;font-weight:800;line-height:1.4}
+  h1 em{font-style:normal;color:var(--cap-blue-ink)}
+  .sub{color:var(--doc-fg2);margin-top:8px;font-size:13px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .meta span{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--doc-card);border:1px solid var(--doc-line);color:var(--doc-fg2)}
+  .meta span b{color:var(--doc-fg)}
+  .meta span.accent{background:rgba(10,132,255,.10);border-color:rgba(10,132,255,.28);color:var(--cap-blue-ink)}
+  section{padding-top:38px}
+  h2{font-size:18px;font-weight:800;margin-bottom:10px;display:flex;gap:10px;align-items:baseline}
+  h2 .no{font-size:12px;font-weight:700;color:var(--cap-blue-ink);letter-spacing:.08em}
+  .card{background:var(--doc-card);border:1px solid var(--doc-line);border-radius:14px;padding:16px 18px;margin-top:14px}
+  table{width:100%;border-collapse:collapse;margin-top:12px;background:var(--doc-card);border:1px solid var(--doc-line);border-radius:12px;overflow:hidden;font-size:13px}
+  th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--doc-line);vertical-align:top}
+  th{font-size:12px;color:var(--doc-fg2);font-weight:600;background:color-mix(in srgb,var(--doc-card) 60%,var(--doc-bg));white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td code{font-size:12px;background:var(--doc-bg);border:1px solid var(--doc-line);padding:1px 6px;border-radius:6px;font-family:ui-monospace,Menlo,monospace}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .tag.keep{background:rgba(48,209,88,.14);color:#1E8F3C}
+  .tag.new{background:rgba(10,132,255,.12);color:var(--cap-blue-ink)}
+  .tag.chg{background:rgba(255,159,10,.16);color:#B26A00}
+  ul.plain{margin:8px 0 0 18px;font-size:13.5px}
+  ul.plain li{margin:5px 0}
+
+  /* ═══ 原型 ═══ */
+  .stage{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start;margin-top:20px}
+  .ph-col{display:flex;flex-direction:column;gap:12px}
+  .ph-cap{font-size:12.5px;color:var(--doc-fg2);max-width:330px;line-height:1.8}
+  .ph-cap b{color:var(--doc-fg)}
+  .ph-cap i{font-style:normal;color:var(--cap-blue-ink);font-weight:700}
+
+  .phone{width:320px;height:660px;border-radius:38px;position:relative;overflow:hidden;background:#EDEDED;color:#1C1C1E;
+    box-shadow:0 24px 60px rgba(0,0,0,.18),0 0 0 8px #1a1a1e}
+  .homebar{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);width:110px;height:4px;border-radius:999px;background:#555;opacity:.5;z-index:40}
+  .chat{position:absolute;inset:0;padding-top:44px}
+  .cbar{position:absolute;top:0;left:0;right:0;height:42px;background:#EDEDED;display:flex;align-items:center;padding:0 14px;font-size:13px;font-weight:600;border-bottom:1px solid rgba(0,0,0,.05);z-index:1}
+  .brow{display:flex;padding:6px 12px}
+  .brow.me{justify-content:flex-end}
+  .bub{max-width:205px;background:#fff;border-radius:10px;padding:7px 11px;font-size:12px;line-height:1.55;box-shadow:0 1px 1px rgba(0,0,0,.04)}
+  .brow.me .bub{background:#95EC69}
+  .scrim{position:absolute;inset:0;background:transparent;z-index:5}
+  .handle{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:4px;height:76px;border-radius:999px;
+    background:linear-gradient(180deg,#E9EAEC,#C6C9CE);opacity:.5;z-index:6;box-shadow:0 0 4px rgba(0,0,0,.18);cursor:pointer}
+  .handle::after{content:"";position:absolute;inset:-12px} /* 原型演示用扩大命中区；真实把手命中域按 23 号不动 */
+
+  /* ── 面板：三区块（Q11：无卡背景，元素浮空；容器仅承载布局） ── */
+  .panel{position:absolute;right:10px;top:42px;width:272px;z-index:10;padding:12px;
+    transition:max-height .28s cubic-bezier(0.2,0,0,1), padding .28s, top .28s cubic-bezier(0.2,0,0,1), transform .28s cubic-bezier(0.2,0,0,1)}
+  .panel .body{overflow-y:auto;overflow-x:hidden;max-height:500px;overscroll-behavior:contain;
+    scrollbar-width:thin;scrollbar-color:rgba(0,0,0,.18) transparent;
+    transition:max-height .28s cubic-bezier(0.2,0,0,1), opacity .2s}
+  .panel .body::-webkit-scrollbar{width:3px}
+  .panel .body::-webkit-scrollbar-thumb{background:rgba(0,0,0,.18);border-radius:999px}
+  .panel .body::-webkit-scrollbar-track{background:transparent}
+  .panel.collapsed{padding:8px;top:50%;transform:translateY(-50%)}
+  .panel.collapsed .body{max-height:0;opacity:0;pointer-events:none}
+
+  /* ① 置顶功能胶囊 */
+  .tb{display:flex;justify-content:space-between;align-items:center;background:rgba(28,28,30,.85);border-radius:999px;padding:8px 12px}
+  .tbb{width:34px;height:34px;border-radius:50%;border:none;background:none;color:#fff;display:grid;place-items:center;cursor:pointer;position:relative}
+  .tbb:hover{background:rgba(255,255,255,.14)}
+  .tbb svg{width:17px;height:17px}
+  .tbb.acc{background:var(--md-blue)}
+  /* 剪贴板激活态（Q12）：青色 ring，参考图同款 */
+  .tbb.ring{box-shadow:0 0 0 2px rgba(53,208,186,.95),0 0 0 5px rgba(53,208,186,.22)}
+
+  /* ② 品牌快捷入口（小图标行，Q8 修订：无文字 label） */
+  .brands{display:flex;justify-content:space-between;padding:10px 6px 2px}
+  .bitem{cursor:pointer}
+  .bitem .ic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:0 3px 8px rgba(0,0,0,.16)}
+  .bitem .ic svg{width:17px;height:17px}
+  .bitem.off{opacity:.38}
+  .ic.wx{background:var(--brand-wechat)} .ic.ali{background:var(--brand-alipay)}
+
+  /* ③ 胶囊内容显示（区头 = 磨砂小 chip，保任意背景下的读性） */
+  .sec{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+  .schip{font-size:10px;font-weight:600;letter-spacing:.06em;color:#5B6068;background:rgba(255,255,255,.62);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:999px;padding:4px 10px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .sec .more{font-size:10.5px;color:var(--cap-blue-ink);font-weight:500;letter-spacing:0;cursor:pointer;
+    background:rgba(255,255,255,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:999px;padding:4px 10px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .sec .right{display:flex;align-items:center;gap:6px}
+  .sec .count{font-size:10px;color:#5B6068;background:rgba(255,255,255,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    border-radius:999px;padding:4px 9px;box-shadow:0 1px 4px rgba(0,0,0,.08);white-space:nowrap}
+  .sec .count b{color:#1C1C1E;font-weight:700}
+  .sec .tools{display:flex;gap:2px;background:rgba(255,255,255,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    border-radius:999px;padding:2px 4px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+  .sec .tools .ti{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;color:#5B6068;cursor:pointer;position:relative}
+  .sec .tools .ti:hover{background:rgba(0,0,0,.06)}
+  .sec .tools .ti svg{width:13px;height:13px}
+  .sec .tools .bdg{position:absolute;top:-2px;right:-3px;background:var(--md-red);color:#fff;font-size:8px;border-radius:999px;padding:0 4px;line-height:12px;font-weight:600}
+
+  .item{margin-top:8px;position:relative}
+  .pill{display:flex;align-items:center;gap:9px;border-radius:999px;padding:10px 13px;color:#fff;font-size:12.5px;line-height:1.45;
+    cursor:pointer;position:relative;box-shadow:0 5px 12px rgba(0,0,0,.18)}
+  .pill::after{content:"";position:absolute;left:16px;bottom:-3px;width:9px;height:9px;background:inherit;border-radius:2px;transform:rotate(45deg)}
+  .pill.blue{background:var(--pill-blue)}.pill.orange{background:var(--pill-orange)}.pill.green{background:var(--pill-green)}
+  .pill.red{background:var(--pill-red)}.pill.yellow{background:var(--pill-yellow)}
+  .pill .ring{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.85);cursor:pointer}
+  .pill .dot{flex:none;width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.9)}
+  .pill .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pill .tm{flex:none;font-size:10px;color:rgba(255,255,255,.78)}
+  .pill .imgmark{flex:none;display:inline-flex;align-items:center;gap:2px;color:rgba(255,255,255,.85)}
+  .pill .imgmark svg{width:12px;height:12px}
+  .pill .imgmark b{font-size:10px;font-weight:600}
+  .pill .play{flex:none;width:26px;height:26px;border-radius:50%;background:#fff;display:grid;place-items:center}
+  .pill .play svg{width:11px;height:11px;fill:#1C1C1E}
+  .pill.done{opacity:.55}
+  .pill.done .txt{text-decoration:line-through}
+  .pill.done .ring{background:#fff;border-color:#fff}
+  .pill.flash{animation:flash 1.2s}
+  @keyframes flash{0%{transform:translateY(-6px);box-shadow:0 0 0 3px rgba(10,132,255,.55),0 5px 12px rgba(0,0,0,.18)}100%{}}
+
+  /* 多待办胶囊（Q14）：收起 = 首条未完成待办 + ✓N/M 计数 + ⌄（999 药丸形态，不全部显示）；
+     点击标题行原位展开该胶囊全部待办（未完成在前、已完成置底），再点收起。 */
+  .tcard{border-radius:999px;padding:0 13px;color:#fff;font-size:12.5px;line-height:1.45;
+    cursor:pointer;position:relative;box-shadow:0 5px 12px rgba(0,0,0,.18);
+    transition:border-radius .24s cubic-bezier(0.2,0,0,1)}
+  .tcard.orange{background:var(--pill-orange)}
+  .tcard.expanded{border-radius:18px}
+  .tcard .tline{display:flex;align-items:center;gap:9px;min-height:38px}
+  .tcard .tline.primary{cursor:pointer}
+  .tcard .ring{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.85);cursor:pointer}
+  .tcard .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tcard .tline.done{opacity:.55}
+  .tcard .tline.done .txt{text-decoration:line-through}
+  .tcard .tline.done .ring{background:#fff;border-color:#fff}
+  .tcard.expanded .tline .txt{white-space:normal;overflow:visible;text-overflow:clip}
+  .tcard .tcount{flex:none;display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:600;
+    color:rgba(255,255,255,.92);background:rgba(0,0,0,.16);border-radius:999px;padding:2px 7px}
+  .tcard .tcount svg{width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+  .tcard .tcount b{color:#fff;font-weight:700}
+  .tcard .tchev{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;
+    stroke-linecap:round;stroke-linejoin:round;opacity:.85;transition:transform .24s}
+  .tcard.expanded .tchev{transform:rotate(180deg)}
+  .tcard .texpand{max-height:0;overflow:hidden;transition:max-height .24s cubic-bezier(0.2,0,0,1)}
+  .tcard.expanded .texpand{max-height:360px}
+  .tcard .tmore{padding-bottom:4px}
+  .tcard .tmore .xhead{margin-top:6px}
+  .tcard .tmore .xact{margin-top:8px;padding-top:7px}
+
+  .xcard{border-radius:18px;padding:12px 13px;color:#fff;box-shadow:0 8px 18px rgba(0,0,0,.20);cursor:default}
+  .xcard.blue{background:var(--pill-blue)}.xcard.orange{background:var(--pill-orange)}
+  .xhead{display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:.88;cursor:pointer}
+  .xhead svg{width:14px;height:14px}
+  .xtext{margin-top:8px;font-size:13px;line-height:1.6}
+  .xact{display:flex;justify-content:space-around;border-top:1px solid rgba(255,255,255,.35);margin-top:11px;padding-top:7px}
+  .xact button{background:none;border:none;color:#fff;width:36px;height:28px;display:grid;place-items:center;cursor:pointer;border-radius:8px;font-size:0}
+  .xact button:hover{background:rgba(255,255,255,.16)}
+  .xact svg{width:16px;height:16px}
+
+  .toast{position:absolute;left:50%;bottom:54px;transform:translateX(-50%) translateY(8px);background:rgba(24,24,26,.92);
+    color:#fff;font-size:12px;padding:9px 16px;border-radius:999px;z-index:38;opacity:0;transition:.24s;white-space:nowrap;
+    box-shadow:0 8px 24px rgba(0,0,0,.30)}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* 宿主 app 的「已复制」确认浮签（场景还原，非侧栏 UI） */
+  .host-chip{position:absolute;right:22px;bottom:104px;z-index:3;display:flex;align-items:center;gap:5px;
+    font-size:10px;color:#5B6068;background:rgba(255,255,255,.92);border-radius:999px;padding:4px 10px;
+    box-shadow:0 2px 6px rgba(0,0,0,.10)}
+  .host-chip svg{width:10px;height:10px;stroke:#5B6068}
+
+  .mk{position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;color:var(--cap-blue-ink);
+    font:700 10px/18px -apple-system,sans-serif;text-align:center;box-shadow:0 0 0 2px rgba(10,132,255,.35);z-index:20}
+
+  /* ── 长按复制 = 截图附件（Q16–Q18）── */
+  .xact button{position:relative}
+  .xact button .lpring{position:absolute;left:50%;top:50%;width:40px;height:40px;transform:translate(-50%,-50%);
+    border-radius:50%;background:conic-gradient(rgba(53,208,186,.95) calc(var(--p,0)*1%),rgba(53,208,186,.16) 0);
+    -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3.5px),#000 calc(100% - 3px));
+    mask:radial-gradient(farthest-side,transparent calc(100% - 3.5px),#000 calc(100% - 3px));
+    opacity:0;pointer-events:none}
+  .xact button.holding{background:rgba(255,255,255,.16)}
+  .xact button.holding .lpring{opacity:1}
+  #btnCopyShot{touch-action:none}
+  /* 日期头附件图标 chip（Q18） */
+  .xhead .hright{display:flex;align-items:center;gap:6px}
+  .imgchip{display:inline-flex;align-items:center;gap:3px;font-size:10px;font-weight:600;color:#fff;background:rgba(0,0,0,.18);
+    border-radius:999px;padding:2px 7px;cursor:pointer}
+  .imgchip svg{width:11px;height:11px}
+  .imgchip b{font-weight:700}
+  /* 图片查看层（Q18） */
+  .imgview{position:absolute;inset:0;z-index:36;display:grid;place-items:center}
+  .imgview[hidden]{display:none}
+  .iv-back{position:absolute;inset:0;background:rgba(10,10,12,.72)}
+  .iv-card{position:relative;width:272px;border-radius:16px;overflow:hidden;box-shadow:0 24px 48px rgba(0,0,0,.5);
+    animation:ivin .24s cubic-bezier(0.2,0,0,1)}
+  @keyframes ivin{from{opacity:0;transform:translateY(10px) scale(.96)}to{}}
+  .iv-shot{background:#fff;height:330px;overflow:hidden;position:relative}
+  .iv-bar{position:relative;display:flex;align-items:center;gap:6px;background:rgba(24,24,26,.94);padding:7px 10px;color:#fff}
+  .iv-count{font-size:11px;opacity:.9;min-width:30px;text-align:center;font-variant-numeric:tabular-nums}
+  .ivbtn{background:none;border:none;color:#fff;width:30px;height:28px;display:grid;place-items:center;border-radius:8px;cursor:pointer}
+  .ivbtn:hover{background:rgba(255,255,255,.14)}
+  .ivbtn svg{width:14px;height:14px}
+  /* 假截图内容（原型演示用） */
+  .fk-url{height:30px;background:#F2F3F5;display:flex;align-items:center;padding:0 10px;font-size:10px;color:#5B6068;gap:4px}
+  .fk-url svg{width:10px;height:10px}
+  .fk-title{font-size:14px;font-weight:700;color:#1B1D22;padding:12px 12px 2px;line-height:1.4}
+  .fk-meta{font-size:9.5px;color:#8A8F98;padding:0 12px 6px}
+  .sline{height:7px;border-radius:999px;background:#E7E9ED;margin:8px 12px}
+  .fk-bub{border-radius:8px;padding:6px 9px;font-size:10.5px;line-height:1.5;max-width:72%;margin:7px 12px;box-shadow:0 1px 1px rgba(0,0,0,.04)}
+  .fk-bub.them{background:#F2F3F5}
+  .fk-bub.me{background:#95EC69;margin-left:auto}
+  /* 附件缩略图 + 图注说明行（Q19） */
+  .attach{display:flex;align-items:center;gap:8px;margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,.35)}
+  .attach .thumb{flex:none;width:40px;height:30px;border-radius:6px;border:none;cursor:pointer;padding:0;
+    background:linear-gradient(135deg,#9AD9CF,#3F8F84);display:grid;place-items:center;color:#fff}
+  .attach .thumb svg{width:14px;height:14px}
+  .capin{flex:1;min-width:0;background:rgba(0,0,0,.18);border:none;border-radius:999px;color:#fff;
+    font-size:12px;line-height:1.4;padding:6px 11px;outline:none}
+  .capin::placeholder{color:rgba(255,255,255,.55)}
+  .capok{flex:none;width:26px;height:26px;border-radius:50%;border:none;background:rgba(255,255,255,.9);
+    display:grid;place-items:center;cursor:pointer;padding:0}
+  .capok svg{width:12px;height:12px;stroke:#1C1C1E;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+  .attach .cap{flex:1;min-width:0;font-size:12px;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .iv-cap{display:flex;align-items:center;gap:6px;background:#fff;border-top:1px solid rgba(0,0,0,.08);padding:6px 10px}
+  .iv-cap .capin{background:#F2F3F5;color:#1B1D22}
+  .iv-cap .capin::placeholder{color:#8A8F98}
+  .iv-cap .capok{background:#1B1D22}
+  .iv-cap .capok svg{stroke:#fff}
+
+  /* ═══ 样式文档索引 ═══ */
+  .idx{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin-top:14px}
+  .idx a.icard{display:block;background:var(--doc-card);border:1px solid var(--doc-line);border-radius:12px;padding:10px 14px;text-decoration:none;color:inherit}
+  .idx a.icard:hover{border-color:var(--cap-blue-ink)}
+  .idx .t{font-size:13px;font-weight:700;color:var(--cap-blue-ink)}
+  .idx .d{font-size:11.5px;color:var(--doc-fg2);margin-top:2px;line-height:1.5}
+
+  /* ═══ 样式图库 ═══ */
+  .gal{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:14px}
+  .gcard{margin:0;background:var(--doc-card);border:1px solid var(--doc-line);border-radius:14px;overflow:hidden}
+  .gcard .fig{margin:0;padding:20px 14px;display:flex;align-items:center;justify-content:center;min-height:92px;position:relative}
+  .gcard .fig.bg-host{background:#EDEDED}
+  .gcard .fig.bg-wall{background:linear-gradient(180deg,#6E93B8 0%,#48688C 55%,#22405E 100%)}
+  .gcard figcaption{border-top:1px solid var(--doc-line);padding:9px 14px;font-size:11.5px;color:var(--doc-fg2);line-height:1.6}
+  .gcard figcaption b{color:var(--doc-fg);font-size:12px;margin-right:6px}
+  .sample{width:250px}
+  .sw-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px;margin-top:14px}
+  .sw{border:1px solid var(--doc-line);border-radius:12px;overflow:hidden;background:var(--doc-card)}
+  .sw .c{height:42px}
+  .sw .m{padding:7px 10px;font-size:10.5px;color:var(--doc-fg2);line-height:1.5}
+  .sw .m b{display:block;font-size:11.5px;color:var(--doc-fg)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="doc">
+    <h1>智能侧边栏 v4 · 面板重设计 <em>定案稿</em></h1>
+    <p class="sub">仅重设计触发后的面板（三区块：置顶功能胶囊 → 品牌快捷入口 → 胶囊内容显示）；把手与面板布局域不动。样式对标参考产品「声物记 · 悬浮窗随手记」——<b>无卡背景，胶囊直接浮于宿主 app 上</b>（Q11）。本稿为 grill 会话 Q1–Q20 逐项定案的唯一形态；<b>2026-11-29 增补/修订</b>：剪贴板全链路（Q15）、长按复制 = 截图附件 + 图注（Q16–Q19）、功能条第 3 钮 ✂ 截图取代 ⌃⌄ 与截图时侧边栏完全隐藏（Q20 + Q10/Q17 修订）。</p>
+    <div class="meta">
+      <span class="accent">状态：定案稿（待工程化）</span>
+      <span class="accent">增补 <b>2026-11-29 · 剪贴板全链路 + 截图附件</b></span>
+      <span>日期 <b>2026-11-28</b></span>
+      <span>参考 <b>声物记悬浮窗随手记</b></span>
+      <span>把手 <b>不动（23 号 §12.10）</b></span>
+      <span>面板布局域 <b>不动（300dp）· 卡背景已去除</b></span>
+      <span>内容 <b>≤5 个胶囊/区 · 滚动</b></span>
+    </div>
+  </header>
+
+  <section id="style-index">
+    <h2><span class="no">索引</span>样式文档索引</h2>
+    <div class="idx">
+      <a class="icard" href="#proto"><div class="t">本稿 · §0 原型</div><div class="d">可交互：把手收缩 / ✂ 截图→图注确认 / 滚动 / 多待办展开 / 勾选框 / 剪贴板三态 / 长按复制=截图 / 图注输入 / 图片查看层 / toast</div></a>
+      <a class="icard" href="#decisions"><div class="t">本稿 · §1 定案记录</div><div class="d">grill 会话 Q1–Q14 逐项定案表</div></a>
+      <a class="icard" href="#flow"><div class="t">本稿 · §1+ 交互流程</div><div class="d">多待办胶囊：收起摘要 / 点开全部 / 计数联动 / 全部完成离场</div></a>
+      <a class="icard" href="#flow2"><div class="t">本稿 · §1++ 两能力全链路 <span style="color:var(--cap-blue-ink)">增</span></div><div class="d">剪贴板一键落笔记 / 长按复制=截图附件：逻辑·交互·UI 全步表</div></a>
+      <a class="icard" href="#spec"><div class="t">本稿 · §2 样式规格</div><div class="d">几何 / 颜色 / 动效 token 值（唯一取值来源）</div></a>
+      <a class="icard" href="#gallery"><div class="t">本稿 · 样式图库</div><div class="d">图 A 色板 + 图 1–16 组件样式图卡（基准图）</div></a>
+      <a class="icard" href="../../../CONTEXT.md"><div class="t">词汇 · CONTEXT.md</div><div class="d">「智能侧边栏（v4 定案词汇）」区：把手/面板/功能条态/药丸等术语</div></a>
+      <a class="icard" href="../24-实现计划与数据流-智能侧边栏v4面板浮空重设计.md"><div class="t">工程化 · 24 号实现计划</div><div class="d">数据流 / 文件级契约 / P0–P5 / 测试计划 / 风险（内嵌本稿图卡导出快照）</div></a>
+      <a class="icard" href="../27-实现计划与数据流-v4增补-截图与剪贴板能力.md"><div class="t">工程化 · 27 号实现计划 <span style="color:var(--cap-blue-ink)">增</span></div><div class="d">截图双入口 / 图注 / 图片标 / 剪贴板收尾：代码现状核对 + P0–P6 + 测试与风险</div></a>
+      <a class="icard" href="../样式图-v4/"><div class="t">导出快照 · 样式图-v4/</div><div class="d">图 A–12 + 全景共 15 张 PNG（24 号 md 内嵌引用；样式变更后重导覆盖）</div></a>
+      <a class="icard" href="../21-功能设计-智能侧边栏.md"><div class="t">基线 · 21 号功能设计</div><div class="d">智能侧边栏 v2：把手窗口载体 / 状态机 / 设置项</div></a>
+      <a class="icard" href="../23-实现计划与数据流-智能侧边栏闪念胶囊化.md"><div class="t">基线 · 23 号 v3（已实施）</div><div class="d">勾掉闭环 W1–W5 / 勾选框 / 跳转矩阵——v4 沿用其语义</div></a>
+      <a class="icard" href="../../../app/src/web/src/styles/capsule-types.css"><div class="t">Token 单源 · capsule-types.css</div><div class="d">--pill-* 五色 / --md-* 中性色；本稿 :root 为其静态快照，实现时以该文件为准</div></a>
+      <a class="icard" href="智能侧边栏-v4候选-总览.html"><div class="t">存档 · v4 四候选总览</div><div class="d">方向修正前的 A/B/C/D 候选（已废弃，仅存档对照）</div></a>
+    </div>
+  </section>
+
+  <section id="proto">
+    <h2><span class="no">§0</span>原型（可点：再点把手收缩 / <b>✂ 截图 → 图注确认卡</b> / 内容区滚动 / 多待办胶囊展开 / 药丸展开 / 勾选框 /「全部 ›」/ 剪贴板首击落笔记·再击空态 / 最近卡「复制」钮<b>长按 = 截图附件</b>·短按=复制全文 / 截图后「添加说明…」输入行 / 图片查看层 / 各钮 toast）</h2>
+    <div class="stage">
+      <div class="ph-col">
+        <div class="phone" id="ph">
+          <div class="chat">
+            <div class="cbar">‹ 老同学</div>
+            <div class="brow me"><div class="bub">在吗</div></div>
+            <div class="brow"><div class="bub">周六下午三点，老地方见。地铁 2 号线 B 口上来那家咖啡店</div></div>
+            <div class="brow me"><div class="bub">行，相机我带上</div></div>
+            <div class="brow"><div class="bub">预报说晴，那就周六</div></div>
+            <div class="brow me"><div class="bub">几点见</div></div>
+          </div>
+          <div class="scrim"></div>
+          <div class="handle"></div>
+
+          <div class="panel" id="panel">
+            <div class="tb">
+              <button class="tbb acc" data-toast="写一条 → 关面板跳 #/capture" title="写一条">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <button class="tbb" id="btnClip" title="剪贴板一键落笔记">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6v3H9z"/><path d="M9 5H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1"/></svg>
+              </button>
+              <button class="tbb" id="btnShotTool" title="一键截图：侧边栏隐藏 → 截屏 → 存为新随手记">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></svg>
+              </button>
+              <button class="tbb" data-toast="🔖 → 唤起快速输入泡（现有 FlashNote 宿主）" title="保存：唤起快速输入泡">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>
+              </button>
+              <button class="tbb" data-toast="按住说话 → hold-to-talk 语音宿主" title="按住说话">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+              </button>
+            </div>
+
+            <div class="body">
+              <div class="brands">
+                <div class="bitem"><span class="ic wx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/></svg></span></div>
+                <div class="bitem"><span class="ic wx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5z"/></svg></span></div>
+                <div class="bitem"><span class="ic ali"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/></svg></span></div>
+                <div class="bitem"><span class="ic ali"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5z"/></svg></span></div>
+              </div>
+
+              <div class="sec">
+                <span class="schip">待办</span>
+                <span class="right">
+                  <span class="count">已完成 <b id="todoSectionCount">3/12</b></span>
+                  <span class="more" data-toast="全部待办 → ORANGE 列表（#/home?type=ORANGE）">全部 ›</span>
+                </span>
+              </div>
+              <div class="item">
+                <div class="tcard orange" id="multiCard" data-total="5">
+                  <div class="tline primary">
+                    <span class="ring"></span>
+                    <span class="txt">周六早上去医院，记得带身份证跟医保卡</span>
+                    <span class="tcount" title="已完成 2/5"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><b id="multiCount">2/5</b></span>
+                    <svg class="tchev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                  </div>
+                  <div class="texpand">
+                    <div class="tline"><span class="ring"></span><span class="txt">顺路去药店取降压药</span></div>
+                    <div class="tline"><span class="ring"></span><span class="txt">回家后把医保卡放回抽屉</span></div>
+                    <div class="tline done"><span class="ring"></span><span class="txt">提前在 App 上挂号</span></div>
+                    <div class="tline done"><span class="ring"></span><span class="txt">查好地铁换乘路线</span></div>
+                    <div class="tmore">
+                      <div class="xhead"><span>11月27日 · 14:47</span></div>
+                      <div class="xact">
+                        <button data-toast="打开 → #/editor/{id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>
+                        <button id="multiCollapse" data-toast="已收起"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg>收起</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="item"><div class="pill orange"><span class="ring"></span><span class="txt">周五晚上8点要去和老师复诊，带病历本</span><span class="play"><svg viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></svg></span></div></div>
+              <div class="item"><div class="pill orange"><span class="ring"></span><span class="txt">取快递：丰巢 3 号柜，别忘了取件码</span></div></div>
+              <div class="item"><div class="pill orange"><span class="ring"></span><span class="txt">下周三前把周报初稿交给王老师</span></div></div>
+              <div class="item"><div class="pill orange"><span class="ring"></span><span class="txt">把阳台的灯换成暖光灯泡</span></div></div>
+
+              <div class="sec">
+                <span class="schip">最近</span>
+                <span class="right">
+                  <span class="tools">
+                    <span class="ti" data-toast="中转站 → #/inbox（角标=待入库数）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><i class="bdg">3</i></span>
+                    <span class="ti" data-toast="回收站 → #/trash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></span>
+                  </span>
+                  <span class="more" data-toast="全部闪念 → 首页列表（#/home?type=ALL）">全部 ›</span>
+                </span>
+              </div>
+              <div class="list" id="recentList">
+              <div class="item" id="recentTop">
+                <div class="pill blue"><span class="dot"></span><span class="txt">这篇讲得挺清楚：sspai.com/post/86600，周末再细看一遍</span><span class="tm">刚刚</span></div>
+                <div class="xcard blue" hidden>
+                  <div class="xhead"><span>11月28日 · 09:12</span>
+                    <span class="hright">
+                      <span class="imgchip" id="imgChip" hidden title="查看截图附件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5.5 17l4-4 3 3 2.5-2.5 3.5 3.5"/></svg><b id="imgChipN">×1</b></span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg>
+                    </span></div>
+                  <div class="xtext">这篇讲得挺清楚：<u>sspai.com/post/86600</u><br>周末有空再细看一遍</div>
+                  <div class="attach" id="attachRow" hidden>
+                    <button class="thumb" id="attachThumb" title="查看大图"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5.5 17l4-4 3 3 2.5-2.5 3.5 3.5"/></svg></button>
+                    <input class="capin" id="capInput" placeholder="添加说明…" maxlength="50">
+                    <button class="capok" id="capOk" title="保存说明"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
+                    <span class="cap" id="capText" hidden></span>
+                  </div>
+                  <div class="xact">
+                    <button data-toast="打开 → #/editor/{id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>
+                    <button id="btnCopyShot" title="短按 = 复制全文 · 长按 600ms = 截图存附件"><span class="lpring"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>复制</button>
+                    <button data-toast="已删除（进回收站）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg>删除</button>
+                  </div>
+                </div>
+              </div>
+              <div class="item"><div class="pill yellow"><span class="dot"></span><span class="txt">想给阳台加一盏暖光落地灯</span><span class="tm">13:02</span></div></div>
+              <div class="item"><div class="pill green"><span class="dot"></span><span class="txt">会议纪要：下周三前交初稿</span><span class="tm">昨天</span></div></div>
+              <div class="item"><div class="pill red"><span class="dot"></span><span class="txt">报销单记得周五前交给财务</span><span class="tm">昨天</span></div></div>
+              <div class="item"><div class="pill blue"><span class="dot"></span><span class="txt">周末去把相机的电池换新</span><span class="tm">11月26日</span></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="toast" id="toast">✓ 已存为随手记</div>
+          <div class="host-chip"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>已复制</div>
+          <div class="imgview" id="imgView" hidden>
+            <div class="iv-back" id="ivBack"></div>
+            <div class="iv-card">
+              <div class="iv-shot" id="ivShot"></div>
+              <div class="iv-cap">
+                <input class="capin" id="ivCapInput" placeholder="添加说明…" maxlength="50">
+                <button class="capok" id="ivCapOk" title="保存说明"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
+              </div>
+              <div class="iv-bar">
+                <button class="ivbtn" id="ivPrev" title="上一张"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
+                <span class="iv-count" id="ivCount">1/1</span>
+                <button class="ivbtn" id="ivNext" title="下一张"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></button>
+                <span style="flex:1"></span>
+                <button class="ivbtn" id="ivDel" title="删除这张"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></button>
+                <button class="ivbtn" id="ivClose" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+              </div>
+            </div>
+          </div>
+          <div class="homebar"></div>
+
+          <span class="mk" style="right:120px;top:64px">1</span>
+          <span class="mk" style="right:118px;top:116px">2</span>
+          <span class="mk" style="right:106px;top:226px">3</span>
+          <span class="mk" style="right:118px;top:330px">4</span>
+          <span class="mk" style="right:70px;top:432px">5</span>
+          <span class="mk" style="left:90px;bottom:110px">6</span>
+          <span class="mk" style="right:104px;bottom:100px">7</span>
+          <span class="mk" style="right:6px;top:470px">8</span>
+        </div>
+        <p class="ph-cap">
+          <i>① 置顶功能胶囊</i>：深玻璃条 5 钮（+写一条 / ⎘剪贴板 / ✂截图 / 🔖输入泡 / 🎤说话）——参考图同款；剪贴板点击亮<b>青色 ring 激活态</b>；✂ 见 ⑫。
+          <i>② 品牌快捷入口</i>：4 枚 36dp 圆图标（无文字 label，Q8 修订），未安装置灰。
+          <i>③ 待办区</i>：○ 圆圈勾选框（图片同款）+ 勾掉闭环；语音药丸 ▶；<b>默认最多 5 个待办胶囊</b>——多待办胶囊收起为单行摘要（首条未完成待办 +「✓ 2/5」胶囊计数 + ⌄），<b>不全部显示</b>；点标题行原位展开该胶囊全部待办（未完成在前、已完成置底）。区头右侧「已完成 3/12」计数 +「全部 ›」。
+          <i>④ 最近区</i>：<b>默认最多 5 个</b>胶囊级药丸，小圆点 + 相对时间片；排除待办区胶囊；区头右侧「全部 ›」。
+          <i>⑤ 中转站/回收站</i>：收进最近区头（中转站带角标）。
+          <i>⑥ toast</i>：「✓ 已存为随手记」+ 新药丸弹入最近区顶部高亮（仍保持 ≤5 个），面板保留；<b>空剪贴板/非纯文字</b> → 「剪贴板里没有可保存的文字」（原型里再点一次剪贴板可演示空态）。
+          <i>⑦ 已复制浮签</i>：宿主 app 的复制确认（场景还原，非侧栏 UI）。
+          <i>⑧ 内容上限与滚动</i>：待办 / 最近各默认最多 5 个胶囊；多待办胶囊收起为单行摘要（首条未完成待办 + 胶囊计数 + ⌄），<b>不全部显示</b>，点标题行才展开该胶囊全部待办；面板内容区可上下滚动，全量走两区头「全部 ›」回 App 查看。
+          <i>⑨ 长按复制 = 截图</i>：展开最近药丸后，「复制」钮<b>短按 = 复制全文</b>、<b>长按 600ms = 截图存附件</b>——按住即起青色进度 ring（0→360°），满环执行截屏（原型演示：toast「截图已保存为附件」+ 日期行出现图片图标 + 展开卡出「缩略图 + 添加说明…」输入行）；提前松手取消。
+          <i>⑩ 图片查看层</i>：深色遮罩 + 大图 + ‹ › 左右翻多张 + 页码 1/n + 删除单张 + 底部说明行（补写/改写，随翻页切换）；点日期行图片图标或缩略图打开（对应设置「截完自动展开卡片」，Q18）。
+          <i>⑪ 截图图注</i>：截完即出「缩略图 + 添加说明…」单行输入——<b>点击才唤键盘</b>（不劫持宿主焦点），✓/回车保存，≤50 字；保存后收起为缩略图旁一行小字；说明挂<b>附件元数据</b>（media extensions JSON，零 schema 增量），<b>不烧进图片、不改正文</b>，随附件同步（Q19）。
+          <i>⑫ 一键截图钮（✂，Q20 修订取代 ⌃⌄）</i>：点 → <b>侧边栏完全隐藏（面板+把手）</b> → 截屏 → 侧边栏恢复 + toast「截图已存为随手记」→ 最近区顶部出<b>截图确认卡</b>（无正文区：日期头 + 图片chip + 附件行图注输入 + 打开/删除）；<b>输入图注 ✓/回车 或 点卡头收起 → 卡收起为药丸落位</b>（输入后新增笔记的呈现顺序；数据层截图即落库，忽略/关面板不丢图）；重复 ✂ = 前卡自动落位。
+          <i>⑬ 收起入口（⌃⌄ 移除）</i>：面板开启时<b>再点把手</b> = 展开态 ⇄ 功能条态 切换；点空白捕获层 = 关闭面板（不变）（Q10 修订）。
+          <i>⑭ 胶囊图片标</i>：带图片附件的胶囊，单行药丸右缘（时间片左侧）出图片 glyph（≥2 张带 ×n）；被动状态标，点击整丸仍展开卡；原型里对「这篇讲得挺清楚」药丸长按截图后可见（Q21）。
+        </p>
+      </div>
+
+      <div class="ph-col">
+        <div class="phone">
+          <div class="chat">
+            <div class="cbar">‹ 老同学</div>
+            <div class="brow"><div class="bub">周六下午三点，老地方见。地铁 2 号线 B 口上来那家咖啡店</div></div>
+            <div class="brow me"><div class="bub">行，相机我带上</div></div>
+            <div class="brow"><div class="bub">预报说晴，那就周六</div></div>
+          </div>
+          <div class="scrim"></div>
+          <div class="handle"></div>
+          <div class="panel collapsed" style="top:50%;transform:translateY(-50%)">
+            <div class="tb">
+              <button class="tbb acc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button class="tbb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6v3H9z"/><path d="M9 5H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1"/></svg></button>
+              <button class="tbb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></svg></button>
+              <button class="tbb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg></button>
+              <button class="tbb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+            </div>
+          </div>
+          <div class="homebar"></div>
+        </div>
+        <p class="ph-cap"><b>功能条态（面板开启时再点把手收起）</b>：面板收缩为只剩置顶功能胶囊（≈56dp，贴把手侧、垂直对齐把手原位），品牌行与胶囊内容隐藏；再点把手恢复展开态。Q10 修订（2026-11-29）：⌃⌄ 移除让位 ✂ 截图，收起/展开由把手承接；点空白捕获层关闭面板不变。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <h2><span class="no">§1</span>定案记录（grill 会话 Q1–Q20）</h2>
+    <table>
+      <tr><th>#</th><th>问题</th><th>定案</th></tr>
+      <tr><td>Q1</td><td>三区块视觉顺序</td><td><b>置顶功能胶囊 → 品牌行小图标 → 胶囊内容显示</b>（功能条永远第一眼）</td></tr>
+      <tr><td>Q2</td><td>功能条按钮集</td><td><b>参考图同款 5 钮</b>：+ / 剪贴板 / ⌃⌄ / 🔖 / 🎤</td></tr>
+      <tr><td>Q3</td><td>🔖「保存」语义</td><td><b>唤起快速输入泡</b>（现有 FlashNote 透明宿主，免启动 App 打字保存）</td></tr>
+      <tr><td>Q4</td><td>待办药丸勾选框</td><td><b>圆圈○（图片同款）+ 勾掉闭环保留</b>（W1–W5 不变，只换壳）；非待办药丸用小圆点</td></tr>
+      <tr><td>Q5</td><td>内容区结构 / 中转站·回收站</td><td><b>待办区（上）+ 最近区（下）</b>；中转站（角标）/回收站收进最近区头</td></tr>
+      <tr><td>Q6</td><td>最近区范围与条数</td><td><b>默认最多 5 个胶囊级药丸，排除待办区胶囊</b>（同胶囊不两边重复）；右侧相对时间片；区头「全部 ›」承接全量</td></tr>
+      <tr><td>Q7</td><td>药丸点击交互</td><td><b>两区都保留原位展开卡</b>：待办卡=该胶囊全部待办+日期头+打开/播放/收起（进度见胶囊计数 chip）；最近卡=日期头+全文+打开/复制全文/删除</td></tr>
+      <tr><td>Q8</td><td>品牌行形态</td><td><b>4 枚 36dp 圆图标</b>（扫码/付款码 ×2）；未安装置灰 + Toast。<b>2026-11-29 修订</b>：删去图标下方的 9dp 微 label——品牌色圆底即语义（微信绿/支付宝蓝），行更轻</td></tr>
+      <tr><td>Q9</td><td>剪贴板成功反馈</td><td><b>toast「✓ 已存为随手记」+ 面板保留 + 新药丸弹入最近区顶部高亮</b>（可连续存）</td></tr>
+      <tr><td>Q10</td><td>⌃⌄ 收起对象</td><td><b>面板收缩为只剩功能条胶囊</b>（≈56dp，参考产品同款）。<b>2026-11-29 修订</b>：⌃⌄ 钮移除让位 ✂ 截图（Q20）；功能条态入口改为<b>面板开启时再点把手</b>（展开态 ⇄ 功能条态切换），点空白捕获层关闭面板不变</td></tr>
+      <tr><td>Q11</td><td>卡片背景（2026-11-28 增补）</td><td><b>删除面板玻璃卡背景</b>（参考图同款浮空形态）：功能条/品牌行/药丸直接浮于宿主 app 上，无压暗；scrim → 透明捕获层（点击空白关闭）；区头改磨砂小 chip 保读性；展开卡保留实色卡形</td></tr>
+      <tr><td>Q12</td><td>剪贴板三态（2026-11-28 增补，参考图 04/06）</td><td><b>激活态</b>：点击亮青色 ring（参考图同款）→ <b>成功</b>：toast「✓ 已存为随手记」+ 弹入 → <b>空剪贴板/非纯文字</b>：toast「剪贴板里没有可保存的文字」（参考图文案）</td></tr>
+      <tr><td>Q13</td><td>内容上限 / 滚动 / 查看全部（2026-11-28 增补）</td><td><b>最近默认最多 5 个胶囊；待办默认最多 5 个待办胶囊</b>（多待办胶囊默认收起为单行摘要，点开才显示该胶囊全部待办，见 Q14），<b>不全部显示</b>；面板内容区可上下滚动，超出 5 个胶囊的不进面板；两区头右侧均有「全部 ›」→ 回 App 查看全量。待办区头右侧新增数量提示 <b>已完成/总数</b>（按待办行计，例：已完成 3/12），原左侧「待办 · 今日 N/M」中的计数移出；新药丸弹入后最近区仍保持 ≤5 个</td></tr>
+      <tr><td>Q14</td><td>多待办胶囊收起 / 展开 / 计数（2026-11-28 增补，取代 D-11）</td><td><b>默认不全部显示</b>：收起为单行 999 药丸——首条未完成待办 + 胶囊级「已完成/总数」计数 chip（✓ N/M）+ ⌄；<b>点标题行原位展开该胶囊全部待办</b>（未完成在前、已完成置底划线），再点收起。行级 ○ 只勾选、不触发展开；勾掉后胶囊计数与区头计数实时联动，撤销窗结束首行补位；全部勾完整卡离场回归最近区。展开卡日期头不再重复进度（计数 chip 常驻）。</td></tr>
+      <tr><td>Q15</td><td>剪贴板落笔规则（2026-11-29 增补，参考图 03 全链路）</td><td><b>点击瞬间 service 直读剪贴板</b>（24 号写路径）；<b>纯文本（text/plain）才落笔</b>——空剪贴板或 MIME 非 text/plain（图片/URI/Intent）→ toast「剪贴板里没有可保存的文字」；正文<b>一字不差</b>、不截断（仅 10,000 字防极端上限），URL 不改写（编辑器 linkify）；落为 <b>FLASH 蓝</b>（--pill-blue「笔记 / 剪贴板落笔」）；ring 激活期（≈900ms）<b>防抖忽略二击</b>（双击不产重复胶囊，不做内容级去重）；Android 10+ 直读不可得 → <b>降级跳快速输入泡并预填</b>剪贴板文字，确认后落笔</td></tr>
+      <tr><td>Q16</td><td>长按复制 = 截图（2026-11-29 增补，参考图 02）</td><td>最近展开卡「复制全文」钮<b>短按 = 复制全文 / 长按 600ms = 截屏存附件</b>——同一颗钮双语义；长按进行中：青色 conic 进度 ring（0→360°/600ms）+ 轻震一次；<b>提前松手 / 移出钮面 = 取消</b>（无 toast）；仅最近展开卡承接（多待办展开卡无复制钮，不扩散）</td></tr>
+      <tr><td>Q17</td><td>截图载体与避让（2026-11-29 增补）</td><td><b>Android 11+（API 30）<code>AccessibilityService.takeScreenshot()</code></b>——复用 <code>VolumeKeyAccessibilityService</code>（音量键无障碍已声明，config xml 补 <code>canTakeScreenshot</code> 即可，<b>零新权限</b>）；截屏瞬间<b>侧边栏完全隐藏——面板与把手窗口整体隐藏（非仅透明），截图回调后恢复</b>（截图里看不到任何侧边栏元素）；截图以 image/png 经 <code>CapsuleRepository.appendMediaItems</code> 落本地附件库（AttachmentStore.stage 去重，<b>截图成功即落库</b>；附件同步待 FNS 模块回归，27 号 §2/D2）；边界：<b>Android &lt;11</b> → toast「截屏需要 Android 11 及以上」；<b>无障碍未开</b> → toast「开启无障碍后可截屏」+ 引导跳无障碍设置（AccessibilityStatusChecker 现成）；<b>FLAG_SECURE 画面</b>（银行类）→ toast「当前画面不可截取」</td></tr>
+      <tr><td>Q20</td><td>功能条第 3 钮 = ✂ 截图（2026-11-29 修订，取代 ⌃⌄）</td><td><b>参考图同款剪刀钮，更高频</b>：点击 → 侧边栏完全隐藏（面板+把手，Q17）→ <code>takeScreenshot()</code> → 侧边栏恢复 + toast「截图已存为随手记」→ 最近区顶部出现<b>截图确认卡</b>（原位展开卡形态：日期头「刚刚」+ 图片chip + 附件行「缩略图 + 添加说明…」+ 打开/删除，无正文区）；<b>输入图注 ✓/回车、或点卡头收起/忽略 → 卡收起为药丸 flash 落位</b>——「输入后新增笔记」的呈现顺序；<b>数据层截图成功即落库</b>（图注二次写 extensions，面板随时可关不丢图）；点空白关面板 = 自动确认落位；重复 ✂ = 前卡自动确认落位再截；与长按复制形成两级入口：<b>工具条 ✂ = 新随手记，卡片长按 = 存进已有胶囊</b>；共享边界三 toast（Q17）</td></tr>
+      <tr><td>Q21</td><td>胶囊图片标（2026-11-29 增补）</td><td>带图片附件的胶囊，<b>单行药丸右缘、时间片左侧出图片 glyph</b>（12dp 白 85%，≥2 张带 ×n 10dp）；<b>被动状态标，不独立命中</b>（点击整丸仍展开卡）；待办单行药丸同理；<b>多待办胶囊收起行不加</b>（✓N/M 计数 chip 优先，图见展开卡日期行）；语音药丸右缘顺序 = 文本 → 图片标 → ▶ → 时间片（▶ 是操作钮在最右）；与展开卡日期行 imgchip 同源同算（附件数）</td></tr>
+      <tr><td>Q18</td><td>截图入口 / 查看 / 设置（2026-11-29 增补）</td><td>落附件后<b>日期头行尾出现图片图标</b>（≥2 张带 ×n 计数，命中 ≥28dp）；点击 → <b>图片查看层</b>：深色遮罩 + 大图 + 左右滑动/箭头翻多张 + 页码 1/n + 删除单张（进回收站）；新增设置项<b>「截完自动展开卡片」默认关</b>（智能侧边栏设置组，21 号）——开启时截完自动展开该卡并高亮新附件（<b>只作用于卡片长按路径；工具条 ✂ 固定出截图确认卡</b>，Q20）</td></tr>
+      <tr><td>Q19</td><td>截图图注（先截图后补字，2026-11-29 增补）</td><td><b>说明行挂在附件上，不烧进图片像素、不改正文</b>：截图落附件后展开卡即出「缩略图 + 单行说明输入」（占位「添加说明…」，≤50 字），<b>点击输入行才唤键盘</b>（不劫持宿主焦点、不打断浏览）；✓/回车保存 → 收起为缩略图旁一行小字，忽略即无说明；图片查看层底部说明行常驻（补写/改写，随翻页切换）；存储 = media <code>extensions</code> JSON 承接 caption 字段（<b>零 schema 增量</b>，DB v24 前向兼容位）；同步 = JotBlock 附件 meta 增补 caption（协议字段工程定案，24 号）；删除附件图注随删；不进任务行投影、不与正文保存基线冲突</td></tr>
+    </table>
+  </section>
+
+  <section id="flow">
+    <h2><span class="no">§1+</span>交互流程 · 多待办胶囊（Q14）</h2>
+    <p class="sub" style="margin-top:0">一个待办胶囊在正文里可能有多条待办行。默认<b>不全部显示</b>：收起只露首条未完成待办与胶囊级计数；点击标题行才展开该胶囊的全部待办。</p>
+    <table>
+      <tr><th>#</th><th>用户动作</th><th>界面 / 数据结果</th></tr>
+      <tr><td>F1 收起态</td><td>打开侧边栏</td><td>待办区最多 5 个待办胶囊；多待办胶囊为单行 999 药丸：首条未完成待办 + 行级 ○ + 「✓ N/M」计数（该胶囊已完成/全部任务行）+ ⌄。其余待办行不渲染。</td></tr>
+      <tr><td>F2 展开</td><td>点胶囊标题行（○ / 动作钮除外）</td><td>原位展开该胶囊的<b>全部待办</b>：未完成行在前、已完成行置底（划线 + 透明 .55）；圆角 999→18、高度 240ms 过渡，⌄ 旋转为 ⌃；面板内容区可滚动。</td></tr>
+      <tr><td>F3 勾掉</td><td>点任一行 ○</td><td>落库即真：该行划线 + 透明 .55；该胶囊计数 +1（2/5→3/5），区头全局计数 +1（3/12→4/12）；5s 撤销窗内可撤销。收起态勾掉首行时，撤销窗结束后由下一条未完成待办补位。</td></tr>
+      <tr><td>F4 收起</td><td>再点标题行 / 点「收起」</td><td>回到单行摘要；勾选态与计数保留；面板高度回收，其它胶囊位置回弹。</td></tr>
+      <tr><td>F5 全部完成</td><td>勾掉该胶囊最后一条未完成待办</td><td>撤销窗结束后整卡离场；该胶囊回归最近区（D2 勾掉闭环）；区头计数更新。</td></tr>
+      <tr><td>F6 查看全部</td><td>点区头「全部 ›」</td><td>回 App 的 ORANGE 列表看全量；面板只做速览，不承担全量浏览。</td></tr>
+    </table>
+    <p class="sub" style="margin-top:8px">计数口径：区头「已完成 N/M」按全部待办行计；胶囊 chip「N/M」按该胶囊的待办行计（M = 胶囊内全部任务行，含已完成）。收起态不展示已完成行；展开后置底展示。点击行 ○ 只勾选，不触发展开/收起。</p>
+  </section>
+
+  <section id="flow2">
+    <h2><span class="no">§1++</span>交互流程 · 两能力全链路（Q15–Q18 · 2026-11-29 增补）</h2>
+    <p class="sub" style="margin-top:0">对齐参考图 03/06（剪贴板）与 02/06（长按截图）：两个能力共用「面板浮于宿主 app 上」的场景——<b>在别的 app 里完成录入与取证，不切回本 App</b>。</p>
+    <div class="card">
+      <b>能力一 · 剪贴板一键落笔记（Q9 / Q12 / Q15）</b>——「在任意 app 复制一段文字 → 点悬浮窗的『剪贴板』按钮 → 直接多出一条笔记，一字不差」。
+      <table>
+        <tr><th>#</th><th>用户动作</th><th>界面 / 数据结果</th></tr>
+        <tr><td>A1 别处复制</td><td>在任意 app 复制一段文字</td><td>系统剪贴板持有 text/plain（宿主弹「已复制」浮签，场景还原非侧栏 UI）。</td></tr>
+        <tr><td>A2 点「剪贴板」钮</td><td>点功能条剪贴板钮</td><td>亮<b>青色 ring 激活态</b>（≈900ms，Q12）；点击瞬间 service 直读剪贴板（焦点窗口直读，24 号写路径）。</td></tr>
+        <tr><td>A3 落笔成功</td><td>剪贴板为纯文本</td><td>新建 <b>FLASH 蓝</b>胶囊，正文与剪贴板<b>逐字一致（一字不差）</b>，URL 不改写；toast「✓ 已存为随手记」+ 新药丸弹入最近区顶部 flash 高亮，面板保留可连续存（Q9）。</td></tr>
+        <tr><td>A4 空态 / 非纯文字</td><td>剪贴板为空，或内容为图片 / URI / Intent</td><td>toast「剪贴板里没有可保存的文字」（参考图文案），面板保留；MIME 判定 text/plain 才落笔。</td></tr>
+        <tr><td>A5 防抖</td><td>ring 激活期内再点</td><td>忽略第二次点击——双击不产出重复胶囊；<b>不做内容级去重</b>（规则简单、心智零负担）。</td></tr>
+        <tr><td>A6 降级</td><td>Android 10+ 焦点直读不可得</td><td>不中断流程：跳<b>快速输入泡并预填</b>剪贴板文字，用户确认后落笔（24 号降级链路；真机定案项）。</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <b>能力二 · 长按复制钮 = 截图存附件（Q16 / Q17 / Q18）</b>——「悬浮窗里长按卡片上的复制按钮，当前画面直接截下来，存成这条笔记的截图附件」。
+      <table>
+        <tr><th>#</th><th>用户动作</th><th>界面 / 数据结果</th></tr>
+        <tr><td>S0 一键截图</td><td>点功能条 ✂ 钮（Q20）</td><td>侧边栏完全隐藏 → 截屏 → 侧边栏恢复 + toast「截图已存为随手记」→ 最近区顶部出<b>截图确认卡</b>（日期头 + 图片chip + 附件行图注输入行 + 打开/删除，无正文区）；<b>输入 ✓/回车 或 点卡头收起/忽略 → 卡收起为药丸 flash 落位</b>（忽略/关面板也落位，截图不丢；数据层截图成功即落库）。与 S1 长按复制（存入已有胶囊）构成两级入口。</td></tr>
+        <tr><td>S1 入口</td><td>点最近药丸 → 展开卡 → 按住「复制」钮</td><td><b>短按 = 复制全文</b>（不变）/ <b>长按 600ms = 截图</b>——同一颗钮双语义，阈值 600ms；按住即起青色进度 ring + 轻震一次。</td></tr>
+        <tr><td>S2 长按进行中</td><td>按住不放</td><td>进度 ring 0→360° / 600ms；<b>提前松手 / 移出钮面 = 取消</b>，什么都不发生（防误触）。</td></tr>
+        <tr><td>S3 达阈执行</td><td>满 600ms</td><td><b>侧边栏完全隐藏（面板+把手窗口整体隐藏，非仅透明）→ <code>takeScreenshot()</code> 截宿主画面 → 截图回调后恢复</b>（截图里看不到任何侧边栏元素）；Android 11+ AccessibilityService（复用音量键无障碍，零新权限）。</td></tr>
+        <tr><td>S4 落附件</td><td>截图成功</td><td>image/png 经 CapsuleMediaManager 落为该胶囊附件 → SyncStatus = PENDING_PUSH → FNS 分块上传，<b>文字 + 截图一起同步</b>。</td></tr>
+        <tr><td>S5 反馈</td><td>—</td><td>toast「截图已保存为附件」；日期头行尾出现<b>图片图标</b>（≥2 张 ×n）；设置「截完自动展开卡片」开 = 自动展开该卡高亮新附件（<b>默认关</b>）。</td></tr>
+        <tr><td>S6 查看</td><td>点日期行图片图标</td><td><b>图片查看层</b>：深色遮罩 + 大图 + 左右滑动 / ‹ › 翻多张 + 页码 1/n + 删除单张（进回收站）+ 关闭。</td></tr>
+        <tr><td>S7 边界</td><td>条件不满足</td><td>Android &lt;11 →「截屏需要 Android 11 及以上」；无障碍未开 →「开启无障碍后可截屏」+ 引导；FLAG_SECURE 画面（银行类）→「当前画面不可截取」。</td></tr>
+        <tr><td>S8 范围</td><td>—</td><td>仅最近展开卡承接长按截图；多待办展开卡动作行无复制钮不扩散；功能条态 / 收起态自然不可达。</td></tr>
+        <tr><td>S9 图注</td><td>截完后想给这张图补一行字</td><td>展开卡即出「缩略图 + 添加说明…」输入行：点击输入、✓/回车保存（≤50 字，单行）；<b>不自动弹键盘</b>不打断宿主；查看层底部说明行常驻可再改；说明挂附件元数据（extensions JSON）随附件同步，<b>不烧进图片、不改正文</b>（Q19）。</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section id="spec">
+    <h2><span class="no">§2</span>样式规格</h2>
+    <table>
+      <tr><th>项</th><th>值</th></tr>
+      <tr><td>面板（布局域）</td><td>300dp（mockup 272px）、四边留白、垂直对齐把手——<b>无玻璃卡背景</b>（Q11），元素浮空；scrim = 透明捕获层（不压暗，点击空白/返回键关闭）；收起态高 ≈56dp、仍垂直对齐把手原位（触发 = <b>面板开启时再点把手</b>，Q10 修订）</td></tr>
+      <tr><td>区头</td><td>磨砂小 chip：白 62% + blur 8dp、圆角 999、padding 4×10；label 10dp fg2；右侧动作同 chip 形（两区「全部 ›」蓝墨 / 待办「已完成 N/M」计数 / 中转站·回收站 ghost 图标）</td></tr>
+      <tr><td>内容上限 / 滚动</td><td>最近<b>默认最多 5 个胶囊</b>；待办<b>默认最多 5 个待办胶囊</b>（多待办胶囊收起为单行摘要；点标题行原位展开该胶囊全部待办，未完成在前、已完成置底划线；再点收起）；超出不进面板，「全部 ›」回 App 看全量；面板内容区纵向滚动（细滚动条，不挤压胶囊）；待办区头右侧「已完成 N/M」计数 chip、数字加深（按全部待办行计，无待办时不显示）；新药丸弹入后最近区保持 ≤5 个</td></tr>
+      <tr><td>胶囊计数 chip</td><td>多待办胶囊首行右侧：✓ N/M（N = 该胶囊已完成任务行，M = 该胶囊全部任务行）；收起/展开常驻；点击不改变勾选（与标题行一样只触发展开/收起），随行勾选实时更新；无已完成时仍显示 0/M</td></tr>
+      <tr><td>功能条</td><td>深玻璃胶囊 <code>rgba(28,28,30,.85)</code>；5 钮 34dp 圆形白 glyph，命中 ≥40dp：+ 写一条（蓝底实钮）/ ⎘ 剪贴板 / <b>✂ 截图</b>（Q20 修订取代 ⌃⌄）/ 🔖 输入泡 / 🎤 说话；hover 白 14%；剪贴板钮点击 = 青色 ring 激活态（<code>rgba(53,208,186)</code> 双圈，约 900ms，Q12）</td></tr>
+      <tr><td>品牌行</td><td>4 枚 36dp 圆底（微信 <code>#07C160</code> / 支付宝 <code>#1677FF</code>）白 glyph，<b>无文字 label</b>（Q8 修订）；未安装 opacity .38 + Toast「未安装」</td></tr>
+      <tr><td>药丸</td><td>固定实色五色 <code>--pill-*</code> 不随主题；白字 12.5dp 单行省略；单行胶囊 999 全圆角（多待办胶囊收起时同为 999 单行；展开后 18dp、行全部可见）；左下话泡小尾（多行卡无尾）；同色投影；高 ≥40dp；待办 = ○ 圆圈勾选框 16dp 白描边 2dp，最近 = 6dp 白点；语音药丸右缘 ▶ 白圆 26dp；带图片附件的药丸右缘（时间片左侧）加<b>图片 glyph</b> 12dp 白 85%（≥2 张带 ×n 10dp，Q21）</td></tr>
+      <tr><td>时间片</td><td>最近药丸右缘 10dp 白 78%（刚刚 / n分钟前 / HH:mm / 昨天）</td></tr>
+      <tr><td>展开卡</td><td>同类型实色、圆角 18；日期头 11dp 白 88%（最近卡）/ 待办卡日期头只留日期（进度由胶囊计数 chip 承载）；动作行：白 glyph 16dp + 0 号字标签、命中 36dp、上缘白 35% 分隔线；「复制全文」钮<b>短按=复制、长按 600ms=截图存附件</b>（Q16）</td></tr>
+      <tr><td>长按进度 ring</td><td>复制钮长按进行中：青色 conic 进度圈 <code>rgba(53,208,186,.95)</code> 0→360°/600ms（底圈同色 .16），40dp 圆心居中环钮外圈、环宽 3.5dp；钮面白 14% 常亮；与轻震同步（Q16）</td></tr>
+      <tr><td>附件图标 chip</td><td>展开卡日期头行尾：图片 glyph 11dp +「×n」10dp（n≥2 显示计数），黑 18% 圆底 999 药丸白字；命中 ≥28dp；点击开图片查看层（Q18）</td></tr>
+      <tr><td>图片查看层</td><td>全屏深色遮罩 <code>rgba(10,10,12,.72)</code>；大图白底圆角 16、宽 = 面板布局域 −28dp；<b>大图下方说明行常驻</b>（点击补写/改写，随翻页切换）；底部操作条深玻璃 <code>rgba(24,24,26,.94)</code>（‹ › 翻页 + 页码 1/n + 删除 + 关闭）；240ms 浮入、左右翻 240ms（Q18/Q19）</td></tr>
+      <tr><td>附件缩略图 + 图注</td><td>展开卡内附件行（上缘白 35% 分隔线）：缩略图 40×30 圆角 6（截图低清采样，点击开查看层）+ 说明输入行（黑 18% 圆底 999、白字 12dp、占位「添加说明…」、≤50 字）+ ✓ 白圆确认钮 26dp；保存后收起为缩略图旁一行小字 12dp 单行省略；查看层大图下方说明行常驻（白底灰输入、深色 ✓）；输入行/缩略图点击不触发面板关闭（Q19）</td></tr>
+      <tr><td>截图确认卡（✂ 路径）</td><td>最近区顶部的原位展开卡变体：<b>无正文区</b>，日期头「刚刚」+ 图片chip ×1 + 附件行（缩略图 + 图注输入行 + ✓）+ 动作行 打开/删除（无复制）；确认/忽略 → 收起为普通药丸 flash 落位；同屏仅一张（重复 ✂ 自动确认前卡）；圆角 18、高度随附件行（Q20）</td></tr>
+      <tr><td>toast</td><td>深色药丸 <code>rgba(24,24,26,.92)</code>、白字 12dp、底部 54dp 居中、240ms 浮入；值域：成功「✓ 已存为随手记」/ 空态「剪贴板里没有可保存的文字」（Q12）/ 截图「截图已保存为附件」（存入已有胶囊，Q17）·「截图已存为随手记」（工具条 ✂ 新随手记，Q20）·「当前画面不可截取」「截屏需要 Android 11 及以上」「开启无障碍后可截屏」</td></tr>
+      <tr><td>动效</td><td>收起/展开 280ms standard；展开卡 240ms decelerate；药丸弹入 flash 1.2s；勾掉 = 划线 + 透明 .55；长按进度 ring 600ms linear（Q16）；图片查看层浮入/翻页 240ms（Q18）；reduced-motion 全归零</td></tr>
+    </table>
+  </section>
+
+  <section id="gallery">
+    <h2><span class="no">§2+</span>样式图库（图 A + 图 1–16 · 视觉基准图）</h2>
+    <p class="sub" style="margin-top:0">本节图卡为定案视觉的唯一基准图：色值/几何以 §2 表为准，图卡展示真实比例与背景适配（浅色宿主 / 壁纸）。实现比对以图卡 + §2 双口径。</p>
+
+    <div class="sw-row">
+      <div class="sw"><div class="c" style="background:var(--pill-blue)"></div><div class="m"><b>笔记 / 剪贴板落笔</b>--pill-blue · #2168E8</div></div>
+      <div class="sw"><div class="c" style="background:var(--pill-orange)"></div><div class="m"><b>待办</b>--pill-orange · #C8770A</div></div>
+      <div class="sw"><div class="c" style="background:var(--pill-yellow)"></div><div class="m"><b>灵感</b>--pill-yellow · #E8B90C（字 #4A3B00）</div></div>
+      <div class="sw"><div class="c" style="background:var(--pill-green)"></div><div class="m"><b>会议</b>--pill-green · #1E8E3E</div></div>
+      <div class="sw"><div class="c" style="background:var(--pill-red)"></div><div class="m"><b>重要</b>--pill-red · #D5383D</div></div>
+      <div class="sw"><div class="c" style="background:rgba(28,28,30,.85)"></div><div class="m"><b>功能条深玻璃</b>rgba(28,28,30,.85)</div></div>
+      <div class="sw"><div class="c" style="background:var(--brand-wechat)"></div><div class="m"><b>品牌 · 微信</b>#07C160</div></div>
+      <div class="sw"><div class="c" style="background:var(--brand-alipay)"></div><div class="m"><b>品牌 · 支付宝</b>#1677FF</div></div>
+      <div class="sw"><div class="c" style="background:rgba(53,208,186,.95)"></div><div class="m"><b>青色 ring（激活/长按共用）</b>rgba(53,208,186,.95)</div></div>
+      <div class="sw"><div class="c" style="background:rgba(24,24,26,.92)"></div><div class="m"><b>toast</b>rgba(24,24,26,.92)</div></div>
+      <div class="sw"><div class="c" style="background:rgba(10,10,12,.72)"></div><div class="m"><b>图片查看层遮罩</b>rgba(10,10,12,.72)</div></div>
+    </div>
+
+    <div class="gal">
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample"><div class="tb">
+          <button class="tbb acc" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="tbb ring" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6v3H9z"/><path d="M9 5H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1"/></svg></button>
+          <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></svg></button>
+          <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg></button>
+          <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        </div></div></div>
+        <figcaption><b>图 1 · 置顶功能胶囊（剪贴板激活态）</b>深玻璃胶囊；5 钮 34dp 白 glyph：+ / ⎘ / <b>✂ 截图</b>（Q20）/ 🔖 / 🎤；+ 蓝底实钮；剪贴板钮青色双圈 ring（Q12）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample"><div class="tb">
+          <button class="tbb acc" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6v3H9z"/><path d="M9 5H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1"/></svg></button>
+          <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></svg></button>
+          <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg></button>
+          <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        </div></div></div>
+        <figcaption><b>图 2 · 功能条态（再点把手收起后）</b>只剩功能条胶囊；高 ≈56dp；垂直对齐把手原位；再点把手恢复展开态（Q10 修订：⌃⌄ 移除让位 ✂ 截图）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample"><div class="brands">
+          <div class="bitem"><span class="ic wx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/></svg></span></div>
+          <div class="bitem"><span class="ic wx"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5z"/></svg></span></div>
+          <div class="bitem"><span class="ic ali"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/></svg></span></div>
+          <div class="bitem off"><span class="ic ali"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5z"/></svg></span></div>
+        </div></div></div>
+        <figcaption><b>图 3 · 品牌快捷入口行</b>4 枚 36dp 品牌圆底白 glyph，无文字 label（Q8 修订）；末枚示意「未安装」置灰态（opacity .38 + Toast）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="tcard orange" style="margin-top:0">
+            <div class="tline primary">
+              <span class="ring"></span><span class="txt">周六早上去医院，记得带身份证…</span>
+              <span class="tcount"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><b>2/5</b></span>
+              <svg class="tchev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+          </div>
+          <div class="pill orange" style="margin-top:14px"><span class="ring"></span><span class="txt">周六早上去医院，记得带身份证…</span></div>
+          <div class="pill orange done" style="margin-top:14px"><span class="ring"></span><span class="txt">周五晚上8点要去和老师复诊</span></div>
+        </div></div>
+        <figcaption><b>图 4 · 待办药丸 / 多待办胶囊（收起）</b>上：多待办胶囊收起为单行——首条未完成待办 + ✓2/5 胶囊计数 + ⌄，其余待办不显示；中/下：单行药丸正常 / 已勾（白底 + 划线 + 透明 .55）；话泡小尾仅单行药丸；高 ≥40dp（Q4/Q14）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="pill orange" style="margin-top:0"><span class="ring"></span><span class="txt">周五晚上8点要去和老师复诊…</span><span class="play"><svg viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></svg></span></div>
+        </div></div>
+        <figcaption><b>图 5 · 语音药丸（▶）</b>右缘 ▶ 白圆 26dp；判定 voiceRecordingPath != null；播放方案按 24 号 P0-3 定案。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="pill blue" style="margin-top:0"><span class="dot"></span><span class="txt">这篇讲得挺清楚：sspai.com/post/86600</span><span class="imgmark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5.5 17l4-4 3 3 2.5-2.5 3.5 3.5"/></svg></span><span class="tm">刚刚</span></div>
+          <div class="pill yellow" style="margin-top:12px"><span class="dot"></span><span class="txt">想给阳台加一盏暖光落地灯</span><span class="tm">13:02</span></div>
+        </div></div>
+        <figcaption><b>图 6 · 最近药丸（dot + 时间片）</b>小圆点 6dp 白 90%；时间片 10dp 白 78%（刚刚 / n分钟前 / HH:mm / 昨天）；单行省略；带图片附件的药丸右缘（时间片左侧）加图片 glyph 12dp 白 85%，≥2 张带 ×n（Q21）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="tcard orange expanded" style="margin:0">
+            <div class="tline primary">
+              <span class="ring"></span><span class="txt">周六早上去医院，记得带身份证跟医保卡</span>
+              <span class="tcount"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><b>2/5</b></span>
+              <svg class="tchev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+            <div class="texpand">
+              <div class="tline"><span class="ring"></span><span class="txt">顺路去药店取降压药</span></div>
+              <div class="tline"><span class="ring"></span><span class="txt">回家后把医保卡放回抽屉</span></div>
+              <div class="tline done"><span class="ring"></span><span class="txt">提前在 App 上挂号</span></div>
+              <div class="tline done"><span class="ring"></span><span class="txt">查好地铁换乘路线</span></div>
+              <div class="tmore">
+                <div class="xhead"><span>11月27日 · 14:47</span></div>
+                <div class="xact">
+                  <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>
+                  <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg>收起</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div></div>
+        <figcaption><b>图 7 · 多待办胶囊展开态</b>点标题行原位展开该胶囊全部待办；未完成在前、已完成置底划线；日期头只留日期（进度见 ✓N/M chip）；动作行 打开/收起，命中 36dp（Q7/Q14）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="xcard blue" style="margin:0">
+            <div class="xhead"><span>11月28日 · 09:12</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg></div>
+            <div class="xtext">这篇讲得挺清楚：<u>sspai.com/post/86600</u><br>周末有空再细看一遍</div>
+            <div class="xact">
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>复制</button>
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg>删除</button>
+            </div>
+          </div>
+        </div></div>
+        <figcaption><b>图 8 · 最近展开卡</b>日期头 + 全文 + 动作行 打开/复制全文/删除（Q7）；「复制」钮短按=复制全文、长按 600ms=截图存附件（Q16）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample" style="width:250px">
+          <div class="sec" style="margin-top:0"><span class="schip">待办</span>
+            <span class="right"><span class="count">已完成 <b>3/12</b></span><span class="more">全部 ›</span></span>
+          </div>
+          <div class="sec" style="margin-top:8px"><span class="schip">最近</span>
+            <span class="right">
+              <span class="tools">
+                <span class="ti" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10M8 9l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><i class="bdg">3</i></span>
+                <span class="ti" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></span>
+              </span>
+              <span class="more">全部 ›</span>
+            </span>
+          </div>
+        </div></div>
+        <figcaption><b>图 9 · 区头 chip / 计数 /「全部 ›」</b>白 62% + blur 8、圆角 999、padding 4×10；待办区头右侧「已完成 N/M」计数 +「全部 ›」；最近区头右侧中转站/回收站图标 +「全部 ›」（Q5/Q11/Q13）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host" style="min-height:110px">
+          <div class="toast on" style="bottom:16px">✓ 已存为随手记</div>
+        </div>
+        <figcaption><b>图 10 · toast 反馈</b>深色药丸 rgba(24,24,26,.92)、白字 12dp、底部 54dp 居中、240ms 浮入；值域见 §2（Q12）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-wall" style="min-height:120px">
+          <div class="handle" style="right:14px"></div>
+        </div>
+        <figcaption><b>图 11 · 把手（不动项）</b>4×76dp 灰白渐变（#E9EAEC→#C6C9CE）、贴边 2dp、默认透明度 .45——23 号 §12.10 终态，v4 不改（图示放大于壁纸）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host">
+          <div class="sample" style="position:relative;width:250px;height:96px">
+            <div class="brow" style="position:absolute;left:0;top:8px"><div class="bub">周六下午三点，老地方见</div></div>
+            <div class="brow me" style="position:absolute;right:0;top:52px"><div class="bub">行，相机我带上</div></div>
+            <div style="position:absolute;inset:0;border:1.5px dashed rgba(53,208,186,.85);border-radius:12px"></div>
+            <span class="schip" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)">捕获层 alpha=0 · 点击空白关闭</span>
+          </div>
+        </div>
+        <figcaption><b>图 12 · 透明捕获层（Q11）</b>全屏 alpha=0 捕获窗替代压暗 scrim：宿主 app 完全可见，点击空白/返回键关闭面板。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="xcard blue" style="margin:0">
+            <div class="xhead"><span>11月28日 · 09:12</span>
+              <span class="hright">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg>
+              </span></div>
+            <div class="xtext">这篇讲得挺清楚：<u>sspai.com/post/86600</u><br>周末有空再细看一遍</div>
+            <div class="xact">
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>
+              <button class="holding" tabindex="-1"><span class="lpring" style="--p:70"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>复制</button>
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg>删除</button>
+            </div>
+          </div>
+        </div></div>
+        <figcaption><b>图 13 · 长按复制 = 截图（进行中）</b>最近卡「复制全文」钮长按：青色 conic 进度 ring 0→360°/600ms + 钮面白 14% + 轻震；短按=复制全文、长按 600ms=截屏存附件；提前松手取消（Q16）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="xcard blue" style="margin:0">
+            <div class="xhead"><span>11月28日 · 09:12</span>
+              <span class="hright"><span class="imgchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5.5 17l4-4 3 3 2.5-2.5 3.5 3.5"/></svg><b>×2</b></span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg></span></div>
+            <div class="xtext">这篇讲得挺清楚：<u>sspai.com/post/86600</u><br>周末有空再细看一遍</div>
+            <div class="xact">
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>复制</button>
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg>删除</button>
+            </div>
+          </div>
+        </div></div>
+        <figcaption><b>图 14 · 截图落附件后（日期行图片图标）</b>toast「截图已保存为附件」；日期头行尾出现图片图标，≥2 张带 ×n 计数；点开图片查看层（Q17/Q18）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host" style="min-height:180px"><div style="position:relative;width:250px">
+          <div class="iv-card" style="width:250px">
+            <div class="iv-shot" style="height:200px">
+              <div class="fk-url"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>sspai.com/post/86600</div>
+              <div class="fk-title">把「随手记」变成第二大脑的 5 个小习惯</div>
+              <div class="fk-meta">少数派 · 10 月 26 日 · 8 分钟阅读</div>
+              <div class="sline" style="width:84%"></div><div class="sline"></div><div class="sline" style="width:68%"></div>
+            </div>
+            <div class="iv-cap">
+              <input class="capin" value="重点看第三段" readonly>
+              <button class="capok" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
+            </div>
+            <div class="iv-bar">
+              <button class="ivbtn" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6l-6 6 6 6"/></svg></button>
+              <span class="iv-count">1/2</span>
+              <button class="ivbtn" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6l6 6-6 6"/></svg></button>
+              <span style="flex:1"></span>
+              <button class="ivbtn" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></button>
+              <button class="ivbtn" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            </div>
+          </div>
+        </div></div>
+        <figcaption><b>图 15 · 图片查看层</b>深色遮罩 rgba(10,10,12,.72) + 大图白底圆角 16 + 下方说明行（补写/改写，随翻页切换）+ 操作条：‹ › 左右翻、页码 1/n、删除单张（进回收站）、关闭；翻页 240ms（Q18/Q19）。</figcaption>
+      </figure>
+
+      <figure class="gcard">
+        <div class="fig bg-host"><div class="sample">
+          <div class="xcard blue" style="margin:0">
+            <div class="xhead"><span>11月28日 · 09:12</span>
+              <span class="hright"><span class="imgchip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5.5 17l4-4 3 3 2.5-2.5 3.5 3.5"/></svg><b>×1</b></span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg></span></div>
+            <div class="xtext">这篇讲得挺清楚：<u>sspai.com/post/86600</u><br>周末有空再细看一遍</div>
+            <div class="attach" style="margin-top:9px">
+              <button class="thumb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5.5 17l4-4 3 3 2.5-2.5 3.5 3.5"/></svg></button>
+              <input class="capin" placeholder="添加说明…" readonly>
+              <button class="capok" tabindex="-1"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>
+            </div>
+            <div class="xact">
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>复制</button>
+              <button tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg>删除</button>
+            </div>
+          </div>
+        </div></div>
+        <figcaption><b>图 16 · 截图图注（缩略图 + 说明输入行）</b>截完即出：缩略图 40×30（点击开查看层）+「添加说明…」单行输入 + ✓ 确认；<b>点击才唤键盘</b>，≤50 字；保存后收起为缩略图旁一行小字；说明挂附件元数据随附件同步，不烧进图片、不改正文（Q19）。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="diff">
+    <h2><span class="no">§3</span>与 v3（现状）的差异</h2>
+    <table>
+      <tr><th>项</th><th>变化</th></tr>
+      <tr><td>把手 / 面板几何 <span class="tag keep">keep</span></td><td>v3 §12.10 与布局域全套不动（把手、300dp、四边留白、垂直对齐把手）</td></tr>
+      <tr><td>面板背景 <span class="tag chg">chg</span></td><td><b>玻璃卡背景删除</b>（glassAlpha/窗后模糊/描边/阴影全退场）→ 浮空胶囊形态（Q11）；压暗 scrim → 透明捕获层；区头改磨砂小 chip</td></tr>
+      <tr><td>勾掉闭环 / 跳转矩阵 / ExternalActions <span class="tag keep">keep</span></td><td>W1–W5、锁屏拦截、音量键优先、品牌白名单零改动</td></tr>
+      <tr><td>面板三区块 <span class="tag chg">chg</span></td><td>v3「快捷入口→快速录入→待办区」→「功能条→品牌行→胶囊内容」；写一条/说话由按钮层并入功能条 5 钮</td></tr>
+      <tr><td>功能条 5 钮 <span class="tag new">new</span></td><td>剪贴板一键落笔记 / <b>✂ 一键截图（Q20 修订取代 ⌃⌄；功能条态改「再点把手」触发）</b> / 🔖 唤起快速输入泡（复用 FlashNote 宿主）</td></tr>
+      <tr><td>最近区 <span class="tag new">new</span></td><td>最近<b>默认最多 5 个</b>胶囊级药丸（排除待办胶囊）+ 时间片 + 区头「全部 ›」+ 原位展开卡（打开/复制/删除）</td></tr>
+      <tr><td>待办药丸 <span class="tag chg">chg</span></td><td>勾选框圆角方 → 圆圈○（图片同款）；语音 ▶ 转正可播；<b>多待办胶囊默认收起（首行 + ✓N/M 计数 + ⌄），点开才显示该胶囊全部待办</b>（未完成在前、已完成置底）；行级 ○ 只勾选；展开卡动作行增强</td></tr>
+      <tr><td>内容上限 / 计数 / 滚动 <span class="tag chg">chg</span></td><td>最近默认 5 个胶囊；待办默认 5 个待办胶囊（多待办胶囊收起/展开见 Q14），<b>不再全部显示</b>；面板内容区上下滚动；两区头「全部 ›」回 App 看全量；待办计数从左侧 chip 移到右侧「已完成 N/M」，多待办胶囊另有 ✓N/M 胶囊计数</td></tr>
+      <tr><td>剪贴板反馈 <span class="tag new">new</span></td><td>三态：激活青圈 → toast「✓ 已存为随手记」+ 面板保留 + 新药丸弹入高亮 → 空剪贴板/非纯文字「剪贴板里没有可保存的文字」；服务进程新增胶囊写入路径（Android 10+ 剪贴板直读需真机定案，降级=跳输入泡）；落笔规则见 Q15（纯 text/plain、一字不差、防抖、FLASH 蓝）</td></tr>
+      <tr><td>长按截图附件 <span class="tag new">new</span></td><td>最近展开卡「复制」钮长按 600ms = 截屏存附件：Android 11+ <code>takeScreenshot()</code>（复用音量键无障碍服务，config 补 <code>canTakeScreenshot</code>）；截屏瞬间<b>侧边栏完全隐藏（面板+把手）</b>；image/png 经 CapsuleRepository.appendMediaItems 落本地附件库（同步待 FNS 模块回归，27 号）；日期行图片图标 + 图片查看层；边界三 toast；设置「截完自动展开卡片」默认关（Q16–Q18）</td></tr>
+      <tr><td>截图图注 <span class="tag new">new</span></td><td>截完即出「缩略图 + 添加说明…」输入行：说明挂附件 <code>extensions</code> JSON（<b>零 schema 增量</b>），不烧进图片、不改正文、不自动弹键盘；查看层底部说明行可补写/改写；JotBlock 附件 meta 增补 caption 随附件同步（Q19）</td></tr>
+    </table>
+  </section>
+
+  <section id="cost">
+    <h2><span class="no">§4</span>实现成本（估）</h2>
+    <ul class="plain">
+      <li><b>面板重组 + 功能条态（≈1.5d）</b>：SidebarPanelContent 三区块重排 + 收起态几何（高度收缩、原位对齐把手）。</li>
+      <li><b>最近区 feed（≈1d）</b>：SidebarFeedRepository 追加「最近 5 个胶囊（排除待办胶囊）」查询 + 时间片字段。</li>
+      <li><b>剪贴板写路径（≈1d + 风险项）</b>：service 同进程写胶囊 + 焦点窗口直读剪贴板真机定案；降级链路 = 跳快速输入泡。</li>
+      <li><b>展开卡增强 + 药丸换壳（≈1d）</b>：TodoPill 勾选框换圆圈、语音 ▶ 转正、最近药丸/展开卡新组件。</li>
+      <li><b>截图写路径（≈2d + 风险项）</b>：VolumeKeyAccessibilityService 接 <code>takeScreenshot()</code>（API 30+）+ <b>侧边栏隐藏/恢复编排（工具条 ✂ 与卡片长按共用，Q17/Q20）</b> + 工具条 ✂ 入口与把手收起切换 + image/png 附件落库（CapsuleRepository.appendMediaItems + AttachmentStore.stage）+ FLAG_SECURE / &lt;11 / 无障碍未开 / TODO 模式胶囊拒收四边界。</li>
+      <li><b>图片查看层 + 设置（≈1d）</b>：日期行图片图标 chip + 深色查看浮层（翻页/删除单张）+「截完自动展开卡片」设置项（默认关）。</li>
+      <li><b>截图图注（≈1d）</b>：展开卡附件行 + 说明输入/保存 + 查看层说明编辑 + extensions JSON 读写 + JotBlock 附件 meta 扩展（协议字段工程定案）。</li>
+      <li><b>合计 ≈8.5 人日</b>；零 schema（图注走 media extensions 前向兼容位）、零新 Manifest 权限（复用音量键无障碍声明）；新增设置项 1 枚；风险项 = FLAG_SECURE 机型表现 + takeScreenshot 时机真机定案。</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+  const toastEl = document.getElementById('toast');
+  function toast(msg){ toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastEl._h); toastEl._h = setTimeout(()=>toastEl.classList.remove('on'), 2200); }
+  document.querySelectorAll('[data-toast]').forEach(b=>b.addEventListener('click',()=>toast(b.getAttribute('data-toast'))));
+
+  // 收起 / 展开（Q10 修订）：⌃⌄ 移除，面板开启时再点把手切换功能条态
+  const panel = document.getElementById('panel');
+  const handleEl = document.querySelector('#ph .handle');
+  handleEl.addEventListener('click', ()=>{
+    panel.classList.toggle('collapsed');
+    toast(panel.classList.contains('collapsed') ? '功能条态：只剩置顶功能胶囊' : '展开态：三区块恢复');
+  });
+
+  // ✂ 一键截图（Q20）：侧边栏完全隐藏 → 截屏 → 截图确认卡（图注输入）→ 确认后药丸落位
+  let pendingShot = false;
+  function collapseShotCard(flash){
+    const card = document.getElementById('sNoteCard');
+    if(!card){ pendingShot = false; return; }
+    const capEl = document.getElementById('sCapText');
+    const text = (!capEl.hidden && capEl.textContent) ? capEl.textContent : '屏幕截图';
+    const item = card.closest('.item');
+    item.innerHTML = '<div class="pill blue' + (flash ? ' flash' : '') + '"><span class="dot"></span><span class="txt">' + text + '</span><span class="imgmark">' + imgSvg + '</span><span class="tm">刚刚</span></div>';
+    if(flash) setTimeout(()=>{ const p = item.querySelector('.pill'); if(p) p.classList.remove('flash'); }, 1300);
+    pendingShot = false;
+  }
+  document.getElementById('btnShotTool').addEventListener('click', ()=>{
+    panel.style.opacity = '0'; handleEl.style.opacity = '0';
+    setTimeout(()=>{
+      panel.style.opacity = ''; handleEl.style.opacity = '';
+      const list = document.getElementById('recentList');
+      const top = document.getElementById('recentTop');
+      if(pendingShot) collapseShotCard(false); // 重复 ✂：前卡自动确认落位
+      const div = document.createElement('div');
+      div.className = 'item';
+      div.innerHTML = '<div class="xcard blue" id="sNoteCard">'
+        + '<div class="xhead"><span>刚刚</span><span class="hright">'
+        + '<span class="imgchip">' + imgSvg + '<b>×1</b></span>'
+        + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg></span></div>'
+        + '<div class="attach" style="margin-top:9px">'
+        + '<button class="thumb">' + imgSvg + '</button>'
+        + '<input class="capin" id="sCapInput" placeholder="添加说明…" maxlength="50">'
+        + '<button class="capok" id="sCapOk" title="保存图注"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>'
+        + '<span class="cap" id="sCapText" hidden></span></div>'
+        + '<div class="xact">'
+        + '<button data-toast="打开 → #/editor/{id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg>打开</button>'
+        + '<button data-toast="已删除（进回收站）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg>删除</button>'
+        + '</div></div>';
+      list.insertBefore(div, top);
+      while (list.children.length > 5) list.removeChild(list.lastElementChild);
+      pendingShot = true;
+      // 动态插入的 data-toast 钮补绑定
+      div.querySelectorAll('[data-toast]').forEach(b=>b.addEventListener('click',()=>toast(b.getAttribute('data-toast'))));
+      const inp = document.getElementById('sCapInput');
+      const ok = document.getElementById('sCapOk');
+      const capEl = document.getElementById('sCapText');
+      function saveSCap(){
+        const v = inp.value.trim();
+        inp.hidden = true; ok.hidden = true;
+        if(v){ capEl.hidden = false; capEl.textContent = v; }
+      }
+      ok.addEventListener('click', saveSCap);
+      inp.addEventListener('keydown', e=>{ if(e.key === 'Enter') saveSCap(); });
+      document.querySelector('#sNoteCard .xhead').addEventListener('click', ()=> collapseShotCard(true));
+      toast('截图已存为随手记');
+    }, 500);
+  });
+
+  // 剪贴板三态（Q12）：激活青圈 → 成功弹入 / 空态错误提示
+  let clipHasText = true, clipIdx = 0;
+  const clipSamples = ['把「随手记」变成第二大脑的 5 个小习惯', '老地方的咖啡店换了菜单，抹茶拿铁还不错'];
+  const btnClip = document.getElementById('btnClip');
+  btnClip.addEventListener('click', ()=>{
+    btnClip.classList.add('ring');
+    clearTimeout(btnClip._r); btnClip._r = setTimeout(()=>btnClip.classList.remove('ring'), 900);
+    if(clipHasText){
+      toast('✓ 已存为随手记');
+      const top = document.getElementById('recentTop');
+      const list = document.getElementById('recentList');
+      const div = document.createElement('div');
+      div.className = 'item';
+      div.innerHTML = '<div class="pill blue flash"><span class="dot"></span><span class="txt">'+clipSamples[clipIdx%clipSamples.length]+'</span><span class="tm">刚刚</span></div>';
+      list.insertBefore(div, top);
+      // 最近区默认最多 5 个：弹入后移除最旧一条
+      while (list.children.length > 5) list.removeChild(list.lastElementChild);
+      setTimeout(()=>div.querySelector('.pill').classList.remove('flash'), 1300);
+      clipIdx++; clipHasText = false;
+    } else {
+      toast('剪贴板里没有可保存的文字');
+      clipHasText = true; // 模拟：宿主 app 里又复制了一段
+    }
+  });
+
+  // 药丸 ⇄ 展开卡（Q7）
+  document.querySelectorAll('#ph .item').forEach(it=>{
+    const p = it.querySelector('.pill'), c = it.querySelector('.xcard');
+    if(!p || !c) return;
+    p.addEventListener('click', e=>{ if(e.target.closest('.ring')) return; p.hidden = true; c.hidden = false; });
+    const head = c.querySelector('.xhead');
+    if(head) head.addEventListener('click', ()=>{ c.hidden = true; p.hidden = false; });
+  });
+
+  // 多待办胶囊（Q14）：点标题行原位展开/收起；行级 ○ 与动作钮不触发
+  const multiCard = document.getElementById('multiCard');
+  function syncTodoCounts(){
+    if(!multiCard) return;
+    const done = multiCard.querySelectorAll('.tline.done').length;
+    const total = Number(multiCard.dataset.total || 5);
+    const capsuleEl = document.getElementById('multiCount');
+    if(capsuleEl){
+      capsuleEl.textContent = done + '/' + total;
+      const chip = capsuleEl.closest('.tcount');
+      if(chip) chip.title = '已完成 ' + done + '/' + total;
+    }
+    // 本例卡外另有 1 条已完成待办；区头按全部待办行计（含本卡与其它已勾药丸）
+    const sectionEl = document.getElementById('todoSectionCount');
+    if(sectionEl){
+      const sectionDone = 1 + document.querySelectorAll('#ph .body .tline.done, #ph .body .pill.done').length;
+      sectionEl.textContent = sectionDone + '/12';
+    }
+  }
+  if(multiCard){
+    const primary = multiCard.querySelector('.tline.primary');
+    primary.addEventListener('click', e=>{
+      if(e.target.closest('.ring')) return;
+      multiCard.classList.toggle('expanded');
+    });
+    const collapseBtn = document.getElementById('multiCollapse');
+    if(collapseBtn) collapseBtn.addEventListener('click', ()=> multiCard.classList.remove('expanded'));
+    syncTodoCounts();
+  }
+
+  // 勾掉闭环示意（Q4）
+  document.querySelectorAll('#ph .ring').forEach(r=>r.addEventListener('click', e=>{
+    e.stopPropagation();
+    const host = r.closest('.pill, .tline');
+    if(!host) return;
+    host.classList.toggle('done');
+    syncTodoCounts();
+    if(host.classList.contains('done')) toast('已勾掉 · 撤销 5s（落库即真）');
+  }));
+
+  // ── 长按复制 = 截图附件（Q16–Q18，原型演示）──
+  const HOLD = 600;
+  const btnCopyShot = document.getElementById('btnCopyShot');
+  const imgView = document.getElementById('imgView');
+  const imgChip = document.getElementById('imgChip');
+  const imgChipN = document.getElementById('imgChipN');
+  const ivShot = document.getElementById('ivShot');
+  const ivCount = document.getElementById('ivCount');
+  const attachRow = document.getElementById('attachRow');
+  const capInput = document.getElementById('capInput');
+  const capText = document.getElementById('capText');
+  const capOk = document.getElementById('capOk');
+  const attachThumb = document.getElementById('attachThumb');
+  const ivCapInput = document.getElementById('ivCapInput');
+  const ivCapOk = document.getElementById('ivCapOk');
+  let lpRaf = null, lpTimer = null, ivIdx = 0;
+  const shots = [];
+  const shotArticle = '<div class="fk-url"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>sspai.com/post/86600</div>'
+    + '<div class="fk-title">把「随手记」变成第二大脑的 5 个小习惯</div>'
+    + '<div class="fk-meta">少数派 · 10 月 26 日 · 8 分钟阅读</div>'
+    + '<div class="sline" style="width:84%"></div><div class="sline"></div><div class="sline" style="width:92%"></div><div class="sline" style="width:60%"></div><div class="sline"></div><div class="sline" style="width:76%"></div>';
+  const shotChat = '<div class="fk-url">‹ 老同学</div>'
+    + '<div class="fk-bub them">周六下午三点，老地方见。地铁 2 号线 B 口上来那家咖啡店</div>'
+    + '<div class="fk-bub me">行，相机我带上</div>'
+    + '<div class="fk-bub them">预报说晴，那就周六</div>'
+    + '<div class="fk-bub me">几点见</div>';
+  const imgSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5.5 17l4-4 3 3 2.5-2.5 3.5 3.5"/></svg>';
+  function lpRing(){ return btnCopyShot.querySelector('.lpring'); }
+  function lpReset(){ if(lpRaf){ cancelAnimationFrame(lpRaf); lpRaf = null; }
+    if(lpTimer){ clearTimeout(lpTimer); lpTimer = null; }
+    btnCopyShot.classList.remove('holding'); lpRing().style.setProperty('--p', 0); }
+  if(btnCopyShot){
+    btnCopyShot.addEventListener('pointerdown', ()=>{
+      if(!imgView.hidden) return;
+      btnCopyShot.classList.add('holding');
+      const t0 = performance.now();
+      const step = t=>{
+        const p = Math.min(1, (t - t0) / HOLD);
+        lpRing().style.setProperty('--p', p * 100);
+        if(p < 1 && lpTimer !== null){ lpRaf = requestAnimationFrame(step); } else lpStopAnim();
+      };
+      function lpStopAnim(){ if(lpRaf){ cancelAnimationFrame(lpRaf); lpRaf = null; } }
+      lpRaf = requestAnimationFrame(step);
+      // 触发走定时器（满环即执行，不依赖渲染帧；对齐原生长按定时器语义）
+      lpTimer = setTimeout(()=>{ lpTimer = null; doShot(); }, HOLD);
+    });
+    btnCopyShot.addEventListener('pointerup', ()=>{ if(lpTimer){ lpReset(); toast('已复制全文'); } });
+    btnCopyShot.addEventListener('pointerleave', ()=>{ if(lpTimer) lpReset(); });
+    btnCopyShot.addEventListener('click', e=>e.preventDefault()); // 语义已在 pointer 阶段处理
+  }
+  function doShot(){
+    lpReset();
+    shots.push({ html: shots.length % 2 === 0 ? shotArticle : shotChat, caption: '' });
+    toast('截图已保存为附件');
+    imgChip.hidden = false; imgChipN.textContent = '×' + shots.length;
+    // Q21：药丸右缘图片标（时间片左侧，≥2 张带 ×n）
+    const pillEl = document.querySelector('#recentTop .pill');
+    if(pillEl){
+      let m = pillEl.querySelector('.imgmark');
+      if(!m){ m = document.createElement('span'); m.className = 'imgmark';
+        pillEl.insertBefore(m, pillEl.querySelector('.tm')); }
+      m.innerHTML = imgSvg + (shots.length > 1 ? '<b>×' + shots.length + '</b>' : '');
+    }
+    // Q19：截完即出「缩略图 + 添加说明…」输入行；不自动开查看层、不自动弹键盘
+    attachRow.hidden = false;
+    capInput.hidden = false; capOk.hidden = false;
+    capText.hidden = true; capInput.value = '';
+  }
+  function saveCardCaption(){
+    const last = shots[shots.length - 1];
+    if(!last) return;
+    last.caption = capInput.value.trim();
+    capInput.hidden = true; capOk.hidden = true;
+    if(last.caption){ capText.hidden = false; capText.textContent = last.caption; }
+  }
+  function openViewer(i){ ivIdx = i; renderShot(); imgView.hidden = false; }
+  function renderShot(){
+    ivShot.innerHTML = shots[ivIdx].html;
+    ivCount.textContent = (ivIdx + 1) + '/' + shots.length;
+    ivCapInput.value = shots[ivIdx].caption || '';
+  }
+  function saveIvCaption(){
+    const s = shots[ivIdx];
+    if(!s) return;
+    s.caption = ivCapInput.value.trim();
+    if(ivIdx === shots.length - 1 && !capText.hidden) capText.textContent = s.caption;
+  }
+  imgChip.addEventListener('click', e=>{ e.stopPropagation(); if(shots.length) openViewer(shots.length - 1); });
+  attachThumb.addEventListener('click', e=>{ e.stopPropagation(); if(shots.length) openViewer(shots.length - 1); });
+  capOk.addEventListener('click', saveCardCaption);
+  capInput.addEventListener('keydown', e=>{ if(e.key === 'Enter') saveCardCaption(); });
+  ivCapOk.addEventListener('click', saveIvCaption);
+  ivCapInput.addEventListener('keydown', e=>{ if(e.key === 'Enter') saveIvCaption(); });
+  document.getElementById('ivBack').addEventListener('click', ()=> imgView.hidden = true);
+  document.getElementById('ivClose').addEventListener('click', ()=> imgView.hidden = true);
+  document.getElementById('ivPrev').addEventListener('click', ()=>{ ivIdx = (ivIdx - 1 + shots.length) % shots.length; renderShot(); });
+  document.getElementById('ivNext').addEventListener('click', ()=>{ ivIdx = (ivIdx + 1) % shots.length; renderShot(); });
+  document.getElementById('ivDel').addEventListener('click', ()=>{
+    shots.splice(ivIdx, 1);
+    if(!shots.length){ imgView.hidden = true; imgChip.hidden = true; }
+    else { ivIdx = Math.min(ivIdx, shots.length - 1); imgChipN.textContent = '×' + shots.length; renderShot(); }
+    toast('附件已删除（进回收站）');
+  });
+</script>
+</body>
+</html>

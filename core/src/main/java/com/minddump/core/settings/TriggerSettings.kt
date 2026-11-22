@@ -48,6 +48,17 @@ const val DEFAULT_CAPSULE_TYPE = "BLUE"
 const val DEFAULT_SMART_SIDEBAR_SIDE = "right"
 const val DEFAULT_SMART_SIDEBAR_HANDLE_Y_PCT = 0.5f
 
+/** 把手外观（23 号 §12.10：参考 ColorOS 浮标设置）——显示模式 / 大小缩放 / 透明度。 */
+const val HANDLE_DISPLAY_ALWAYS = "always"
+const val HANDLE_DISPLAY_AUTO_HIDE = "auto_hide"
+const val DEFAULT_HANDLE_DISPLAY_MODE = HANDLE_DISPLAY_ALWAYS
+const val DEFAULT_HANDLE_SIZE_SCALE = 1.00f
+const val MIN_HANDLE_SIZE_SCALE = 0.80f
+const val MAX_HANDLE_SIZE_SCALE = 1.40f
+const val DEFAULT_HANDLE_OPACITY = 0.45f
+const val MIN_HANDLE_OPACITY = 0.00f
+const val MAX_HANDLE_OPACITY = 1.00f
+
 /** 智能侧边栏侧 coerce：仅 left/right 合法，其余回 right。 */
 fun coerceSmartSidebarSide(raw: String?): String =
     if (raw in setOf("left", "right")) raw!! else DEFAULT_SMART_SIDEBAR_SIDE
@@ -56,6 +67,24 @@ fun coerceSmartSidebarSide(raw: String?): String =
 fun coerceSmartSidebarHandleYPct(raw: Float): Float =
     if (raw.isNaN()) DEFAULT_SMART_SIDEBAR_HANDLE_Y_PCT
     else raw.coerceIn(0.08f, 0.92f)
+
+/** 把手显示模式 coerce：仅 always/auto_hide 合法，其余回 always。 */
+fun coerceHandleDisplayMode(raw: String?): String =
+    if (raw in setOf(HANDLE_DISPLAY_ALWAYS, HANDLE_DISPLAY_AUTO_HIDE)) {
+        raw!!
+    } else {
+        DEFAULT_HANDLE_DISPLAY_MODE
+    }
+
+/** 把手大小缩放 coerce：越界钳制到 [0.80, 1.40]，NaN 回 1.00。 */
+fun coerceHandleSizeScale(raw: Float): Float =
+    if (raw.isNaN()) DEFAULT_HANDLE_SIZE_SCALE
+    else raw.coerceIn(MIN_HANDLE_SIZE_SCALE, MAX_HANDLE_SIZE_SCALE)
+
+/** 把手透明度 coerce：越界钳制到 [0.30, 1.00]，NaN 回 0.72。 */
+fun coerceHandleOpacity(raw: Float): Float =
+    if (raw.isNaN()) DEFAULT_HANDLE_OPACITY
+    else raw.coerceIn(MIN_HANDLE_OPACITY, MAX_HANDLE_OPACITY)
 
 /** 玻璃透明度 coerce：越界钳制到 [0.30, 1.00]，NaN 回默认 0.78。 */
 fun coerceGlassAlpha(raw: Float): Float =
@@ -93,6 +122,12 @@ data class TriggerSettings(
     val smartSidebarSide: String = DEFAULT_SMART_SIDEBAR_SIDE,
     /** 智能侧边栏布局：把手垂直位置，视口高度百分比 0.08–0.92。 */
     val smartSidebarHandleYPct: Float = DEFAULT_SMART_SIDEBAR_HANDLE_Y_PCT,
+    /** 把手显示模式（23 号 §12.10）：always 常驻 | auto_hide 自动隐藏（无交互 8s 淡出，触摸恢复）。 */
+    val handleDisplayMode: String = DEFAULT_HANDLE_DISPLAY_MODE,
+    /** 把手大小缩放 0.80–1.40（仅视觉胶囊，热区窗口不变，对齐 ColorOS 浮标「大小」）。 */
+    val handleSizeScale: Float = DEFAULT_HANDLE_SIZE_SCALE,
+    /** 把手透明度 0.30–1.00（默认 0.72 = 历史 HANDLE_ALPHA，对齐 ColorOS 浮标「透明度」）。 */
+    val handleOpacity: Float = DEFAULT_HANDLE_OPACITY,
     /** 外观：全局玻璃透明度（0.30–1.00，文字恒 100%，R-07 单源）。 */
     val glassAlpha: Float = DEFAULT_GLASS_ALPHA,
     /** 外观：主题（auto|light|dark）。 */

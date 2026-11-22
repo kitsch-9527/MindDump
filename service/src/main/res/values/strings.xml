@@ -42,4 +42,53 @@
     <string name="sidebar_toast_launch_failed">无法打开，请重试</string>
     <string name="sidebar_toast_reset">已重置把手位置</string>
     <string name="sidebar_close">关闭</string>
+
+    <!-- Smart sidebar v3 闪念胶囊化（23 号 §10.2） -->
+    <string name="sidebar_section_tools">快捷入口</string>
+    <string name="sidebar_section_todos">待办</string>
+    <string name="sidebar_todos_all">全部</string>
+    <string name="sidebar_todos_all_n">全部 %1$d 条</string>
+    <string name="sidebar_app_inbox">中转站</string>
+    <string name="sidebar_capture_write">写一条</string>
+    <string name="sidebar_capture_voice">说话</string>
+    <string name="sidebar_capture_voice_hold">按住</string>
+    <string name="sidebar_todo_done">已勾掉「%1$s」</string>
+    <string name="sidebar_todo_undo">撤销</string>
+    <string name="sidebar_todo_toggle_done">勾掉待办：%1$s</string>
+    <string name="sidebar_todo_a11y">待办，进度 %1$s：%2$s</string>
+    <string name="sidebar_todo_a11y_voice">语音待办，进度 %1$s：%2$s</string>
+    <string name="sidebar_empty_title">没有待办，随手记一条</string>
+    <string name="sidebar_empty_hint">右滑就是你的闪念入口</string>
+    <string name="sidebar_todo_open">打开</string>
+    <string name="sidebar_todo_collapse">收起</string>
+    <string name="sidebar_todo_play">播放</string>
+    <string name="sidebar_todo_done_a11y">已完成：%1$s</string>
+    <string name="sidebar_a11y_capsule_progress">已完成 %1$d/%2$d</string>
+
+    <!-- Smart sidebar v4 面板浮空重设计（24 号 §10.2） -->
+    <string name="sidebar_tool_clipboard">剪贴板</string>
+    <string name="sidebar_tool_collapse">收起</string>
+    <string name="sidebar_tool_expand">展开</string>
+    <string name="sidebar_tool_save">保存</string>
+    <string name="sidebar_tool_speak">按住说话</string>
+    <string name="sidebar_clipboard_saved">✓ 已存为随手记</string>
+    <string name="sidebar_clipboard_empty">剪贴板里没有可保存的文字</string>
+    <string name="sidebar_clipboard_saved_failed">保存失败，请重试</string>
+    <string name="sidebar_clipboard_hint_bubble">已为你带入剪贴板内容，点击保存</string>
+    <string name="sidebar_section_todo_done">已完成 %1$d/%2$d</string>
+    <string name="sidebar_section_recent">最近</string>
+    <string name="sidebar_recent_copy">复制全文</string>
+    <string name="sidebar_recent_delete">删除</string>
+    <string name="sidebar_recent_copied">已复制全文</string>
+    <string name="sidebar_recent_deleted">已删除</string>
+    <string name="sidebar_brand_scan">扫码</string>
+    <string name="sidebar_brand_paycode">付款码</string>
+    <string name="sidebar_a11y_tool_write">写一条闪念</string>
+    <string name="sidebar_a11y_tool_clipboard">保存剪贴板最新文字为闪念</string>
+    <string name="sidebar_a11y_tool_collapse">收起面板</string>
+    <string name="sidebar_a11y_tool_expand">展开面板</string>
+    <string name="sidebar_a11y_tool_save">打开快速输入</string>
+    <string name="sidebar_a11y_tool_speak">按住说话</string>
+    <string name="sidebar_a11y_pill_todo">待办，进度 %1$s：%2$s</string>
+    <string name="sidebar_a11y_pill_recent">闪念：%1$s</string>
 </resources>

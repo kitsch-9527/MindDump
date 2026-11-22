@@ -50,6 +50,10 @@ interface FlashCapsuleDao {
     @Query("SELECT * FROM flash_capsules WHERE id = :id")
     fun getById(id: String): FlashCapsuleEntity?
 
+    /** 全量（含回收站）：启动期待办投影修复用（25 号 §10）。 */
+    @Query("SELECT * FROM flash_capsules")
+    fun listAllSync(): List<FlashCapsuleEntity>
+
     /** 附件 GC 判活：正文 markdown 内联引用（/media/<name>）也算引用；含回收站（恢复后须可用）。 */
     @Query("SELECT COUNT(*) FROM flash_capsules WHERE content LIKE '%' || :attachmentName || '%'")
     fun countContentRef(attachmentName: String): Int

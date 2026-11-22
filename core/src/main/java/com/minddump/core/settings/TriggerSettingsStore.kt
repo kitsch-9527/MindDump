@@ -91,6 +91,25 @@ class TriggerSettingsStore @Inject constructor(
         }
     }
 
+    /** 把手外观（23 号 §12.10：参考 ColorOS 浮标设置）：显示模式 / 大小缩放 / 透明度。 */
+    suspend fun setHandleDisplayMode(mode: String) {
+        dataStore.edit { prefs ->
+            prefs[HANDLE_DISPLAY_MODE] = coerceHandleDisplayMode(mode)
+        }
+    }
+
+    suspend fun setHandleSizeScale(scale: Float) {
+        dataStore.edit { prefs ->
+            prefs[HANDLE_SIZE_SCALE] = coerceHandleSizeScale(scale).toDouble()
+        }
+    }
+
+    suspend fun setHandleOpacity(alpha: Float) {
+        dataStore.edit { prefs ->
+            prefs[HANDLE_OPACITY] = coerceHandleOpacity(alpha).toDouble()
+        }
+    }
+
     /** 外观：全局玻璃透明度（coerce 0.30–1.00；R-07 单源，写入后原生与 SPA 热生效）。 */
     suspend fun setGlassAlpha(alpha: Float) {
         val normalized = coerceGlassAlpha(alpha)
@@ -153,6 +172,17 @@ class TriggerSettingsStore @Inject constructor(
                 prefs[SMART_SIDEBAR_HANDLE_Y_PCT] =
                     coerceSmartSidebarHandleYPct(overrides.getDouble("smartSidebarHandleYPct").toFloat()).toDouble()
             }
+            if (overrides.has("handleDisplayMode") && !overrides.isNull("handleDisplayMode")) {
+                prefs[HANDLE_DISPLAY_MODE] = coerceHandleDisplayMode(overrides.optString("handleDisplayMode"))
+            }
+            if (overrides.has("handleSizeScale") && !overrides.isNull("handleSizeScale")) {
+                prefs[HANDLE_SIZE_SCALE] =
+                    coerceHandleSizeScale(overrides.getDouble("handleSizeScale").toFloat()).toDouble()
+            }
+            if (overrides.has("handleOpacity") && !overrides.isNull("handleOpacity")) {
+                prefs[HANDLE_OPACITY] =
+                    coerceHandleOpacity(overrides.getDouble("handleOpacity").toFloat()).toDouble()
+            }
             if (overrides.has("glassAlpha") && !overrides.isNull("glassAlpha")) {
                 prefs[GLASS_ALPHA] = coerceGlassAlpha(overrides.getDouble("glassAlpha").toFloat()).toDouble()
             }
@@ -175,6 +205,9 @@ private val AUTO_CLEANUP_IMAGES = booleanPreferencesKey("autoCleanupImages")
 private val SHOW_SMART_SIDEBAR_HANDLE = booleanPreferencesKey("showSmartSidebarHandle")
 private val SMART_SIDEBAR_SIDE = stringPreferencesKey("smartSidebarSide")
 private val SMART_SIDEBAR_HANDLE_Y_PCT = doublePreferencesKey("smartSidebarHandleYPct")
+private val HANDLE_DISPLAY_MODE = stringPreferencesKey("handleDisplayMode")
+private val HANDLE_SIZE_SCALE = doublePreferencesKey("handleSizeScale")
+private val HANDLE_OPACITY = doublePreferencesKey("handleOpacity")
 private val GLASS_ALPHA = doublePreferencesKey("glassAlpha")
 private val THEME = stringPreferencesKey("theme")
 private val DEFAULT_CAPSULE_TYPE_KEY = stringPreferencesKey("defaultCapsuleType")
@@ -196,6 +229,9 @@ private fun Preferences.toTriggerSettings(): TriggerSettings = TriggerSettings(
     smartSidebarSide = coerceSmartSidebarSide(this[SMART_SIDEBAR_SIDE]),
     smartSidebarHandleYPct =
         coerceSmartSidebarHandleYPct((this[SMART_SIDEBAR_HANDLE_Y_PCT] ?: DEFAULT_SMART_SIDEBAR_HANDLE_Y_PCT.toDouble()).toFloat()),
+    handleDisplayMode = coerceHandleDisplayMode(this[HANDLE_DISPLAY_MODE]),
+    handleSizeScale = coerceHandleSizeScale((this[HANDLE_SIZE_SCALE] ?: DEFAULT_HANDLE_SIZE_SCALE.toDouble()).toFloat()),
+    handleOpacity = coerceHandleOpacity((this[HANDLE_OPACITY] ?: DEFAULT_HANDLE_OPACITY.toDouble()).toFloat()),
     glassAlpha = coerceGlassAlpha((this[GLASS_ALPHA] ?: DEFAULT_GLASS_ALPHA.toDouble()).toFloat()),
     theme = coerceTheme(this[THEME]),
     defaultCapsuleType = coerceDefaultCapsuleType(this[DEFAULT_CAPSULE_TYPE_KEY]),

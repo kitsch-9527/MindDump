@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * - 视觉为近贴边 5×76dp 淡灰玻璃胶囊；
  * - 触摸手势委托给 [SidebarGestureTracker]：内滑为连续手势（SwipeStart/Move/Commit/Cancel），
  *   面板跟手滑出由 controller 执行；
- * - 轻点不触发动作（对齐原生）；长按 600ms 重置；无障碍激活走 [performClick]。
+ * - 轻点不触发动作（对齐原生）；长按 600ms 重置位置（位置也可在设置页调整）；无障碍激活走 [performClick]。
  */
 class EdgeHandleView(
     context: Context,
@@ -39,9 +39,9 @@ class EdgeHandleView(
         /** 松手：committed=true 定格展开，false 回弹收回。 */
         fun onSwipeEnd(committed: Boolean)
 
-        fun onDragStart()
-        fun onDragMove(dyPx: Float)
-        fun onDragEnd()
+        /** 用户触摸把手（auto_hide 模式的恢复信号，23 号 §12.10）。 */
+        fun onInteract()
+
         fun onReset()
     }
 
@@ -56,6 +56,9 @@ class EdgeHandleView(
     )
     private var isDark = false
     private var edgeInsetPx = 0
+    private var sizeScale = 1.0f
+    private var baseOpacity = SidebarVisualTokens.HANDLE_ALPHA
+    private var dimmed = false
     private var longPressRunnable: Runnable? = null
 
     init {
@@ -92,6 +95,7 @@ class EdgeHandleView(
     }
 
     private fun applyPillMargins() {
+        // 把手只是触发入口（23 号 §12.10 定案）：仅灰条，无坞——v2 原样几何。
         val lp = pill.layoutParams as LayoutParams
         lp.gravity = Gravity.CENTER_VERTICAL or
             if (side == SidebarSide.RIGHT) Gravity.END else Gravity.START
@@ -106,6 +110,38 @@ class EdgeHandleView(
         applyPillStyle()
     }
 
+    /** 把手大小缩放（23 号 §12.10，对齐 ColorOS 浮标「大小」）：仅缩放视觉胶囊，热区窗口不变。 */
+    fun setSizeScale(scale: Float) {
+        if (sizeScale == scale) return
+        sizeScale = scale
+        val lp = pill.layoutParams as LayoutParams
+        lp.width = dpInt(SidebarGeometry.HANDLE_PILL_WIDTH_DP * scale)
+        lp.height = dpInt(SidebarGeometry.HANDLE_PILL_HEIGHT_DP * scale)
+        pill.layoutParams = lp
+    }
+
+    /** 把手透明度（对齐 ColorOS 浮标「透明度」）：压下动画的回落基准同步更新。 */
+    fun setOpacity(alpha: Float) {
+        if (baseOpacity == alpha && !dimmed) return
+        baseOpacity = alpha
+        if (!dimmed) {
+            pill.animate().alpha(alpha).setDuration(RELEASE_FADE_MS)
+                .setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.7f, 0.15f, 1f))
+                .start()
+        }
+    }
+
+    /** 自动隐藏淡出/恢复（auto_hide 模式）：淡至近隐形，热区保留可再触摸恢复。 */
+    fun setDimmed(value: Boolean) {
+        if (dimmed == value) return
+        dimmed = value
+        pill.animate()
+            .alpha(if (value) DIMMED_ALPHA else baseOpacity)
+            .setDuration(DIM_FADE_MS)
+            .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+            .start()
+    }
+
     private fun applyPillStyle() {
         val colors = SidebarVisualTokens.handleColors(isDark)
         pill.background = GradientDrawable(
@@ -116,7 +152,7 @@ class EdgeHandleView(
             // 对齐原生浮标：无边框、无投影，透明度由 pill.alpha 统一控制。
             setStroke(0, Color.TRANSPARENT)
         }
-        pill.alpha = SidebarVisualTokens.HANDLE_ALPHA
+        pill.alpha = baseOpacity
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -126,6 +162,7 @@ class EdgeHandleView(
                 // 窗口整体即热区：从屏幕边缘按下即进入手势（对齐原生边缘触发）；
                 // 按下即时点亮，让手指落上的瞬间就有"抓住把手"的反馈。
                 setPillPressed(true)
+                callbacks.onInteract()
                 tracker.onDown(event.x, event.y, SystemClock.uptimeMillis())
                 scheduleLongPress()
                 return true
@@ -138,8 +175,6 @@ class EdgeHandleView(
                 when (val result = tracker.onMove(event.x, event.y)) {
                     is SidebarGestureResult.SwipeStart -> callbacks.onSwipeStart()
                     is SidebarGestureResult.SwipeMove -> callbacks.onSwipeMove(result.dxPx)
-                    is SidebarGestureResult.DragStart -> callbacks.onDragStart()
-                    is SidebarGestureResult.DragMove -> callbacks.onDragMove(result.dyPx)
                     else -> Unit
                 }
                 return true
@@ -151,7 +186,6 @@ class EdgeHandleView(
                 when (tracker.onUp(event.x, event.y, SystemClock.uptimeMillis())) {
                     SidebarGestureResult.SwipeCommit -> callbacks.onSwipeEnd(committed = true)
                     SidebarGestureResult.SwipeCancel -> callbacks.onSwipeEnd(committed = false)
-                    SidebarGestureResult.DragEnd -> callbacks.onDragEnd()
                     else -> Unit
                 }
                 return true
@@ -161,7 +195,6 @@ class EdgeHandleView(
                 cancelLongPressTimer()
                 setPillPressed(false)
                 when (tracker.onCancel()) {
-                    SidebarGestureResult.DragEnd -> callbacks.onDragEnd()
                     SidebarGestureResult.SwipeCancel -> callbacks.onSwipeEnd(committed = false)
                     else -> Unit
                 }
@@ -178,11 +211,12 @@ class EdgeHandleView(
         return true
     }
 
-    /** 按下即时点亮、松手平滑回落：触摸瞬间就有"抓住把手"的原生手感。 */
+    /** 按下即时点亮、松手以非线性曲线回落：触摸瞬间就有"抓住把手"的原生手感。 */
     private fun setPillPressed(pressed: Boolean) {
         pill.animate()
-            .alpha(if (pressed) SidebarVisualTokens.PRESSED_ALPHA else SidebarVisualTokens.HANDLE_ALPHA)
+            .alpha(if (pressed) SidebarVisualTokens.PRESSED_ALPHA else (if (dimmed) DIMMED_ALPHA else baseOpacity))
             .setDuration(if (pressed) 0L else RELEASE_FADE_MS)
+            .setInterpolator(android.view.animation.PathInterpolator(0.1f, 0.7f, 0.15f, 1f))
             .start()
     }
 
@@ -210,5 +244,9 @@ class EdgeHandleView(
     companion object {
         private const val LONG_PRESS_MS = 600L
         private const val RELEASE_FADE_MS = 120L
+
+        /** auto_hide 淡出后的剩余透明度（仍可触摸恢复，23 号 §12.10）。 */
+        private const val DIMMED_ALPHA = 0.06f
+        private const val DIM_FADE_MS = 320L
     }
 }

@@ -2,15 +2,23 @@ package com.minddump.service.overlay.sidebar
 
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.Rect
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
 import android.util.Log
 import android.view.Gravity
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
@@ -21,19 +29,36 @@ import android.view.animation.PathInterpolator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.ClipboardCaptureGateway
+import com.minddump.core.data.EmptyCapsuleContentException
+import com.minddump.core.data.RecentCapsuleUi
+import com.minddump.core.data.SidebarFeedRepository
 import com.minddump.core.external.ExternalActions
+import com.minddump.core.settings.DEFAULT_HANDLE_OPACITY
+import com.minddump.core.settings.DEFAULT_HANDLE_SIZE_SCALE
 import com.minddump.core.settings.DEFAULT_THEME
 import com.minddump.core.settings.TriggerSettings
 import com.minddump.core.settings.TriggerSettingsStore
-import com.minddump.core.settings.coerceGlassAlpha
+import com.minddump.core.settings.HANDLE_DISPLAY_ALWAYS
+import com.minddump.core.settings.HANDLE_DISPLAY_AUTO_HIDE
+import com.minddump.core.settings.coerceHandleOpacity
+import com.minddump.core.settings.coerceHandleSizeScale
 import com.minddump.core.settings.coerceSmartSidebarHandleYPct
 import com.minddump.core.ui.haptics.HapticEvent
 import com.minddump.core.ui.haptics.Haptics
+import com.minddump.service.ACTION_CAPTURE
+import com.minddump.service.CAPTURE_MODE_VOICE
+import com.minddump.service.EXTRA_CAPTURE_MODE
 import com.minddump.service.EXTRA_OPEN_ROUTE
 import com.minddump.service.EXTRA_TRIGGER_SOURCE
 import com.minddump.service.EXTRA_TRIGGER_TRACE_ID
@@ -62,6 +87,8 @@ class SmartSidebarOverlayController(
     private val context: Context,
     private val settingsStore: TriggerSettingsStore,
     private val scope: CoroutineScope,
+    private val feedRepository: SidebarFeedRepository,
+    private val capsuleRepository: CapsuleRepository,
 ) {
     private val windowManager =
         context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -69,11 +96,18 @@ class SmartSidebarOverlayController(
     private val density = context.resources.displayMetrics.density
 
     private var settingsJob: Job? = null
+    private var feedJob: Job? = null
+    private var handleHideJob: Job? = null
+    private var handleAttachRetries = 0
+    private var handleDisplayMode: String = HANDLE_DISPLAY_ALWAYS
+    private var handleSizeScale = DEFAULT_HANDLE_SIZE_SCALE
+    private var handleOpacity = DEFAULT_HANDLE_OPACITY
     private var enabled = false
-    private var side = SidebarSide.RIGHT
+
+    // 侧别 / 深浅色用 Compose 快照状态：面板组合常驻后不再「每次开门重读一遍」，设置变更要能直接触发重组。
+    private var side by mutableStateOf(SidebarSide.RIGHT)
     private var handleYPct = 0.5f
-    private var glassAlpha = 0.78f
-    private var isDark = false
+    private var isDark by mutableStateOf(false)
     private var theme = DEFAULT_THEME
 
     private var handleView: EdgeHandleView? = null
@@ -87,6 +121,21 @@ class SmartSidebarOverlayController(
     private var settleAnimator: ValueAnimator? = null
     private var settleGeneration = 0
 
+    /** 把手自动隐藏状态机（§12.10 auto_hide 模式）：交互重置 8s 定时，到点淡出。 */
+    private val autoHideMachine: HandleAutoHideMachine = HandleAutoHideMachine(
+        displayMode = { handleDisplayMode },
+        autoHideDelayMs = { HANDLE_AUTO_HIDE_DELAY_MS },
+        scheduleTimer = { delay ->
+            handleHideJob?.cancel()
+            handleHideJob = scope.launch {
+                kotlinx.coroutines.delay(delay)
+                autoHideMachine.onTimeout()
+            }
+        },
+        cancelTimer = { handleHideJob?.cancel() },
+        onHidden = { handleView?.setDimmed(true) },
+    )
+
     /** 面板滑出比例 0..1：内滑期间跟手变化，commit/cancel 由 settle 动画接管。 */
     private val revealFraction = MutableStateFlow(0f)
 
@@ -94,6 +143,82 @@ class SmartSidebarOverlayController(
 
     private val toolsState = MutableStateFlow(defaultTools())
     val tools: StateFlow<List<SidebarToolUi>> = toolsState.asStateFlow()
+
+    /**
+     * 待办 feed 面板状态（23 号 §3.2）：null = 首次 emission 前的骨架加载；
+     * 由 start() 的常驻 collect 维护（§12.7 修正），面板开关不再启停。
+     */
+    private val feedState = MutableStateFlow<SidebarFeedState?>(null)
+
+    /**
+     * 最近胶囊 feed（24 号 §3.3，读路径 B）：同一常驻 collect 内并行收集（R7 复用
+     * 单一生命周期）；StateFlow 等值去重 = DIFF（data class 结构相等不重推）。
+     */
+    private val recentState = MutableStateFlow<List<RecentCapsuleUi>?>(null)
+
+    private var collapseSettleJob: Job? = null
+
+    /**
+     * 收起功能条态（24 号 Q10）两段式状态机：内容态与窗口态拆开，窗口等内容层落位后才收缩
+     * （见 [PanelCollapseMachine]）。toggle / 落位回调 / 兜底定时都在主线程，几何回调同步执行。
+     */
+    private val collapseMachine: PanelCollapseMachine = PanelCollapseMachine(
+        scheduleSettleFallback = { delayMs ->
+            collapseSettleJob?.cancel()
+            collapseSettleJob = scope.launch {
+                kotlinx.coroutines.delay(delayMs)
+                if (panelPhase == PanelPhase.OPEN) collapseMachine.onCollapseSettled()
+            }
+        },
+        cancelSettleFallback = {
+            collapseSettleJob?.cancel()
+            collapseSettleJob = null
+        },
+        applyWindowGeometry = { applyPanelWindowGeometry() },
+    )
+
+    /**
+     * 收起态几何（开门时按全屏 metrics 算一次并缓存）：窗口收缩摆位与内容层过渡目标必须同源。
+     * 各算各的会错位——API 29- 收缩时把手已摘、insets 读成 0；内容层若拿收缩后窗口的
+     * constraints 当屏幕，收起位会退化成 topGap，功能条就被画到窗口外。
+     *
+     * [collapsedTopScreenPx] 是屏幕坐标，给窗口摆位；全屏面板窗口的原点不一定在屏幕原点
+     * （实测 ColorOS frame = [0,状态栏高]），内容层用的是窗口坐标，所以收起前现读窗口偏移
+     * 换算成 [collapsedTopPx]——不换算的话过渡结束时功能条会先停在偏低处、窗口收缩瞬间才跳位。
+     */
+    private var panelWidthPx = 0
+    private var collapsedTopScreenPx = 0
+    private val collapsedTopPx = MutableStateFlow(0)
+
+    /** 功能条胶囊宽（收起态窗口宽度）：与内容层功能条定宽同源，窗口收缩后不多裁不少露。 */
+    private var railWidthPx = 0
+
+    /** 剪贴板 ⎘ 青圈激活态（Q12）：约 900ms 自动复位。 */
+    private val clipboardRinging = MutableStateFlow(false)
+
+    /** 剪贴板新落笔的胶囊（Q9）：最近区顶部弹入高亮 1.2s。 */
+    private val flashCapsuleId = MutableStateFlow<String?>(null)
+
+    /** 剪贴板动作进行中（防连击重复落笔）。 */
+    private var clipboardBusy = false
+
+    /**
+     * 剪贴板读取网关（24 号 §4.1，W6）：面板窗口 FLAG_NOT_FOCUSABLE——
+     * Android 10+ 非焦点窗口读剪贴板恒受限，readText 的空结果按 policy 判定驱动降级。
+     */
+    private val clipboardGateway = ClipboardCaptureGateway(
+        readRaw = {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+        },
+        isRestrictedEnvironment = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q },
+    )
+
+    /** 面板内语音播放（P0-3 定案：面板内 MediaPlayer 方案）。 */
+    private var voicePlayer: MediaPlayer? = null
+    private var voiceFocusRequest: AudioFocusRequest? = null
+    private val audioManager =
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     val isPanelOpen: Boolean get() = panelPhase != PanelPhase.HIDDEN
 
@@ -105,26 +230,56 @@ class SmartSidebarOverlayController(
                     .onFailure { Log.e(TAG, "apply_settings_failed", it) }
             }
         }
+        // 待办 + 最近 feed 常驻 collect（23 号 §12.7 / 24 号 §3.1）：面板开门即有数据，
+        // 服务重启后无需先开一次面板。单一 Job 双 collect、绑定 controller 生命周期
+        // （stop 取消），无 R2 泄漏面；StateFlow 等值去重，主线程压力可忽略（R1 复核）。
+        feedJob?.cancel()
+        feedJob = scope.launch(Dispatchers.IO) {
+            launch {
+                feedRepository.observeFeed().collect { todoFeed ->
+                    val next = SidebarFeedState.of(todoFeed, stagingBadge = feedState.value?.stagingBadge)
+                    withContext(Dispatchers.Main) { feedState.value = next }
+                }
+            }
+            launch {
+                feedRepository.observeRecentFeed().collect { rows ->
+                    withContext(Dispatchers.Main) { recentState.value = rows }
+                }
+            }
+        }
     }
 
     fun stop() {
         settingsJob?.cancel()
         settingsJob = null
-        settleAnimator?.cancel()
-        settleAnimator = null
-        runCatching { detachPanel() }
+        feedJob?.cancel()
+        feedJob = null
+        autoHideMachine.stop()
+        handleHideJob?.cancel()
+        handleHideJob = null
+        runCatching { releasePanelHost() }
         removeHandle()
     }
 
     fun onConfigurationChanged() {
+        metricsCache = null
+        // 屏幕 / 密度 / 方向变了：面板宿主缓存的几何随之失效，整个移除（面板若开着即视为已关），
+        // 空闲后重建。面板开着时把手是摘掉的，这里要补挂回去。
         runCatching {
+            val panelWasOpen = panelPhase != PanelPhase.HIDDEN
+            releasePanelHost()
             isDark = resolveDark(theme)
-            if (panelPhase != PanelPhase.HIDDEN) {
-                closePanel()
+            if (handleView == null) {
+                if (enabled) attachHandle()
             } else {
                 updateHandleLayout()
             }
+            if (panelWasOpen) {
+                handleView?.setDimmed(false)
+                autoHideMachine.onInteraction()
+            }
         }.onFailure { Log.e(TAG, "config_change_failed", it) }
+        schedulePanelHostPrepare()
     }
 
     // ── Settings ────────────────────────────────────────────────────────────────
@@ -133,23 +288,40 @@ class SmartSidebarOverlayController(
         val prevSide = side
         val prevY = handleYPct
         val prevDark = isDark
-        val prevGlass = glassAlpha
         val wasEnabled = enabled
 
         enabled = next.showSmartSidebarHandle
         side = SidebarSide.from(next.smartSidebarSide)
         handleYPct = coerceSmartSidebarHandleYPct(next.smartSidebarHandleYPct)
-        glassAlpha = coerceGlassAlpha(next.glassAlpha)
+        // glassAlpha 与侧栏解耦（24 号 P4-2/V12）：浮空面板无卡背景，滑块不再影响侧栏
+        // （录入卡面板仍响应，作用域见 08 号）。
         theme = next.theme
         isDark = resolveDark(theme)
 
+        // 把手外观（§12.10）：大小/透明度热生效；显示模式切换时重置自动隐藏状态。
+        val prevHandleMode = handleDisplayMode
+        handleDisplayMode = next.handleDisplayMode
+        handleSizeScale = coerceHandleSizeScale(next.handleSizeScale)
+        handleOpacity = coerceHandleOpacity(next.handleOpacity)
+        handleView?.setSizeScale(handleSizeScale)
+        handleView?.setOpacity(handleOpacity)
+        if (prevHandleMode != handleDisplayMode) {
+            if (handleDisplayMode == HANDLE_DISPLAY_AUTO_HIDE) {
+                autoHideMachine.onInteraction()
+            } else {
+                autoHideMachine.stop()
+                handleView?.setDimmed(false)
+            }
+        }
+
         if (!enabled) {
             closePanel()
+            releasePanelHost()
             removeHandle()
             return
         }
 
-        if (panelPhase != PanelPhase.HIDDEN && (prevSide != side || prevY != handleYPct || prevDark != isDark || prevGlass != glassAlpha)) {
+        if (panelPhase != PanelPhase.HIDDEN && (prevSide != side || prevY != handleYPct || prevDark != isDark)) {
             closePanel()
         }
 
@@ -176,10 +348,11 @@ class SmartSidebarOverlayController(
 
                 override fun onSwipeStart() {
                     if (isKeyguardLocked()) return
-                    // 原生只在开门瞬间震一次，滑动过程中不震。
+                    // 震动在面板出现之前：意图锁定的瞬间先震，面板随后跟手滑出。
+                    haptics.perform(HapticEvent.HANDLE_WAKE)
                     revealSpanPx = (SidebarGeometry.panelWidthPx(readMetrics(), density) *
                         REVEAL_SPAN_FRACTION).coerceAtLeast(1f)
-                    attachPanel(interactive = false)
+                    showPanel(interactive = false)
                 }
 
                 override fun onSwipeMove(dxPx: Float) {
@@ -187,21 +360,24 @@ class SmartSidebarOverlayController(
                     revealFraction.value = (dxPx / revealSpanPx).coerceIn(0f, 1f)
                 }
 
+                override fun onInteract() {
+                    autoHideMachine.onInteraction()
+                    handleView?.setDimmed(false)
+                }
+
                 override fun onSwipeEnd(committed: Boolean) {
                     if (panelPhase == PanelPhase.HIDDEN) return
                     if (committed) {
-                        settleReveal(1f, OPEN_SETTLE_MS) { commitPanel() }
+                        // 震动已在滑动意图锁定时(面板出现前)发出；松手直接定格展开。
+                        revealFraction.value = 1f
+                        commitPanel()
                     } else {
-                        settleReveal(0f, CANCEL_SETTLE_MS) { detachPanel() }
+                        settleReveal(0f, CANCEL_SETTLE_MS) { hidePanel() }
                     }
                 }
 
-                override fun onDragStart() = Unit
 
-                override fun onDragMove(dyPx: Float) = moveHandleBy(dyPx)
-                override fun onDragEnd() {
-                    persistHandleY()
-                }
+
 
                 override fun onReset() = resetHandle()
             },
@@ -212,7 +388,7 @@ class SmartSidebarOverlayController(
         }
         val params = WindowManager.LayoutParams(
             SidebarGeometry.handleHotWidthPx(density),
-            dpInt(SidebarGeometry.HANDLE_PILL_HEIGHT_DP + 20f),
+            SidebarGeometry.handleWindowHeightPx(density),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -231,12 +407,29 @@ class SmartSidebarOverlayController(
             windowManager.addView(view, params)
             handleView = view
             handleParams = params
+            handleAttachRetries = 0
+            view.setSizeScale(handleSizeScale)
+            view.setOpacity(handleOpacity)
+            view.setDark(isDark)
             applyGestureExclusion(view)
             // API 29-：rootWindowInsets 只有 attach 后才可读，post 一次补正。
             view.post { runCatching { updateHandleLayout() } }
+            // 把手就位 = 无障碍 overlay token 可用：空闲时把面板宿主建好（见 schedulePanelHostPrepare）。
+            schedulePanelHostPrepare()
             Log.i(TAG, "handle_attached side=$side y=$handleYPct")
         } catch (t: Throwable) {
             Log.e(TAG, "handle_attach_failed", t)
+            // 服务重连瞬间 TYPE_ACCESSIBILITY_OVERLAY token 可能未就绪（settings-put
+            // 快速重绑路径实测）：有界退避重试，不阻塞音量键 FSM（05 号 §5.7 隔离约定）。
+            if (t is WindowManager.BadTokenException && handleAttachRetries < HANDLE_ATTACH_MAX_RETRIES) {
+                handleAttachRetries++
+                scope.launch {
+                    kotlinx.coroutines.delay(HANDLE_ATTACH_RETRY_MS)
+                    if (enabled && handleView == null && panelPhase == PanelPhase.HIDDEN) {
+                        attachHandle()
+                    }
+                }
+            }
         }
     }
 
@@ -254,7 +447,9 @@ class SmartSidebarOverlayController(
     private fun updateHandleParams(params: WindowManager.LayoutParams) {
         val metrics = readMetrics()
         // 窗口 = 贴边触发条(见 handleHotWidthPx)：从屏幕边缘到内侧捕获区整段接手势。
+        // 把手只是触发入口（§12.10）：高度恒定 v2 值，与内容无关。
         params.width = SidebarGeometry.handleHotWidthPx(density)
+        params.height = SidebarGeometry.handleWindowHeightPx(density)
         params.x = 0
         params.gravity = sideGravity(side) or Gravity.CENTER_VERTICAL
         params.y = SidebarGeometry.handleWindowYOffsetPx(
@@ -264,26 +459,6 @@ class SmartSidebarOverlayController(
             density = density,
         )
         handleView?.setEdgeInset(dpInt(SidebarGeometry.HANDLE_EDGE_INSET_DP))
-    }
-
-    private fun moveHandleBy(dyPx: Float) {
-        val params = handleParams ?: return
-        val view = handleView ?: return
-        val metrics = readMetrics()
-        val safe = dpInt(8f)
-        val minCenter = metrics.topInsetPx + params.height / 2 + safe
-        val maxCenter = metrics.heightPx - metrics.bottomInsetPx - params.height / 2 - safe
-        val minY = minCenter - metrics.heightPx / 2
-        val maxY = maxCenter - metrics.heightPx / 2
-        val newY = if (maxY < minY) 0 else (params.y + dyPx.roundToInt()).coerceIn(minY, maxY)
-        params.y = newY
-        handleYPct = SidebarGeometry.handleYPctFromWindowYOffset(metrics, newY)
-        runCatching { windowManager.updateViewLayout(view, params) }
-    }
-
-    private fun persistHandleY() {
-        val pct = handleYPct
-        scope.launch { settingsStore.setSmartSidebarHandleYPct(pct) }
     }
 
     private fun resetHandle() {
@@ -328,92 +503,340 @@ class SmartSidebarOverlayController(
         if (panelPhase != PanelPhase.HIDDEN) return
         if (isKeyguardLocked()) return
         toolsState.value = buildTools(availability = null)
-        attachPanel(interactive = false)
-        settleReveal(1f, OPEN_SETTLE_MS) { commitPanel() }
+        showPanel(interactive = false)
+        haptics.perform(HapticEvent.HANDLE_WAKE)
+        revealFraction.value = 1f
+        commitPanel()
     }
 
-    /** 内滑期间预附面板窗口：不可触摸、fraction 从 0 跟手增长。 */
-    private fun attachPanel(interactive: Boolean) {
-        if (panelPhase != PanelPhase.HIDDEN) return
-        // API 29- 的系统栏 insets 依赖把手 rootWindowInsets；此时把手仍挂载，可直接读。
-        val metrics = readMetrics()
+    /** 面板窗口的内容宿主：ComposeView + 它的生命周期 owner（进程内只建一次，组合常驻）。 */
+    private class PanelHost(val view: ComposeView, val owner: SidebarOverlayLifecycleOwner)
+
+    /**
+     * 收起态 / 功能条几何在宿主创建与每次开门时算一次并缓存：窗口摆位与内容层共用同一组值；
+     * 把手 Y / 屏幕变了会走 closePanel（applySettings / 配置变更）。
+     */
+    private fun cachePanelGeometry(metrics: SidebarScreenMetrics) {
+        panelWidthPx = SidebarGeometry.panelWidthPx(metrics, density)
+        railWidthPx = SidebarGeometry.toolRailWidthPx(metrics, density)
+        collapsedTopScreenPx = SidebarGeometry.collapsedPanelTopPx(metrics, handleYPct, density)
+    }
+
+    private fun buildPanelHost(metrics: SidebarScreenMetrics): PanelHost {
         val owner = SidebarOverlayLifecycleOwner()
         val view = ComposeView(context).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
-            setContent {
-                val reveal by revealFraction.collectAsState()
-                val tools by toolsState.collectAsState()
-                MaterialTheme(
-                    colorScheme = if (isDark) darkColorScheme() else lightColorScheme(),
-                ) {
-                    SidebarPanelContent(
-                        side = side,
-                        panelMarginPx = SidebarGeometry.panelEdgeMarginPx(density),
-                        topInsetPx = metrics.topInsetPx,
-                        bottomInsetPx = metrics.bottomInsetPx,
-                        glassAlpha = glassAlpha,
-                        isDark = isDark,
-                        revealFraction = reveal,
-                        tools = tools,
-                        onToolClick = { tool -> launchExternal(tool) },
-                        onCapture = { launchApp(route = null, capture = true) },
-                        onTrash = { launchApp(route = "#/trash", capture = false) },
-                        onClose = { closePanel() },
-                    )
+            setContent { PanelContent(metrics) }
+        }
+        return PanelHost(view, owner)
+    }
+
+    /** 面板内容（常驻组合：首次创建后一直复用，开门不再从头组合）。 */
+    @Composable
+    private fun PanelContent(metrics: SidebarScreenMetrics) {
+        // reveal 以 State 直读（不在这里取值）：跟手滑出时只有图层 lambda 订阅它，每帧不重组整棵面板。
+        val revealState = revealFraction.collectAsState()
+        val tools by toolsState.collectAsState()
+        // colorScheme 是 ~130 个 Color 的对象图，按深浅色 remember，不随每次重组重建。
+        val colorScheme = remember(isDark) { if (isDark) darkColorScheme() else lightColorScheme() }
+        MaterialTheme(colorScheme = colorScheme) {
+            val feed by feedState.collectAsState()
+            val recent by recentState.collectAsState()
+            val isCollapsed by collapseMachine.contentCollapsed.collectAsState()
+            val isWindowCollapsed by collapseMachine.windowCollapsed.collectAsState()
+            val collapsedTop by collapsedTopPx.collectAsState()
+            val ringing by clipboardRinging.collectAsState()
+            val flashId by flashCapsuleId.collectAsState()
+            SidebarPanelContent(
+                side = side,
+                panelMarginPx = SidebarGeometry.panelEdgeMarginPx(density),
+                panelWidthPx = panelWidthPx,
+                railWidthPx = railWidthPx,
+                topInsetPx = metrics.topInsetPx,
+                bottomInsetPx = metrics.bottomInsetPx,
+                revealFraction = { revealState.value },
+                collapsed = isCollapsed,
+                windowCollapsed = isWindowCollapsed,
+                collapsedTopPx = collapsedTop,
+                tools = tools,
+                feedState = feed,
+                recentState = recent,
+                flashCapsuleId = flashId,
+                clipboardRinging = ringing,
+                onToolClick = { tool -> launchExternal(tool) },
+                onCapture = { launchApp(route = null, capture = true) },
+                onClipboardCapture = { onClipboardCapture() },
+                onToggleCollapse = { toggleCollapse() },
+                onCollapseSettled = { onCollapseSettled() },
+                onLaunchInputBubble = { onLaunchInputBubble() },
+                onVoiceHold = { launchVoiceHold() },
+                onInbox = { launchApp(route = "#/inbox", capture = false) },
+                onTrash = { launchApp(route = "#/trash", capture = false) },
+                onRecentOpenAll = { launchApp(route = "#/home?type=ALL", capture = false) },
+                onTodoToggle = { capsuleId, ordinal, expectedText, done, onFailure ->
+                    onTodoToggle(capsuleId, ordinal, expectedText, done, onFailure)
+                },
+                onTodoOpen = { capsuleId -> launchApp(route = "#/editor/$capsuleId", capture = false) },
+                onTodoPlay = { capsuleId -> onVoicePlay(capsuleId) },
+                onTodoOpenAll = { launchApp(route = "#/home?type=ORANGE", capture = false) },
+                onRecentOpen = { capsuleId -> launchApp(route = "#/editor/$capsuleId", capture = false) },
+                onRecentCopy = { capsuleId -> onRecentCopy(capsuleId) },
+                onRecentDelete = { capsuleId -> onRecentDelete(capsuleId) },
+                onRecentPlay = { capsuleId -> onVoicePlay(capsuleId) },
+                onClose = { closePanel() },
+            )
+        }
+    }
+
+    // ── 面板宿主常驻（开面板 / 展开动画卡顿修复，2026-11-28）────────────────────────
+    //
+    // 真机帧统计（PGU110，debug 包）：面板内容每「从头组合」一次要 40–138ms——开门整棵树重组
+    // 遍历 100–138ms、从功能条展开 40ms，而只卸载不组合的收起首帧遍历仅 0.3ms。预热无用
+    // （窗口一撤组合随之销毁，实测预热后首帧仍 138ms）。对策：窗口与组合在进程内只建一次，
+    // 关门只是「藏」——视图不可见 + 不可触摸 + 全屏几何复位——再开门直接复用，不再付组合成本。
+    // 把手挂上后空闲即建好；侧栏被关闭 / 服务停止 / 屏幕配置变更（缓存的几何随之失效）才真正移除。
+
+    private var prepareJob: Job? = null
+    private var prepareHideJob: Job? = null
+
+    /** 模糊兜底 watchdog：收起/关门后延迟检查 blur flag 是否残留。 */
+    private var blurGuardJob: Job? = null
+
+    /** 把手挂上后调度：空闲 [PREPARE_DELAY_MS] 且面板关着就把宿主建好（建好后转藏）。 */
+    private fun schedulePanelHostPrepare() {
+        if (panelView != null || prepareJob != null) return
+        prepareJob = scope.launch {
+            kotlinx.coroutines.delay(PREPARE_DELAY_MS)
+            prepareJob = null
+            if (panelView == null && enabled && panelPhase == PanelPhase.HIDDEN) {
+                ensurePanelHost()
+            }
+        }
+    }
+
+    /**
+     * 确保面板宿主在位（窗口已挂、组合已建）。首次创建以全透明窗口挂载并画满几帧，让组合 /
+     * 布局 / 数据回流都跑一遍，再由 [hidePanelWindow] 转藏；拿不到绘制回调时兜底定时转藏。
+     * 失败（如服务刚连上 overlay token 未就绪）返回 null，不改变任何状态。
+     */
+    private fun ensurePanelHost(): PanelHost? {
+        val existingView = panelView
+        val existingOwner = panelOwner
+        if (existingView != null && existingOwner != null) return PanelHost(existingView, existingOwner)
+        return runCatching {
+            // API 29- 的系统栏 insets 依赖把手 rootWindowInsets；把手挂载着，可直接读。
+            val metrics = readMetrics()
+            cachePanelGeometry(metrics)
+            val host = buildPanelHost(metrics)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                title = "MindDumpSidebarPanel"
+                alpha = 0f // 首建的几帧全透明：只跑组合与布局，不露脸。
+                // ColorOS 会把未声明 cutout 模式的全屏 overlay 整体压到状态栏下方
+                // （实测 PLY110 frame=[0,141][1272,2772]），窗口坐标就不再等于屏幕坐标：
+                // 展开态按窗口高度居中会整体偏低，且 topInset 被重复扣一次。与把手/原生
+                // ColorOSEdgePanel 同款设 SHORT_EDGES，让窗口从 y=0 开始。
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            // 宿主背景模糊（24 号 D-18）：展开态由 showPanel / applyPanelWindowGeometry
+            // 临时挂 FLAG_BLUR_BEHIND，收起成功能条 / 关门时摘掉——常挂会在窗口收缩 /
+            // relayout 后残留整屏模糊（实测）。全屏窗口的模糊作用于整屏背景（系统栏也会糊）。
+            windowManager.addView(host.view, params)
+            panelView = host.view
+            panelOwner = host.owner
+            panelParams = params
+            panelInteractive = false
+            scheduleHideAfterPreparedFrames(host.view)
+            Log.i(TAG, "panel_host_created")
+            host
+        }.onFailure { Log.e(TAG, "panel_host_create_failed", it) }.getOrNull()
+    }
+
+    private fun scheduleHideAfterPreparedFrames(view: ComposeView) {
+        var draws = 0
+        runCatching {
+            view.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+                override fun onDraw() {
+                    if (draws >= PREPARED_FRAMES) return
+                    draws++
+                    if (draws < PREPARED_FRAMES) return
+                    val observer = view.viewTreeObserver
+                    // onDraw 派发期间不允许摘监听（ViewTreeObserver 抛 IllegalStateException），挪到下一轮消息里摘；
+                    // 宿主常驻，监听必须摘掉，否则之后每一帧都会回调。
+                    view.post {
+                        if (observer.isAlive) observer.removeOnDrawListener(this)
+                        hidePanelWindowIfIdle()
+                    }
+                }
+            })
+        }
+        prepareHideJob?.cancel()
+        prepareHideJob = scope.launch {
+            kotlinx.coroutines.delay(PREPARED_MAX_MS)
+            hidePanelWindowIfIdle()
+        }
+    }
+
+    /** 首建后的收尾：面板仍关着（用户没来开门）→ 转藏；已显示 / 显示中 → 只清兜底定时。 */
+    private fun hidePanelWindowIfIdle() {
+        prepareHideJob?.cancel()
+        prepareHideJob = null
+        if (panelPhase == PanelPhase.HIDDEN) hidePanelWindow()
+    }
+
+    /**
+     * 藏面板：视图不可见（WMS 随之撤掉 surface，隐藏期间不占图形缓冲）+ 不可触摸。组合保留。
+     * 这里不动窗口几何：从收起态（胶囊大小的窗口）关门时把窗口拉回全屏要多付一次整窗 relayout，
+     * 而面板已经看不见了——全屏几何留到下次 [showPanel] 一并处理。
+     */
+    private fun hidePanelWindow() {
+        val view = panelView ?: return
+        val params = panelParams ?: return
+        collapseMachine.reset()
+        params.alpha = 1f
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        applyBlurBehind(params, enabled = false)
+        panelInteractive = false
+        view.visibility = View.INVISIBLE
+        val failure = runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "panel_hide_failed", it) }
+            .exceptionOrNull()
+        if (failure != null) {
+            // 隐藏失败：参数里的 blur 可能没落到窗口上，直接移除宿主保证不残留。
+            recoverFromBlurFailure("hide", failure)
+        } else {
+            scheduleBlurGuard()
+        }
+    }
+
+    /** 真正移除面板宿主：侧栏被关闭 / 服务停止 / 屏幕配置变更。 */
+    private fun releasePanelHost() {
+        prepareJob?.cancel()
+        prepareJob = null
+        prepareHideJob?.cancel()
+        prepareHideJob = null
+        settleAnimator?.cancel()
+        settleAnimator = null
+        collapseMachine.reset()
+        blurGuardJob?.cancel()
+        blurGuardJob = null
+        val view = panelView
+        if (view != null) {
+            val removed = runCatching { windowManager.removeViewImmediate(view) }
+                .onFailure { Log.w(TAG, "panel_remove_failed", it) }
+                .isSuccess
+            if (!removed) {
+                // 兜底：移除失败时先摘 blur + 隐藏，再重试移除；窗口销毁是 blur 的最终保险。
+                val params = panelParams
+                if (params != null) {
+                    applyBlurBehind(params, enabled = false)
+                    runCatching { windowManager.updateViewLayout(view, params) }
+                        .onFailure { Log.e(TAG, "panel_remove_recovery_failed", it) }
+                }
+                view.visibility = View.INVISIBLE
+                runCatching { windowManager.removeView(view) }
+                    .onFailure { Log.e(TAG, "panel_remove_retry_failed", it) }
+                scope.launch {
+                    kotlinx.coroutines.delay(PANEL_REMOVE_RETRY_DELAY_MS)
+                    runCatching { windowManager.removeViewImmediate(view) }
+                        .onFailure { Log.e(TAG, "panel_remove_delayed_failed", it) }
                 }
             }
         }
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            title = "MindDumpSidebarPanel"
-            if (!interactive) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
-        tryEnableBlur(params)
-        try {
-            windowManager.addView(view, params)
-            panelView = view
-            panelOwner = owner
-            panelParams = params
-            panelInteractive = interactive
-            panelPhase = PanelPhase.REVEALING
-            Log.i(TAG, "panel_attached interactive=$interactive side=$side y=$handleYPct")
-        } catch (t: Throwable) {
-            Log.e(TAG, "panel_attach_failed", t)
-            owner.destroy()
-        }
-    }
-
-    /** 松手提交：面板定格展开、接管触摸、移除把手。 */
-    private fun commitPanel() {
-        if (panelPhase != PanelPhase.REVEALING) return
-        panelPhase = PanelPhase.OPEN
-        setPanelInteractive(true)
-        removeHandle()
-        haptics.perform(HapticEvent.HANDLE_WAKE)
-        refreshAvailability()
-        Log.i(TAG, "panel_opened side=$side y=$handleYPct")
-    }
-
-    /** 收回面板并恢复把手（回弹/关闭共用终点）。 */
-    private fun detachPanel() {
-        val view = panelView ?: return
-        runCatching { windowManager.removeViewImmediate(view) }
-            .onFailure { Log.w(TAG, "panel_remove_failed", it) }
         panelOwner?.destroy()
         panelView = null
         panelOwner = null
         panelParams = null
         panelPhase = PanelPhase.HIDDEN
         revealFraction.value = 0f
+        stopVoicePlayback()
+    }
+
+    /** 显示面板（内滑期间不可触摸、fraction 从 0 跟手增长）：复用常驻组合，不重建。 */
+    private fun showPanel(interactive: Boolean) {
+        if (panelPhase != PanelPhase.HIDDEN) return
+        prepareJob?.cancel()
+        prepareJob = null
+        val view = panelView ?: ensurePanelHost()?.view ?: return
+        val params = panelParams ?: return
+        // 每次开门重算几何：面板关着的时候把手位置可能变过；上次若是收起态关的，窗口还是胶囊大小，
+        // 这里一并恢复全屏。
+        cachePanelGeometry(readMetrics())
+        applyFullscreenGeometry(params)
+        params.alpha = 1f
+        params.flags = if (interactive) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        applyBlurBehind(params, enabled = true)
+        panelInteractive = interactive
+        view.visibility = View.VISIBLE
+        try {
+            windowManager.updateViewLayout(view, params)
+            panelPhase = PanelPhase.REVEALING
+            Log.i(TAG, "panel_shown interactive=$interactive side=$side y=$handleYPct")
+        } catch (t: Throwable) {
+            Log.e(TAG, "panel_show_failed", t)
+            // 显示失败：先摘 blur + 隐藏；relayout 再失败就移除宿主，避免一直糊屏。
+            applyBlurBehind(params, enabled = false)
+            view.visibility = View.INVISIBLE
+            panelPhase = PanelPhase.HIDDEN
+            revealFraction.value = 0f
+            val failure = runCatching { windowManager.updateViewLayout(view, params) }
+                .exceptionOrNull()
+            if (failure != null) {
+                recoverFromBlurFailure("show", failure)
+            } else {
+                scheduleBlurGuard()
+            }
+        }
+    }
+
+    /** 松手提交：面板定格展开、接管触摸、移除把手、刷新 staging 角标（23 号 §3.3）。 */
+    private fun commitPanel() {
+        if (panelPhase != PanelPhase.REVEALING) return
+        panelPhase = PanelPhase.OPEN
+        setPanelInteractive(true)
+        removeHandle()
+        refreshAvailability()
+        refreshStagingBadge()
+        Log.i(TAG, "panel_opened side=$side y=$handleYPct")
+    }
+
+    /** staging 角标只在开门时直查一次（§3.3）；feed 本体由常驻 collect 维护（§12.7）。 */
+    private fun refreshStagingBadge() {
+        scope.launch(Dispatchers.IO) {
+            val staging = feedRepository.stagingCount()
+            withContext(Dispatchers.Main) {
+                feedState.value?.let { cur -> feedState.value = cur.copy(stagingBadge = staging) }
+            }
+        }
+    }
+
+    /** 关门终点（回弹 / 关闭共用）：面板转藏、把手恢复；组合留着下次复用。 */
+    private fun hidePanel() {
+        if (panelView == null) return
+        hidePanelWindow()
+        panelPhase = PanelPhase.HIDDEN
+        revealFraction.value = 0f
+        metricsCache = null
+        stopVoicePlayback()
+        autoHideMachine.onInteraction()
+        handleView?.setDimmed(false)
         if (enabled) attachHandle()
         Log.i(TAG, "panel_closed")
     }
@@ -424,7 +847,7 @@ class SmartSidebarOverlayController(
             PanelPhase.OPEN, PanelPhase.REVEALING -> Unit
         }
         panelPhase = PanelPhase.CLOSING
-        settleReveal(0f, CANCEL_SETTLE_MS) { detachPanel() }
+        settleReveal(0f, CANCEL_SETTLE_MS) { hidePanel() }
     }
 
     /**
@@ -572,25 +995,388 @@ class SmartSidebarOverlayController(
         Toast.makeText(context, context.getString(resId), Toast.LENGTH_SHORT).show()
     }
 
+    // ── 待办闭环（23 号 §3.4/§10.1） ────────────────────────────────────────────
+
+    /**
+     * 勾掉/撤销：落库即真，UI optimistic done 态由面板本地列表承载（W4）。
+     * 写入走 [CapsuleRepository.setTodoDone]（25 号 X3）：同一事务里改正文任务行的标记并同步待办行，
+     * [expectedText] 是点击时的行文本，目标行已被别处改动时仓库拒绝写入。
+     * TodoChanged 发布在 repository 内 → bridge → SPA 增量刷新（W5）。
+     * 写失败回主线程回调 [onFailure]，面板回退乐观态（S22）。
+     */
+    private fun onTodoToggle(
+        capsuleId: String,
+        ordinal: Int,
+        expectedText: String,
+        done: Boolean,
+        onFailure: () -> Unit,
+    ) {
+        haptics.perform(HapticEvent.TODO_TOGGLE)
+        scope.launch(Dispatchers.IO) {
+            capsuleRepository.setTodoDone(capsuleId, ordinal, done, expectedText)
+                .onFailure {
+                    Log.e(TAG, "todo_toggle_failed capsule=$capsuleId ordinal=$ordinal done=$done", it)
+                    withContext(Dispatchers.Main) { onFailure() }
+                }
+        }
+    }
+
+    // ── v4 剪贴板一键落笔记 / 收起态 / 语音（24 号 §3.4/§10.1） ─────────────────
+
+    /**
+     * 剪贴板一键落笔记三态（Q9/Q12）：⎘ 青圈激活（~900ms）→
+     * - 读到非空白：createQuickNote（IO）→ 新药丸弹入最近区高亮 + toast「✓ 已存为随手记」，面板保留（可连续存）；
+     * - 真为空：toast「剪贴板里没有可保存的文字」；
+     * - 受限（W6）：不静默失败——关面板 → 唤起快速输入宿主（焦点窗口内可读）。
+     * 失败映射：EmptyCapsuleContentException → 空态（W9）；其余 → 「保存失败，请重试」（W7）。
+     */
+    private fun onClipboardCapture() {
+        if (panelPhase != PanelPhase.OPEN || clipboardBusy) return
+        clipboardBusy = true
+        clipboardRinging.value = true
+        scope.launch {
+            kotlinx.coroutines.delay(CLIPBOARD_RING_MS)
+            clipboardRinging.value = false
+            clipboardBusy = false
+        }
+        scope.launch(Dispatchers.IO) {
+            val text = clipboardGateway.readText()
+            when {
+                clipboardGateway.lastReadFailedByPolicy() -> withContext(Dispatchers.Main) {
+                    // W6 降级：先关面板再出输入泡（音量键优先同序，21 号 §3.1）。
+                    closePanel()
+                    startQuickInputActivity()
+                }
+
+                text == null -> withContext(Dispatchers.Main) {
+                    toast(R.string.sidebar_clipboard_empty)
+                }
+
+                else -> {
+                    val result = runCatching { feedRepository.createQuickNote(text) }
+                        .getOrElse { Result.failure(it) }
+                    withContext(Dispatchers.Main) {
+                        result.fold(
+                            onSuccess = { capsuleId ->
+                                flashCapsuleId.value = capsuleId
+                                scope.launch {
+                                    kotlinx.coroutines.delay(FLASH_CLEAR_MS)
+                                    if (flashCapsuleId.value == capsuleId) flashCapsuleId.value = null
+                                }
+                                toast(R.string.sidebar_clipboard_saved)
+                            },
+                            onFailure = { e ->
+                                if (e is EmptyCapsuleContentException) {
+                                    toast(R.string.sidebar_clipboard_empty)
+                                } else {
+                                    Log.e(TAG, "quick_note_failed", e)
+                                    toast(R.string.sidebar_clipboard_saved_failed)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** 🔖 唤起快速输入（Q3）：先关面板再跳（§3.5 跳转流矩阵）。 */
+    private fun onLaunchInputBubble() {
+        closePanel()
+        startQuickInputActivity()
+    }
+
+    /**
+     * 快速输入宿主（P0-2 核对回写 §3.5）：FlashNoteOverlayActivity 已退役
+     * （service Manifest 注释「不再注册/启动」，零 Manifest 变更红线），🔖 与 W6 降级
+     * 统一落 ACTION_CAPTURE 透明宿主（SPA Capture，焦点窗口可读剪贴板）；
+     * 预填剪贴板为 SPA 侧后续项（C scope），native 侧以 source=sidebar 归因。
+     */
+    private fun startQuickInputActivity() {
+        val intent = Intent(ACTION_CAPTURE).apply {
+            setPackage(context.packageName)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_SIDEBAR)
+            putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
+        }
+        try {
+            context.startActivity(intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "quick_input_launch_failed", t)
+            toast(R.string.sidebar_toast_launch_failed)
+        }
+    }
+
+    /**
+     * 收起功能条态切换（Q10）：展开 ↔ 只剩功能条胶囊（[SidebarGeometry.PANEL_COLLAPSED_HEIGHT_DP] 高、
+     * 垂直对齐把手原位）。内容态/窗口态的两段式时序见 [PanelCollapseMachine]：
+     * 收起时窗口等内容层落位（[onCollapseSettled]）才收缩；展开时先还原全屏窗口。
+     * 收起态窗口外触摸直达宿主 App（不渲染捕获层）。
+     */
+    private fun toggleCollapse() {
+        if (panelPhase != PanelPhase.OPEN) return
+        var windowTop = 0
+        if (!collapseMachine.contentCollapsed.value) {
+            // 收起前把屏幕坐标的收起位换算成窗口坐标（面板此时已布局，偏移可现读）。
+            windowTop = panelTopOnScreen()
+            collapsedTopPx.value = collapsedTopScreenPx - windowTop
+        }
+        collapseMachine.toggle()
+        Log.i(
+            TAG,
+            "panel_collapsed=${collapseMachine.contentCollapsed.value} " +
+                "top=$collapsedTopScreenPx windowTop=$windowTop",
+        )
+    }
+
+    /** 全屏面板窗口原点的屏幕 Y（窗口坐标换算用；窗口尚未布局时退化为 0）。 */
+    private fun panelTopOnScreen(): Int {
+        val view = panelView ?: return 0
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return location[1]
+    }
+
+    /** 收起过渡落位（内容层回调）：面板已不在 OPEN 态（关闭中）则不收缩。 */
+    private fun onCollapseSettled() {
+        if (panelPhase != PanelPhase.OPEN) return
+        collapseMachine.onCollapseSettled()
+    }
+
+    /** 收起/展开窗口几何：展开 = 全屏 MATCH_PARENT（捕获层承载关闭），收起 = 胶囊大小。 */
+    private fun applyPanelWindowGeometry() {
+        val params = panelParams ?: return
+        val view = panelView ?: return
+        if (collapseMachine.windowCollapsed.value) {
+            params.width = railWidthPx
+            params.height = SidebarGeometry.panelCollapsedHeightPx(density)
+            params.gravity = Gravity.TOP or sideGravity(side)
+            params.x = SidebarGeometry.panelEdgeMarginPx(density)
+            // 与内容层过渡目标同源（屏幕坐标，开门时缓存），窗口收缩瞬间功能条屏幕位置不变。
+            params.y = collapsedTopScreenPx
+            // 只剩功能条：摘掉整屏背景模糊，避免收缩后残留糊屏。
+            applyBlurBehind(params, enabled = false)
+        } else {
+            applyFullscreenGeometry(params)
+            applyBlurBehind(params, enabled = true)
+        }
+        val failure = runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "panel_geometry_update_failed", it) }
+            .exceptionOrNull()
+        if (failure != null) {
+            // 几何更新失败：blur 状态可能不一致，直接移除宿主兜底。
+            recoverFromBlurFailure(
+                "geometry_collapsed=${collapseMachine.windowCollapsed.value}",
+                failure,
+            )
+        } else {
+            scheduleBlurGuard()
+        }
+    }
+
+    private fun applyFullscreenGeometry(params: WindowManager.LayoutParams) {
+        params.width = WindowManager.LayoutParams.MATCH_PARENT
+        params.height = WindowManager.LayoutParams.MATCH_PARENT
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = 0
+        params.y = 0
+    }
+
+    /**
+     * 展开态宿主背景模糊（24 号 D-18，2026-11-29 用户定案）：
+     * 全屏面板窗口临时挂 [WindowManager.LayoutParams.FLAG_BLUR_BEHIND]；收起成功能条 /
+     * 关门时摘掉——常挂会在窗口收缩 / relayout 后残留整屏模糊（实测）。
+     * 仅 API 31+ 且系统跨窗口模糊可用时生效；不可用时保持透明背景。
+     */
+    private fun applyBlurBehind(params: WindowManager.LayoutParams, enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return runCatching {
+            val active = enabled && windowManager.isCrossWindowBlurEnabled
+            if (active) {
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                params.setBlurBehindRadius(dpInt(BLUR_RADIUS_DP))
+            } else {
+                params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                params.setBlurBehindRadius(0)
+                if (enabled) Log.i(TAG, "panel_blur_unavailable")
+            }
+            active
+        }.getOrElse { t ->
+            // 任何异常都不能把 blur flag 留在参数里：下一次 relayout 可能把它带上。
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            runCatching { params.setBlurBehindRadius(0) }
+            Log.w(TAG, "blur_apply_failed enabled=$enabled", t)
+            false
+        }
+    }
+
+    /**
+     * 模糊相关 relayout 失败时的兜底：直接移除面板宿主（窗口销毁 = blur 必消失），
+     * 再补挂把手。宁可下次开门重建面板，也不让整屏一直糊着。
+     */
+    private fun recoverFromBlurFailure(reason: String, t: Throwable?) {
+        Log.w(TAG, "blur_recovery_remove_host reason=$reason", t)
+        releasePanelHost()
+        if (enabled) attachHandle()
+    }
+
+    /**
+     * 模糊残留 watchdog（600ms）：收起成功能条 / 关门后若 blur flag 仍留在窗口参数里，
+     * 强制清除；清除 relayout 再失败就移除宿主。正常路径是同步清除的，这里只兜底。
+     */
+    private fun scheduleBlurGuard() {
+        blurGuardJob?.cancel()
+        blurGuardJob = scope.launch {
+            kotlinx.coroutines.delay(BLUR_GUARD_DELAY_MS)
+            blurGuardJob = null
+            val params = panelParams ?: return@launch
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@launch
+            val blurSet =
+                (params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0
+            val shouldHaveBlur = panelPhase != PanelPhase.HIDDEN &&
+                !collapseMachine.windowCollapsed.value
+            if (!blurSet || shouldHaveBlur) return@launch
+            Log.w(TAG, "blur_guard_clearing phase=$panelPhase")
+            applyBlurBehind(params, enabled = false)
+            val view = panelView ?: return@launch
+            val failure = runCatching { windowManager.updateViewLayout(view, params) }
+                .exceptionOrNull()
+            if (failure != null) recoverFromBlurFailure("blur_guard", failure)
+        }
+    }
+
+
+    /** 复制全文（V8）：系统剪贴板（写剪贴板无需权限），toast 确认。 */
+    private fun onRecentCopy(capsuleId: String) {
+        scope.launch(Dispatchers.IO) {
+            val content = runCatching { capsuleRepository.getById(capsuleId)?.content }
+                .getOrNull() ?: return@launch
+            withContext(Dispatchers.Main) {
+                runCatching {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("minddump", content))
+                    toast(R.string.sidebar_recent_copied)
+                }.onFailure { Log.w(TAG, "copy_failed", it) }
+            }
+        }
+    }
+
+    /** 删除进回收站（V8）：softDelete（D 类），recent feed Flow 推送自动移出列表。 */
+    private fun onRecentDelete(capsuleId: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { capsuleRepository.softDeleteById(capsuleId) }
+                .onSuccess {
+                    withContext(Dispatchers.Main) { toast(R.string.sidebar_recent_deleted) }
+                }
+                .onFailure { Log.e(TAG, "recent_delete_failed id=$capsuleId", it) }
+        }
+    }
+
+    /**
+     * 语音 ▶ 面板内播放（P0-3 定案：MediaPlayer 方案）：
+     * voiceRecordingPath 直播；播放前 AudioFocusRequest（TRANSIENT，语音短促），
+     * 失焦/完成/关面板即释放（R5 缓解）。
+     */
+    private fun onVoicePlay(capsuleId: String) {
+        scope.launch(Dispatchers.IO) {
+            val path = runCatching { capsuleRepository.getById(capsuleId)?.voiceRecordingPath }
+                .getOrNull()
+            if (path == null) {
+                Log.w(TAG, "voice_play_no_path id=$capsuleId")
+                return@launch
+            }
+            withContext(Dispatchers.Main) { playVoiceFile(path) }
+        }
+    }
+
+    private fun playVoiceFile(path: String) {
+        stopVoicePlayback()
+        val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener { loss ->
+                if (loss < 0) stopVoicePlayback()
+            }
+            .build()
+        if (audioManager.requestAudioFocus(focusRequest) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            Log.w(TAG, "voice_play_focus_denied")
+            return
+        }
+        voiceFocusRequest = focusRequest
+        runCatching {
+            voicePlayer = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                setDataSource(path)
+                setOnCompletionListener { stopVoicePlayback() }
+                prepare()
+                start()
+            }
+        }.onFailure { e ->
+            Log.e(TAG, "voice_play_failed", e)
+            stopVoicePlayback()
+        }
+    }
+
+    /** 释放播放器并放弃音频焦点（完成/失焦/关面板/stop 共用）。 */
+    private fun stopVoicePlayback() {
+        voicePlayer?.runCatching {
+            stop()
+            release()
+        }
+        voicePlayer = null
+        voiceFocusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
+        voiceFocusRequest = null
+    }
+
+    /**
+     * 按住说话（P3-3 跳转矩阵 / P3-4 注 1 核对）：关面板 → CAPTURE 透明宿主
+     * （CAPTURE_MODE_VOICE，SPA 侧立即开始录音；source=sidebar 归因）。
+     */
+    private fun launchVoiceHold() {
+        closePanel()
+        val intent = Intent(ACTION_CAPTURE).apply {
+            setPackage(context.packageName)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_TRIGGER_SOURCE, TRIGGER_SOURCE_SIDEBAR)
+            putExtra(EXTRA_TRIGGER_TRACE_ID, UUID.randomUUID().toString())
+            putExtra(EXTRA_CAPTURE_MODE, CAPTURE_MODE_VOICE)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (t: Throwable) {
+            Log.e(TAG, "voice_hold_launch_failed", t)
+            toast(R.string.sidebar_toast_launch_failed)
+        }
+    }
+
     private fun defaultTools(): List<SidebarToolUi> = buildTools(availability = null)
 
     // ── Metrics / theme ─────────────────────────────────────────────────────────
 
+    /**
+     * API 30+ 的屏幕 metrics 短缓存：内滑开始的回调里会连读两次（revealSpan + showPanel），
+     * `currentWindowMetrics` 每次都要建 window context + binder，直接落在手势头一帧前的主线程上。
+     * 面板关闭 / 配置变更即清，不会用到过期值。API 29- 的 insets 依赖把手窗口是否挂载，不缓存。
+     */
+    private var metricsCache: SidebarScreenMetrics? = null
+
     private fun readMetrics(): SidebarScreenMetrics {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val metrics = windowManager.currentWindowMetrics
-            val bounds = metrics.bounds
-            val insets = metrics.windowInsets
-            val gestures = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemGestures())
-            val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
-            return SidebarScreenMetrics(
-                widthPx = bounds.width(),
-                heightPx = bounds.height(),
-                topInsetPx = bars.top,
-                bottomInsetPx = bars.bottom,
-                leftGestureInsetPx = gestures.left,
-                rightGestureInsetPx = gestures.right,
-            )
+            metricsCache?.let { return it }
+            return windowMetricsRPlus().also { metricsCache = it }
         }
         @Suppress("DEPRECATION")
         val point = Point().also { windowManager.defaultDisplay.getRealSize(it) }
@@ -619,21 +1405,27 @@ class SmartSidebarOverlayController(
         )
     }
 
+    private fun windowMetricsRPlus(): SidebarScreenMetrics {
+        val metrics = windowManager.currentWindowMetrics
+        val bounds = metrics.bounds
+        val insets = metrics.windowInsets
+        val gestures = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemGestures())
+        val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+        return SidebarScreenMetrics(
+            widthPx = bounds.width(),
+            heightPx = bounds.height(),
+            topInsetPx = bars.top,
+            bottomInsetPx = bars.bottom,
+            leftGestureInsetPx = gestures.left,
+            rightGestureInsetPx = gestures.right,
+        )
+    }
+
     private fun resolveDark(themeValue: String): Boolean = when (themeValue) {
         "dark" -> true
         "light" -> false
         else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-    }
-
-    private fun tryEnableBlur(params: WindowManager.LayoutParams) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        runCatching {
-            if (windowManager.isCrossWindowBlurEnabled) {
-                params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                params.blurBehindRadius = dpInt(24f)
-            }
-        }.onFailure { Log.w(TAG, "blur_behind_unavailable", it) }
     }
 
     private fun dpInt(value: Float): Int = (value * density).roundToInt()
@@ -643,7 +1435,30 @@ class SmartSidebarOverlayController(
 
         /** 内滑满开距离占面板宽度的比例；1/0.55 ≈ 手指滑过 55% 卡片宽度即满开。 */
         const val REVEAL_SPAN_FRACTION = 0.55f
-        const val OPEN_SETTLE_MS = 180L
         const val CANCEL_SETTLE_MS = 140L
+        const val HANDLE_ATTACH_MAX_RETRIES = 3
+        const val HANDLE_ATTACH_RETRY_MS = 300L
+        const val HANDLE_AUTO_HIDE_DELAY_MS = 8_000L
+
+        /** flash 高亮后清空 flashCapsuleId 的延迟（覆盖 UI 端 1.2s 高亮）。 */
+        const val FLASH_CLEAR_MS = 1_300L
+
+        /** 展开态宿主背景模糊半径（24 号 D-18）：16dp，按真机视觉走查可调。 */
+        const val BLUR_RADIUS_DP = 16f
+
+        /** 模糊残留 watchdog 延迟：收起/关门后这段时间仍发现 blur flag 就强制清除。 */
+        const val BLUR_GUARD_DELAY_MS = 600L
+
+        /** 面板窗口移除失败后的延迟重试。 */
+        const val PANEL_REMOVE_RETRY_DELAY_MS = 300L
+
+        /** 面板宿主：把手挂上后等这么久（避开服务刚连上时的启动期主线程）再建。 */
+        const val PREPARE_DELAY_MS = 800L
+
+        /** 面板宿主首建后透明画满这么多帧再转藏：首组合 + 尺寸 / 数据回流后的重组都覆盖到。 */
+        const val PREPARED_FRAMES = 3
+
+        /** 转藏兜底时长：拿不到绘制回调（如窗口没被画）也按时转藏。 */
+        const val PREPARED_MAX_MS = 1_500L
     }
 }

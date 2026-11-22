@@ -22,6 +22,8 @@ import com.minddump.core.settings.DEFAULT_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.settings.DEFAULT_VOLUME_KEY_KEYBOARD_THRESHOLD_MS
 import com.minddump.core.settings.MAX_LONG_PRESS_THRESHOLD_MS
 import com.minddump.core.settings.MIN_LONG_PRESS_THRESHOLD_MS
+import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.SidebarFeedRepository
 import com.minddump.core.settings.TriggerSettingsStore
 import com.minddump.core.settings.VolumeTriggerKey
 import com.minddump.core.trigger.data.VolumeSessionBus
@@ -52,6 +54,11 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Main.immediate)
 
     @Inject lateinit var settingsStore: TriggerSettingsStore
+
+    @Inject lateinit var sidebarFeedRepository: SidebarFeedRepository
+
+    /** 24 号（剪贴板落笔/复制/删除/语音播放）：面板写路径与音频路径共用全量仓库。 */
+    @Inject lateinit var capsuleRepository: CapsuleRepository
 
     private var lastShortPressVolumeReplayUptimeMs: Long = 0L
     private val volumeRestoreHandler = Handler(Looper.getMainLooper())
@@ -105,7 +112,7 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         }
         // 侧栏悬浮层隔离初始化：失败只禁用把手，不影响音量键 FSM（05 号 §5.7）。
         runCatching {
-            SmartSidebarOverlayController(this, settingsStore, scope).also {
+            SmartSidebarOverlayController(this, settingsStore, scope, sidebarFeedRepository, capsuleRepository).also {
                 it.start()
                 sidebarOverlay = it
             }

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能侧边栏 v4 · 四候选总览与对比</title>
+<style>
+  :root{
+    --md-red:#E5484D; --md-orange:#FF9F0A; --md-yellow:#E6B800; --md-green:#30D158; --md-blue:#0A84FF;
+    --pill-blue:#2168E8; --pill-orange:#C8770A; --pill-green:#1E8E3E; --pill-red:#D5383D; --pill-yellow:#E8B90C;
+    --cap-blue-ink:#0A6CCE; --cap-orange-ink:#B26A00;
+    --doc-bg:#E9EBF0; --doc-fg:#1B1D22; --doc-fg2:#5B6068; --doc-card:#fff; --doc-line:rgba(0,0,0,.09);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--doc-bg);color:var(--doc-fg);font:400 14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1020px;margin:0 auto;padding:0 28px 80px}
+  header.doc{padding:48px 0 18px;border-bottom:1px solid var(--doc-line)}
+  h1{font-size:24px;font-weight:800;line-height:1.4}
+  .sub{color:var(--doc-fg2);margin-top:8px;font-size:13px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .meta span{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--doc-card);border:1px solid var(--doc-line);color:var(--doc-fg2)}
+  .meta span b{color:var(--doc-fg)}
+  .meta span.accent{background:rgba(10,132,255,.10);border-color:rgba(10,132,255,.28);color:var(--cap-blue-ink)}
+  section{padding-top:40px}
+  h2{font-size:18px;font-weight:800;margin-bottom:10px;display:flex;gap:10px;align-items:baseline}
+  h2 .no{font-size:12px;font-weight:700;color:var(--cap-blue-ink);letter-spacing:.08em}
+  .card{background:var(--doc-card);border:1px solid var(--doc-line);border-radius:14px;padding:16px 18px;margin-top:14px}
+  table{width:100%;border-collapse:collapse;margin-top:12px;background:var(--doc-card);border:1px solid var(--doc-line);border-radius:12px;overflow:hidden;font-size:13px}
+  th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--doc-line);vertical-align:top}
+  th{font-size:12px;color:var(--doc-fg2);font-weight:600;background:color-mix(in srgb,var(--doc-card) 60%,var(--doc-bg));white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td code{font-size:12px;background:var(--doc-bg);border:1px solid var(--doc-line);padding:1px 6px;border-radius:6px;font-family:ui-monospace,Menlo,monospace}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .tag.new{background:rgba(10,132,255,.12);color:var(--cap-blue-ink)}
+  .tag.p2{background:color-mix(in srgb,var(--doc-fg2) 14%,transparent);color:var(--doc-fg2)}
+  .tag.warn{background:rgba(229,72,77,.12);color:#C53036}
+  ul.plain{margin:8px 0 0 18px;font-size:13.5px}
+  ul.plain li{margin:5px 0}
+  .yes{color:#1E8F3C;font-weight:600}
+  .no{color:#C53036;font-weight:600}
+  .half{color:#B26A00;font-weight:600}
+
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+  @media (max-width:860px){ .grid2{grid-template-columns:1fr} }
+  .cand{background:var(--doc-card);border:1px solid var(--doc-line);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;gap:8px;text-decoration:none;color:inherit}
+  .cand:hover{border-color:var(--cap-blue-ink);box-shadow:0 8px 24px rgba(10,132,255,.10)}
+  .cand .head{display:flex;align-items:baseline;gap:10px}
+  .cand .badge{flex:none;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:14px}
+  .cand h3{font-size:15.5px;font-weight:800}
+  .cand .one{font-size:12.5px;color:var(--doc-fg2)}
+  .cand .sw{display:flex;gap:5px;margin-top:2px}
+  .cand .sw i{width:22px;height:8px;border-radius:999px;display:block}
+  .cand .facts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+  .cand .facts span{font-size:11px;padding:2px 9px;border-radius:999px;background:var(--doc-bg);border:1px solid var(--doc-line);color:var(--doc-fg2)}
+  .cand .go{margin-top:auto;font-size:12px;color:var(--cap-blue-ink);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="doc">
+    <h1>智能侧边栏 v4 · 四候选总览与对比</h1>
+    <p class="sub">参考产品「声物记 · 悬浮窗随手记」（sspai/86600 三图）带来的能力升级，落到智能侧边栏的四种取舍。现状基线 = 23 号 v3 已实施版本（把手纯触发灰白条 + 300dp 三层面板 + 待办药丸勾掉闭环）。</p>
+    <div class="meta">
+      <span class="accent">状态：候选（待挑选）</span>
+      <span>日期 <b>2026-11-27</b></span>
+      <span>基线 <b>23 号 v3（已实施）</b></span>
+      <span>上游 <b>21 号 v2 / 22 号 / 05 号</b></span>
+    </div>
+  </header>
+
+  <section id="caps">
+    <h2><span class="no">§1</span>参考图 → 新能力清单（四个方案共用）</h2>
+    <table>
+      <tr><th>参考图信息</th><th>转化为侧边栏能力</th><th>阶段</th></tr>
+      <tr><td>图 2 · 剪贴板：点工具条剪贴板钮，最新文字一字不差落成随手记</td><td>面板「剪贴板」一键动作：直读 → 落 BLUE 笔记 → toast「✓ 已存为随手记」→ 自动收起</td><td>一期（需真机定案 <a href="#caveat">剪贴板限制</a>）</td></tr>
+      <tr><td>图 1 · 悬浮窗：长按复制按钮，当前画面截下来存成附件</td><td>「截图」动作：MediaProjection 授权 → 截当前屏 → 存为最新胶囊附件（语义前置为独立按钮）</td><td><span class="tag p2">二阶段</span>（前台服务 + 授权流）</td></tr>
+      <tr><td>图 3 · 展开卡：日期头 / 勾选框 / 重放录音 / 动作行（删除·闹钟·复制）</td><td>胶囊展开卡升级：动作行 扩为 打开·闹钟·复制全文·删除；语音 ▶ 转正可播</td><td>一期（随方案）</td></tr>
+      <tr><td>图 3 · 五色药丸流（彩色胶囊气泡浮于任意画面上）</td><td>feed 从「待办行」扩展为「最近胶囊流」，五色语义直接呈现</td><td>一期（随方案）</td></tr>
+      <tr><td>图 2 · 底部 toast「✓ 已存为随手记」</td><td>所有一键动作统一反馈规范：toast + 轻震 + 自动收起</td><td>一期（随方案）</td></tr>
+    </table>
+    <div class="card" id="caveat">
+      <b>两个系统级风险（与方案无关，先记在这）</b>
+      <ul class="plain" style="font-size:12.5px">
+        <li><b>剪贴板</b>：Android 10+ 只允许「焦点应用 / 默认输入法」读剪贴板。侧栏面板窗口若可聚焦，本进程即焦点应用，大概率可直读——<b>需真机定案</b>；不可直读的降级链路 = 跳快速输入泡并提示粘贴。参考产品能做是因为它的悬浮窗本身就是焦点窗口。</li>
+        <li><b>截图</b>：MediaProjection 每次会话需用户授权；Android 14+ 要求 mediaProjection 类型前台服务 + 常驻通知。二阶段做，首期可先做「截屏后进编辑器附加」简化版。</li>
+        <li>参考产品的紫色不在我们的五色语义里，一律映射回 红/橙/黄/绿/蓝（03 号数据结构 §2.2 语义）。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="cands">
+    <h2><span class="no">§2</span>四个候选（点卡片进详情稿）</h2>
+    <div class="grid2">
+      <a class="cand" href="智能侧边栏-v4候选-A-胶囊流.html">
+        <div class="head"><span class="badge" style="background:var(--pill-blue)">A</span><h3>胶囊流 —— 侧栏就是迷你随手记</h3></div>
+        <div class="one">面板 = 工具行 4 钮 + 最近 8 条全类型五色药丸流；点药丸原位展开卡（动作行 / 勾掉 / ▶）。与参考图 3 悬浮窗体验完全同构。</div>
+        <div class="sw"><i style="background:var(--pill-blue)"></i><i style="background:var(--pill-orange)"></i><i style="background:var(--pill-green)"></i><i style="background:var(--pill-yellow)"></i><i style="background:var(--pill-red)"></i></div>
+        <div class="facts"><span>≈5 人日</span><span>信息容量 ★★★★</span><span>改动面：面板重写</span><span>把手：不动</span></div>
+        <div class="go">查看详情 →</div>
+      </a>
+      <a class="cand" href="智能侧边栏-v4候选-B-快捷工具条.html">
+        <div class="head"><span class="badge" style="background:#3A3D44">B</span><h3>一击即走工具条 —— 打完收工，不留恋</h3></div>
+        <div class="one">深玻璃窄工具条（≈220dp）：6 大钮（写/剪贴板/截图/说话/中转站/回收站）全部一击直达，落库 + toast + 自动收起；只留一枚「最新一条」预览 + 待办摘要行。</div>
+        <div class="sw"><i style="background:#3A3D44"></i><i style="background:var(--pill-orange)"></i><i style="background:rgba(255,255,255,.9);border:1px solid rgba(0,0,0,.15)"></i></div>
+        <div class="facts"><span>≈3 人日</span><span>信息容量 ★</span><span>改动面：最轻</span><span>把手：不动</span></div>
+        <div class="go">查看详情 →</div>
+      </a>
+      <a class="cand" href="智能侧边栏-v4候选-C-双段面板.html">
+        <div class="head"><span class="badge" style="background:var(--pill-orange)">C</span><h3>双段面板 —— v3 演进：录入更强，闪念可见</h3></div>
+        <div class="one">v3 骨架不动：「写一条」升级伪输入条 + 剪贴板 / 截图内联钮；待办药丸区全保留；新增「最近闪念」2–3 条（App 同款色条卡）；品牌层压成 chip 行。</div>
+        <div class="sw"><i style="background:var(--pill-orange)"></i><i style="background:var(--md-blue)"></i><i style="background:var(--md-yellow)"></i><i style="background:#fff;border:1px solid rgba(0,0,0,.15)"></i></div>
+        <div class="facts"><span>≈4 人日</span><span>信息容量 ★★★</span><span>改动面：演进</span><span>把手：不动</span></div>
+        <div class="go">查看详情 →</div>
+      </a>
+      <a class="cand" href="智能侧边栏-v4候选-D-浮标胶囊.html">
+        <div class="head"><span class="badge" style="background:var(--pill-blue)">D</span><h3>浮标即胶囊 —— 把手即状态，滑出即卡片簇</h3></div>
+        <div class="one">把手上叠类型色浮标（新记录弹跳）；滑出 = 最新 3 条叠卡簇，顶层卡直接勾 / 播 / 复制 / 删 + 四钮工具行。占屏最小、可感知最强。</div>
+        <div class="sw"><i style="background:var(--pill-blue)"></i><i style="background:var(--pill-orange)"></i><i style="background:var(--pill-yellow)"></i></div>
+        <div class="facts"><span>≈6 人日</span><span>信息容量 ★★</span><span>改动面：最激进</span><span class="tag warn" style="margin-top:0">⚠ 推翻 §12.10 把手定案</span></div>
+        <div class="go">查看详情 →</div>
+      </a>
+    </div>
+  </section>
+
+  <section id="cmp">
+    <h2><span class="no">§3</span>横向对比</h2>
+    <table>
+      <tr><th>维度</th><th>A 胶囊流</th><th>B 工具条</th><th>C 双段面板</th><th>D 浮标即胶囊</th></tr>
+      <tr><td>一句话定位</td><td>侧栏 = 迷你随手记</td><td>侧栏 = 快捷发射器</td><td>侧栏 = v3 加强版</td><td>侧栏 = 一张会呼吸的卡</td></tr>
+      <tr><td>面板宽度 / 形态</td><td>300dp 玻璃 · 药丸流</td><td>≈220dp 深玻璃 · 工具条</td><td>300dp 玻璃 · 五段</td><td>280dp 卡片簇 · 叠卡</td></tr>
+      <tr><td>剪贴板一键落笔记</td><td class="yes">✓ 工具行</td><td class="yes">✓ tile</td><td class="yes">✓ 录入行内联</td><td class="yes">✓ 簇底工具行</td></tr>
+      <tr><td>截图存附件（二阶段）</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+      <tr><td>最近胶囊速览</td><td class="yes">8 条 · 五色药丸</td><td class="half">仅 1 条预览</td><td class="half">3 条 · 色条卡</td><td class="half">3 条 · 叠卡</td></tr>
+      <tr><td>待办勾掉闭环（面板内）</td><td class="yes">✓（复用 v3）</td><td class="no">✗（回 App）</td><td class="yes">✓（v3 原样）</td><td class="half">仅顶层 1 张</td></tr>
+      <tr><td>展开卡 + 动作行 / 语音 ▶</td><td class="yes">✓</td><td class="no">✗</td><td class="no">✗（待办区沿用 v3 展开）</td><td class="yes">✓ 顶层卡</td></tr>
+      <tr><td>新记录可感知（被动反馈）</td><td class="no">✗（开门才看到）</td><td class="no">✗</td><td class="no">✗</td><td class="yes">✓ 浮标弹跳</td></tr>
+      <tr><td>中转站 / 回收站 / 品牌入口</td><td class="half">chip 行（降级）</td><td class="yes">✓ tile 保留</td><td class="half">chip 行（降级）</td><td class="no">✗（需「更多 ›」）</td></tr>
+      <tr><td>v3 成果延续度</td><td class="half">中（结构重排，组件复用）</td><td class="no">低（列表退场）</td><td class="yes">高（骨架不动）</td><td class="no">低（面板整体退场）</td></tr>
+      <tr><td>主线程 / 性能风险</td><td class="half">feed 扩到 8 条全类型</td><td class="yes">最低（无列表）</td><td class="half">+3 条闪念 feed</td><td class="half">簇手势 + 浮标推送</td></tr>
+      <tr><td>预估成本（一期，不含截图）</td><td>≈5 人日</td><td>≈3 人日</td><td>≈4 人日</td><td>≈6 人日</td></tr>
+      <tr><td>定案冲突</td><td>无</td><td>无</td><td>无</td><td class="no">⚠ 推翻 23 号 §12.10</td></tr>
+    </table>
+  </section>
+
+  <section id="rec">
+    <h2><span class="no">§4</span>怎么挑（供参考，最终以你定）</h2>
+    <div class="card">
+      <ul class="plain">
+        <li><b>要「参考图那种随手记体验」</b> → 选 <b>A 胶囊流</b>：五色药丸 + 展开卡 + 剪贴板一步到位，最像声物记的悬浮窗，v3 组件复用度也高；代价是面板最密、品牌入口降级。</li>
+        <li><b>要稳、要保留刚上线的待办闭环</b> → 选 <b>C 双段面板</b>：改动最小、回归面最小，新能力一个不少，只是「闪念」用色条卡而非药丸流呈现。</li>
+        <li><b>要轻、要 ColorOS 原生感</b> → 选 <b>B 工具条</b>：最便宜最稳，但「闪念胶囊化」的成果基本清零，除非你接受待办回 App 里勾。</li>
+        <li><b>要最聪明的形态、且愿意推翻把手上周的定案</b> → 选 <b>D 浮标即胶囊</b>：可感知性（新记录浮标弹跳）是其他三版都没有的；代价是定案冲突 + 最贵的手势实现。</li>
+        <li>混合路线也可行：先做 <b>A</b>（或 C）的一期，把「浮标推送」（D 的浮标，不动把手灰条——只做记录落库后的瞬态浮标提示）作为二期小增量单独评估。</li>
+      </ul>
+      <p style="font-size:12.5px;color:var(--doc-fg2);margin-top:10px">无论选哪版，§1 的能力清单建议按「剪贴板（一期）→ 展开卡动作行 / 语音 ▶（一期）→ 截图（二阶段）」的节奏推进；截图单独拉计划（授权流 + 前台服务 + 真机矩阵）。</p>
+    </div>
+  </section>
+</div>
+</body>
+</html>

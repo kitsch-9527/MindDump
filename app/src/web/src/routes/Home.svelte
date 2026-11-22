@@ -11,10 +11,20 @@
   import CapsuleTypePicker from "../components/CapsuleTypePicker.svelte";
   import CapsuleList from "../components/CapsuleList.svelte";
   import SystemHealthBanner from "../components/SystemHealthBanner.svelte";
-  import { navigate } from "../stores/routeStore";
+  import { navigate, routeState } from "../stores/routeStore";
+  import { CAPSULE_TYPES } from "../lib/typeLabels";
 
   let listContainer: HTMLElement;
   let groups: DateGroup[] = [];
+
+  // 原生侧边栏「全部」入口：待办 → #/home?type=ORANGE，最近 → #/home?type=ALL。
+  // 只依赖 $routeState（不读 $typeFilter），避免用户手选筛选后被回路重置。
+  $: {
+    const type = $routeState.params.get("type");
+    if (type && CAPSULE_TYPES.some((t) => t.value === type)) {
+      typeFilter.set(type);
+    }
+  }
 
   // β2：首屏 3 组 + 视口内懒加载（IntersectionObserver）
   let observer: IntersectionObserver | null = null;

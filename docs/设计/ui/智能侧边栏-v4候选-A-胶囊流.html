@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能侧边栏 v4 · 方案 A · 胶囊流</title>
+<style>
+  :root{
+    --md-red:#E5484D; --md-orange:#FF9F0A; --md-yellow:#E6B800; --md-green:#30D158; --md-blue:#0A84FF;
+    --pill-blue:#2168E8; --pill-orange:#C8770A; --pill-green:#1E8E3E; --pill-red:#D5383D; --pill-yellow:#E8B90C;
+    --cap-blue-ink:#0A6CCE; --cap-orange-ink:#B26A00;
+    --brand-wechat:#07C160; --brand-alipay:#1677FF;
+    --doc-bg:#E9EBF0; --doc-fg:#1B1D22; --doc-fg2:#5B6068; --doc-card:#fff; --doc-line:rgba(0,0,0,.09);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--doc-bg);color:var(--doc-fg);font:400 14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 28px 80px}
+  header.doc{padding:48px 0 18px;border-bottom:1px solid var(--doc-line)}
+  h1{font-size:24px;font-weight:800;line-height:1.4}
+  h1 em{font-style:normal;color:var(--cap-blue-ink)}
+  .sub{color:var(--doc-fg2);margin-top:8px;font-size:13px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .meta span{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--doc-card);border:1px solid var(--doc-line);color:var(--doc-fg2)}
+  .meta span b{color:var(--doc-fg)}
+  .meta span.accent{background:rgba(10,132,255,.10);border-color:rgba(10,132,255,.28);color:var(--cap-blue-ink)}
+  section{padding-top:38px}
+  h2{font-size:18px;font-weight:800;margin-bottom:10px;display:flex;gap:10px;align-items:baseline}
+  h2 .no{font-size:12px;font-weight:700;color:var(--cap-blue-ink);letter-spacing:.08em}
+  .card{background:var(--doc-card);border:1px solid var(--doc-line);border-radius:14px;padding:16px 18px;margin-top:14px}
+  table{width:100%;border-collapse:collapse;margin-top:12px;background:var(--doc-card);border:1px solid var(--doc-line);border-radius:12px;overflow:hidden;font-size:13px}
+  th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--doc-line);vertical-align:top}
+  th{font-size:12px;color:var(--doc-fg2);font-weight:600;background:color-mix(in srgb,var(--doc-card) 60%,var(--doc-bg));white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td code{font-size:12px;background:var(--doc-bg);border:1px solid var(--doc-line);padding:1px 6px;border-radius:6px;font-family:ui-monospace,Menlo,monospace}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .tag.keep{background:rgba(48,209,88,.14);color:#1E8F3C}
+  .tag.new{background:rgba(10,132,255,.12);color:var(--cap-blue-ink)}
+  .tag.chg{background:rgba(255,159,10,.16);color:var(--cap-orange-ink)}
+  .tag.cut{background:rgba(229,72,77,.12);color:#C53036}
+  ul.plain{margin:8px 0 0 18px;font-size:13.5px}
+  ul.plain li{margin:5px 0}
+  .nav{display:flex;gap:10px;margin-top:56px;padding-top:16px;border-top:1px solid var(--doc-line);font-size:13px}
+  .nav a{color:var(--cap-blue-ink);text-decoration:none;padding:6px 14px;border:1px solid var(--doc-line);border-radius:999px;background:var(--doc-card)}
+  .nav a:hover{border-color:var(--cap-blue-ink)}
+
+  /* ═══ 原型 ═══ */
+  .stage{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start;margin-top:20px}
+  .ph-col{display:flex;flex-direction:column;gap:12px}
+  .ph-cap{font-size:12.5px;color:var(--doc-fg2);max-width:330px;line-height:1.8}
+  .ph-cap b{color:var(--doc-fg)}
+  .ph-cap i{font-style:normal;color:var(--cap-blue-ink);font-weight:700}
+
+  .phone{width:320px;height:660px;border-radius:38px;position:relative;overflow:hidden;background:#EDEDED;color:#1C1C1E;
+    box-shadow:0 24px 60px rgba(0,0,0,.18),0 0 0 8px #1a1a1e}
+  .homebar{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);width:110px;height:4px;border-radius:999px;background:#555;opacity:.5;z-index:40}
+  .chat{position:absolute;inset:0;padding-top:44px}
+  .cbar{position:absolute;top:0;left:0;right:0;height:42px;background:#EDEDED;display:flex;align-items:center;padding:0 14px;font-size:13px;font-weight:600;border-bottom:1px solid rgba(0,0,0,.05);z-index:1}
+  .brow{display:flex;padding:6px 12px}
+  .brow.me{justify-content:flex-end}
+  .bub{max-width:205px;background:#fff;border-radius:10px;padding:7px 11px;font-size:12px;line-height:1.55;box-shadow:0 1px 1px rgba(0,0,0,.04)}
+  .brow.me .bub{background:#95EC69}
+  .scrim{position:absolute;inset:0;background:rgba(0,0,0,.24);z-index:5}
+  .handle{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:4px;height:76px;border-radius:999px;
+    background:linear-gradient(180deg,#E9EAEC,#C6C9CE);opacity:.5;z-index:6;box-shadow:0 0 4px rgba(0,0,0,.18)}
+
+  .panel{position:absolute;right:10px;top:40px;width:272px;border-radius:22px;z-index:10;padding:12px;
+    background:rgba(250,250,252,.78);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+    box-shadow:0 14px 44px rgba(0,0,0,.20),inset 0 0 0 1px rgba(0,0,0,.10)}
+
+  .tb{display:flex;justify-content:space-between;align-items:center;background:rgba(28,28,30,.82);border-radius:999px;padding:8px 12px}
+  .tbb{width:34px;height:34px;border-radius:50%;border:none;background:none;color:#fff;display:grid;place-items:center;cursor:pointer}
+  .tbb svg{width:17px;height:17px}
+  .tbb.acc{background:var(--md-blue)}
+
+  .meta-row{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+  .mchip{font-size:10.5px;color:#3C3F45;background:rgba(0,0,0,.05);border:1px solid rgba(0,0,0,.08);border-radius:999px;padding:3px 9px;display:inline-flex;align-items:center;gap:5px}
+  .mchip .bdg{background:var(--md-red);color:#fff;font-size:9px;border-radius:999px;padding:0 5px;line-height:14px;font-weight:600}
+  .mchip .dot{width:9px;height:9px;border-radius:3px}
+
+  .sec{display:flex;justify-content:space-between;align-items:baseline;margin-top:13px;font-size:10px;font-weight:600;letter-spacing:.06em;color:#8A8A8E}
+  .sec .more{font-size:10.5px;color:var(--cap-blue-ink);font-weight:500;letter-spacing:0}
+
+  .item{margin-top:8px}
+  .pill{display:flex;align-items:center;gap:9px;border-radius:22px;padding:10px 13px;color:#fff;font-size:12.5px;line-height:1.45;
+    cursor:pointer;position:relative;box-shadow:0 6px 14px rgba(0,0,0,.18)}
+  .pill::after{content:"";position:absolute;left:16px;bottom:-4px;width:10px;height:10px;background:inherit;border-radius:2px;transform:rotate(45deg)}
+  .pill.blue{background:var(--pill-blue)}.pill.orange{background:var(--pill-orange)}.pill.green{background:var(--pill-green)}
+  .pill.red{background:var(--pill-red)}.pill.yellow{background:var(--pill-yellow);color:#4A3B00}
+  .pill .ring{flex:none;width:16px;height:16px;border-radius:5px;border:2px solid rgba(255,255,255,.85);cursor:pointer}
+  .pill .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pill .play{flex:none;margin-left:auto;width:26px;height:26px;border-radius:50%;background:#fff;display:grid;place-items:center}
+  .pill .play svg{width:11px;height:11px;fill:#1C1C1E}
+  .pill.done{opacity:.55}
+  .pill.done .txt{text-decoration:line-through}
+  .pill.done .ring{background:#fff;border-color:#fff}
+
+  .xcard{border-radius:18px;padding:12px 13px;color:#fff;box-shadow:0 8px 18px rgba(0,0,0,.20);cursor:default}
+  .xcard.blue{background:var(--pill-blue)}.xcard.orange{background:var(--pill-orange)}
+  .xhead{display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:.88;cursor:pointer}
+  .xhead svg{width:14px;height:14px}
+  .xtext{margin-top:8px;font-size:13px;line-height:1.6}
+  .xtext u{text-underline-offset:3px}
+  .xact{display:flex;justify-content:space-around;border-top:1px solid rgba(255,255,255,.35);margin-top:11px;padding-top:7px}
+  .xact button{background:none;border:none;color:#fff;width:36px;height:28px;display:grid;place-items:center;cursor:pointer;border-radius:8px}
+  .xact button:hover{background:rgba(255,255,255,.16)}
+  .xact svg{width:16px;height:16px}
+
+  .toast{position:absolute;left:50%;bottom:54px;transform:translateX(-50%) translateY(8px);background:rgba(24,24,26,.92);
+    color:#fff;font-size:12px;padding:9px 16px;border-radius:999px;z-index:30;opacity:0;transition:.24s;white-space:nowrap;
+    box-shadow:0 8px 24px rgba(0,0,0,.30)}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  .mk{position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;color:var(--cap-blue-ink);
+    font:700 10px/18px -apple-system,sans-serif;text-align:center;box-shadow:0 0 0 2px rgba(10,132,255,.35);z-index:20}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="doc">
+    <h1>智能侧边栏 v4 · 方案 A <em>「胶囊流」</em>—— 侧栏就是迷你随手记</h1>
+    <p class="sub">把手不动（v3 终态纯触发灰白条），面板重写为「工具行 + 最近胶囊流」：参考产品「声物记」悬浮窗的体验整体搬进 300dp 玻璃面板——五色实色药丸、原位展开卡、动作行、语音 ▶、剪贴板一键落笔记。</p>
+    <div class="meta">
+      <span class="accent">状态：候选（待挑选）</span>
+      <span>日期 <b>2026-11-27</b></span>
+      <span>参考 <b>声物记·悬浮窗随手记（sspai/86600）</b></span>
+      <span>预估成本 <b>≈5 人日</b>（截屏另计，见 §4）</span>
+      <span>把手 <b>不动</b></span>
+    </div>
+  </header>
+
+  <section id="proto">
+    <h2><span class="no">§0</span>原型（可点：药丸展开 / 勾选框勾掉 / 剪贴板·截图 toast）</h2>
+    <div class="stage">
+      <div class="ph-col">
+        <div class="phone" id="ph">
+          <div class="chat">
+            <div class="cbar">‹ 老同学</div>
+            <div class="brow me"><div class="bub">在吗</div></div>
+            <div class="brow"><div class="bub">周六下午三点，老地方见。地铁 2 号线 B 口上来那家咖啡店</div></div>
+            <div class="brow me"><div class="bub">行，相机我带上</div></div>
+            <div class="brow"><div class="bub">预报说晴，那就周六</div></div>
+            <div class="brow me"><div class="bub">几点见</div></div>
+          </div>
+          <div class="scrim"></div>
+          <div class="handle"></div>
+
+          <div class="panel">
+            <div class="tb">
+              <button class="tbb acc" title="写一条 → #/capture">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+              <button class="tbb" data-clip title="剪贴板最新文字 → 落一条笔记">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6v3H9z"/><path d="M9 5H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1"/></svg>
+              </button>
+              <button class="tbb" data-shot title="截屏 → 存为最新胶囊附件">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.6"/><path d="M9 6l1.2-2h3.6L15 6"/></svg>
+              </button>
+              <button class="tbb" title="按住说话 → hold-to-talk 宿主">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+              </button>
+            </div>
+
+            <div class="meta-row">
+              <span class="mchip">中转站 <i class="bdg">3</i></span>
+              <span class="mchip">回收站</span>
+              <span class="mchip"><i class="dot" style="background:var(--brand-wechat)"></i>微信</span>
+              <span class="mchip"><i class="dot" style="background:var(--brand-alipay)"></i>支付宝</span>
+            </div>
+
+            <div class="sec">最近闪念 · 今日 5 <span class="more">全部 ›</span></div>
+
+            <!-- 待办药丸（可勾掉/可展开） -->
+            <div class="item">
+              <div class="pill orange"><span class="ring"></span><span class="txt">周六早上去医院，记得带身份证跟医保卡</span></div>
+              <div class="xcard orange" hidden>
+                <div class="xhead"><span>11月27日 · 14:47 · 进度 2/5</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg></div>
+                <div class="xtext">周六早上去医院，记得带身份证跟医保卡。</div>
+                <div class="xact">
+                  <button title="打开"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg></button>
+                  <button title="闹钟"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2.2 2.2M5 4L7.5 6M19 4l-2.5 2"/></svg></button>
+                  <button title="复制"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>
+                  <button title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 笔记药丸（默认展开态示意） -->
+            <div class="item">
+              <div class="pill blue" hidden><span class="txt">这篇讲得挺清楚：sspai.com/post/86600，周末再细看一遍</span></div>
+              <div class="xcard blue">
+                <div class="xhead"><span>11月27日 · 14:47</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg></div>
+                <div class="xtext">这篇讲得挺清楚：<u>sspai.com/post/86600</u><br>周末有空再细看一遍</div>
+                <div class="xact">
+                  <button title="打开"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg></button>
+                  <button title="闹钟"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2.2 2.2M5 4L7.5 6M19 4l-2.5 2"/></svg></button>
+                  <button title="复制全文"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>
+                  <button title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="item"><div class="pill yellow"><span class="txt">想给阳台加一盏暖光落地灯</span></div></div>
+            <div class="item"><div class="pill green"><span class="txt">会议纪要：下周三前交初稿</span></div></div>
+            <div class="item">
+              <div class="pill blue"><span class="txt">周五晚上8点要去和老师复诊，带病历本</span>
+                <span class="play"><svg viewBox="0 0 24 24"><path d="M8 5.5l11 6.5-11 6.5z"/></svg></span></div>
+            </div>
+            <div class="item"><div class="pill red"><span class="txt">明天下午3点前交房租</span></div></div>
+          </div>
+
+          <div class="toast" id="toast">✓ 已存为随手记</div>
+          <div class="homebar"></div>
+
+          <span class="mk" style="right:120px;top:64px">1</span>
+          <span class="mk" style="right:118px;top:158px">2</span>
+          <span class="mk" style="right:118px;top:206px">3</span>
+          <span class="mk" style="right:118px;top:322px">4</span>
+          <span class="mk" style="right:244px;top:250px">5</span>
+          <span class="mk" style="left:100px;bottom:100px">6</span>
+        </div>
+        <p class="ph-cap">
+          <i>① 工具行</i>：深玻璃胶囊，写 / 剪贴板 / 截图 / 按住说话——对应参考图 2 的工具条位。
+          <i>② 中转站/品牌压缩行</i>：降为小 chip，不占一层。
+          <i>③ 胶囊流</i>：最近 8 条全类型五色药丸（待办带勾选框、语音带 ▶），对标参考图 3。
+          <i>④ 原位展开卡</i>：日期头 + 全文 + 动作行（打开/闹钟/复制/删除），对标参考图 1/3 的蓝色卡。
+          <i>⑤ 勾掉闭环</i>：勾选框 → 划线 → SNACK 撤销（v3 保留）。
+          <i>⑥ 统一 toast</i>：「✓ 已存为随手记」（参考图 2）。
+        </p>
+      </div>
+
+      <div class="ph-col">
+        <div class="ph-cap"><b>交互要点</b><br>
+          · 右滑 / 轻点把手 → 面板滑入（几何与 v3 一致：300dp、四边留白、垂直对齐把手）<br>
+          · <b>剪贴板</b>：点一下 → 读最新文字 → 落一条笔记 → toast → 面板自动收起（一击即走）<br>
+          · <b>截图</b>：首次引导 MediaProjection 授权 → 截当前屏 → 存为最新胶囊附件（参考图 1 的「长按复制」语义前置为独立按钮）<br>
+          · <b>药丸</b>：点 = 原位展开卡；展开卡动作行 = 打开 / 闹钟 / 复制全文 / 删除<br>
+          · <b>勾选框</b>：勾掉 → 落库即真 + 撤销窗，v3 的 W1–W5 语义原样保留<br>
+          · 面板底部出界 → 内部滚动；上限 8 条 +「全部 ›」
+        </div>
+        <div class="card" style="max-width:330px">
+          <b style="font-size:13px">一图流</b>
+          <ul class="plain" style="font-size:12.5px">
+            <li>把手（不动）→ 滑出 → <b>工具行 4 钮</b>（写/剪/截/说）</li>
+            <li>往下半屏 = <b>最近胶囊流</b>（五色实色药丸）</li>
+            <li>点药丸 = <b>展开卡</b>（可勾/可播/可复制/可删）</li>
+            <li>一键动作完 = <b>toast + 自动收起</b></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="spec">
+    <h2><span class="no">§1</span>功能设计</h2>
+    <table>
+      <tr><th>手势 / 控件</th><th>行为</th><th>反馈</th><th>数据链路</th></tr>
+      <tr><td>把手 轻点 / 右滑</td><td>面板滑入（不变）</td><td>轻震 20ms</td><td>沿用 v2/v3 几何与手势机</td></tr>
+      <tr><td>工具行 · 写一条</td><td>关面板 → 跳 <code>#/capture</code></td><td>—</td><td>现有 intent 链路（source=sidebar）</td></tr>
+      <tr><td>工具行 · 剪贴板 <span class="tag new">新</span></td><td>读剪贴板最新文字 → 直接落一条 BLUE 笔记 → 面板收起</td><td>toast「已存为随手记」+ 轻震</td><td>service 写路径新增 <code>CapsuleRepository.insert</code>；Android 10+ 剪贴板读取限制需真机定案（见 §4）</td></tr>
+      <tr><td>工具行 · 截图 <span class="tag new">新·二阶段</span></td><td>首次弹 MediaProjection 授权 → 截当前屏 → 存为最新胶囊附件</td><td>toast「截图已保存为附件」</td><td>复用现有媒体附件存储；Android 14+ 需 mediaProjection 前台服务类型</td></tr>
+      <tr><td>工具行 · 按住说话</td><td>关面板 → hold-to-talk 宿主（不变）</td><td>—</td><td>58c25db4 链路</td></tr>
+      <tr><td>药丸 · 点按</td><td>原位展开卡：日期头 / 全文 / 进度 / 动作行</td><td>240ms decelerate 过渡</td><td>feed 需带 <code>updatedAt</code>/全文（v3 展开卡只读全文的扩展）</td></tr>
+      <tr><td>展开卡 · 动作行 <span class="tag new">扩充</span></td><td>打开（跳编辑器）/ 闹钟（提取时间设提醒）/ 复制全文 / 删除（进回收站）</td><td>toast「已复制 / 已删除」</td><td>闹钟与删除走现有桥接能力；复制需 service 写剪贴板（焦点窗口内可行）</td></tr>
+      <tr><td>药丸 · ▶ <span class="tag new">落地</span></td><td>播放语音产物（v3 预留字段转正）</td><td>播放态波纹</td><td>语音判定字段按 23 号 §12.6 核对后启用</td></tr>
+      <tr><td>勾选框</td><td>勾掉闭环（划线 → SNACK 撤销 5s → 坍缩离场）</td><td>触觉 8ms</td><td>W1–W5 语义不变</td></tr>
+      <tr><td>压缩行 chip</td><td>中转站(角标) / 回收站 / 微信 / 支付宝</td><td>未安装置灰 + Toast</td><td>ExternalActions 零改动</td></tr>
+    </table>
+  </section>
+
+  <section id="visual">
+    <h2><span class="no">§2</span>样式规格</h2>
+    <table>
+      <tr><th>项</th><th>值</th></tr>
+      <tr><td>面板</td><td>宽 300dp（mockup 272px）、圆角 22、玻璃 <code>glassAlpha</code>、窗后模糊 API31+；四边留白、垂直对齐把手（全沿用 v3）</td></tr>
+      <tr><td>工具行</td><td>深玻璃胶囊 <code>rgba(28,28,30,.82)</code>；4 枚 44dp 圆钮白 glyph；「写一条」为蓝底实钮（accent）</td></tr>
+      <tr><td>药丸</td><td>固定实色五色 <code>--pill-*</code>（不随主题）；白字（黄底深字 <code>#4A3B00</code>）；圆角 22；左下话泡小尾；同色投影 <code>0 6dp 14dp</code>；单行省略；高 ≥44dp</td></tr>
+      <tr><td>勾选框</td><td>16dp 圆角方（5dp 半径）白描边 2dp；勾掉 = 白底 + 划线 + 透明 .55</td></tr>
+      <tr><td>展开卡</td><td>同类型实色；圆角 18；日期头 11dp 白 88%；动作行图标 16dp 白、命中 36dp、hover 白 16%</td></tr>
+      <tr><td>toast</td><td>深色药丸 <code>rgba(24,24,26,.92)</code>、白字 12dp、底部 54dp 居中、240ms 浮入</td></tr>
+      <tr><td>动效</td><td>展开 240ms <code>decelerate</code>；toast 240ms；尊重系统动画缩放与 reduced-motion</td></tr>
+    </table>
+  </section>
+
+  <section id="diff">
+    <h2><span class="no">§3</span>与 v3（现状）的差异</h2>
+    <table>
+      <tr><th>项</th><th>变化</th></tr>
+      <tr><td>把手与几何 <span class="tag keep">keep</span></td><td>v3 §12.10 终态一字不动：纯灰白条、无坞、无拖动、三设置项</td></tr>
+      <tr><td>勾掉闭环 / 跳转矩阵 <span class="tag keep">keep</span></td><td>W1–W5、锁屏拦截、音量键优先、品牌四入口全保留</td></tr>
+      <tr><td>面板内容 <span class="tag chg">chg</span></td><td>三层（快捷入口→录入→待办）→ 两层（工具行 + 胶囊流）；品牌行由独立层降为 chip 行</td></tr>
+      <tr><td>胶囊流 <span class="tag new">new</span></td><td>feed 从「全部 todo 行」扩为「最近 8 条全类型胶囊」——五色语义直接展示（待办 ORANGE / 笔记 BLUE / 灵感 YELLOW / 会议 GREEN / 重要 RED）</td></tr>
+      <tr><td>剪贴板 / 截图 / 动作行 / 语音▶ / toast <span class="tag new">new</span></td><td>参考图四项新能力 + 一键动作统一反馈规范</td></tr>
+      <tr><td>待办聚合「今日 N/M」 <span class="tag chg">chg</span></td><td>由区头移入「全部 ›」行尾或展开卡进度 chip（区头改为「最近闪念 · 今日 N 条」）</td></tr>
+    </table>
+  </section>
+
+  <section id="cost">
+    <h2><span class="no">§4</span>数据与实现成本</h2>
+    <ul class="plain">
+      <li><b>feed 扩展（≈1d）</b>：新查询「最近胶囊 JOIN 首行内容 + 类型 + 语音标记」，排序 updatedAt DESC；todo 行的勾掉闭环复用现有 DAO。</li>
+      <li><b>面板重排（≈1.5d）</b>：SidebarPanelContent 再重组；药丸组件复用 v3 的 TodoPill，去勾选框即为通用药丸。</li>
+      <li><b>剪贴板写路径（≈1d + 风险项）</b>：service 进程创建胶囊（同进程 Room 直写）；<b>Android 10+ 剪贴板读取限制</b>——面板窗口可聚焦使本进程成为焦点应用时大概率可直读，需真机定案；不可直读的降级链路 = 跳输入泡并提示粘贴。</li>
+      <li><b>展开卡动作行（≈1d）</b>：复制/删除/闹钟走现有桥与 ExternalActions 同层能力。</li>
+      <li><b>截图（≈2.5d，建议二阶段）</b>：MediaProjection 授权流 + 前台服务（Android 14+ 类型声明）+ 附件落库；首期可先做「截屏后进编辑器附加」简化版。</li>
+      <li><b>合计 ≈5 人日</b>（不含截图二阶段）；零 schema 变更（附件复用现有媒体表）、零 Manifest 变更（截图二阶段才需要服务声明）。</li>
+    </ul>
+  </section>
+
+  <section id="pros">
+    <h2><span class="no">§5</span>优缺点</h2>
+    <div class="card">
+      <b>优</b>
+      <ul class="plain">
+        <li>与参考产品悬浮窗体验<b>完全同构</b>——「侧栏 = 随手记的影子」，任何 app 上都能看 / 勾 / 播 / 复制最近记录；</li>
+        <li>剪贴板一键落笔记是参考图 2 的招牌场景，且是「任何 app 上存文字」的最短路径；</li>
+        <li>v3 已做的药丸 / 勾掉 / 展开全部复用，增量集中在 feed 与新动作。</li>
+      </ul>
+      <b style="display:block;margin-top:10px">缺</b>
+      <ul class="plain">
+        <li>面板信息最密（工具行 + chip 行 + 6–8 药丸），玻璃卡内滚动；</li>
+        <li>剪贴板直读有系统限制风险，可能被迫走降级链路；</li>
+        <li>「快捷入口置顶」的 v3 结构被打破，支付入口降级为 chip（高频用户少一层直达）。</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="nav">
+    <a href="智能侧边栏-v4候选-总览.html">← 返回总览对比</a>
+    <a href="智能侧边栏-v4候选-B-快捷工具条.html">下一版：方案 B · 快捷工具条 →</a>
+  </div>
+</div>
+
+<script>
+  const toastEl = document.getElementById('toast');
+  function toast(msg){ toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastEl._h); toastEl._h = setTimeout(()=>toastEl.classList.remove('on'), 2200); }
+  document.querySelectorAll('[data-clip]').forEach(b=>b.addEventListener('click',()=>toast('✓ 已存为随手记（剪贴板 → 笔记）')));
+  document.querySelectorAll('[data-shot]').forEach(b=>b.addEventListener('click',()=>toast('📷 截屏已存为附件（示意 · 需授权）')));
+  document.querySelectorAll('#ph .item').forEach(it=>{
+    const p = it.querySelector('.pill'), c = it.querySelector('.xcard');
+    if(!p || !c) return;
+    p.addEventListener('click', e=>{ if(e.target.closest('.ring')) return; p.hidden = true; c.hidden = false; });
+    c.querySelector('.xhead').addEventListener('click', ()=>{ c.hidden = true; p.hidden = false; });
+  });
+  document.querySelectorAll('#ph .ring').forEach(r=>r.addEventListener('click', e=>{
+    e.stopPropagation(); r.closest('.pill').classList.toggle('done');
+    if(r.closest('.pill').classList.contains('done')) toast('已勾掉 · 撤销 5s');
+  }));
+</script>
+</body>
+</html>

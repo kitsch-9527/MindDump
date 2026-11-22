@@ -7,6 +7,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.minddump.core.data.CapsuleRepository
 import com.minddump.core.data.DbTransactionRunner
 import com.minddump.core.data.ReminderRepository
+import com.minddump.core.data.SidebarFeedRepository
+import com.minddump.core.data.StagingCountProvider
 import androidx.room.withTransaction
 import com.minddump.core.data.local.CapsuleMediaItemDao
 import com.minddump.core.data.local.FlashCapsuleDao
@@ -74,6 +76,33 @@ object RepositoryModule {
         reminderDao = reminderDao,
         flashCapsuleDao = flashCapsuleDao,
     )
+
+    /**
+     * 智能侧边栏数据通道（23 号 §3/§4.1，P0-1 定案：Hilt 单例，service 进程与 App 共用）。
+     * staging 角标走可降级直查（§3.3）：v24 无 staging 表时 rawQuery 抛错 → null → 无角标；
+     * 22 号落地后本查询自动生效，无需改动。
+     * 24 号：写入接缝接 CapsuleRepository::insertNew（剪贴板一键落笔记 §3.4）。
+     */
+    @Provides
+    @Singleton
+    fun provideSidebarFeedRepository(
+        todoItemDao: TodoItemDao,
+        database: MindDumpDatabase,
+        capsuleRepository: CapsuleRepository,
+    ): SidebarFeedRepository {
+        val stagingCount = StagingCountProvider {
+            database.openHelper.writableDatabase
+                .query("SELECT COUNT(*) FROM staging_items WHERE status = 'INBOX'")
+                .use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+        }
+        return SidebarFeedRepository(
+            todoItemDao = todoItemDao,
+            stagingCountProvider = { stagingCount.get() },
+            insertCapsule = { raw, type, inputMethod, source ->
+                capsuleRepository.insertNew(raw, type, inputMethod, source)
+            },
+        )
+    }
 
     // --- providers merged from DataStoreModule ---
 

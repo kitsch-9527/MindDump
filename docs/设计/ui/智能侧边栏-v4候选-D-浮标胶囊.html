@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能侧边栏 v4 · 方案 D · 浮标即胶囊</title>
+<style>
+  :root{
+    --md-orange:#FF9F0A; --md-blue:#0A84FF;
+    --pill-blue:#2168E8; --pill-orange:#C8770A; --pill-yellow:#E8B90C;
+    --cap-blue-ink:#0A6CCE;
+    --doc-bg:#E9EBF0; --doc-fg:#1B1D22; --doc-fg2:#5B6068; --doc-card:#fff; --doc-line:rgba(0,0,0,.09);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--doc-bg);color:var(--doc-fg);font:400 14px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 28px 80px}
+  header.doc{padding:48px 0 18px;border-bottom:1px solid var(--doc-line)}
+  h1{font-size:24px;font-weight:800;line-height:1.4}
+  h1 em{font-style:normal;color:var(--cap-blue-ink)}
+  .sub{color:var(--doc-fg2);margin-top:8px;font-size:13px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .meta span{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--doc-card);border:1px solid var(--doc-line);color:var(--doc-fg2)}
+  .meta span b{color:var(--doc-fg)}
+  .meta span.accent{background:rgba(10,132,255,.10);border-color:rgba(10,132,255,.28);color:var(--cap-blue-ink)}
+  .meta span.warn{background:rgba(229,72,77,.10);border-color:rgba(229,72,77,.30);color:#C53036}
+  section{padding-top:38px}
+  h2{font-size:18px;font-weight:800;margin-bottom:10px;display:flex;gap:10px;align-items:baseline}
+  h2 .no{font-size:12px;font-weight:700;color:var(--cap-blue-ink);letter-spacing:.08em}
+  .card{background:var(--doc-card);border:1px solid var(--doc-line);border-radius:14px;padding:16px 18px;margin-top:14px}
+  .card.warn{background:rgba(229,72,77,.05);border-color:rgba(229,72,77,.30)}
+  table{width:100%;border-collapse:collapse;margin-top:12px;background:var(--doc-card);border:1px solid var(--doc-line);border-radius:12px;overflow:hidden;font-size:13px}
+  th,td{text-align:left;padding:8px 14px;border-bottom:1px solid var(--doc-line);vertical-align:top}
+  th{font-size:12px;color:var(--doc-fg2);font-weight:600;background:color-mix(in srgb,var(--doc-card) 60%,var(--doc-bg));white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td code{font-size:12px;background:var(--doc-bg);border:1px solid var(--doc-line);padding:1px 6px;border-radius:6px;font-family:ui-monospace,Menlo,monospace}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .tag.new{background:rgba(10,132,255,.12);color:var(--cap-blue-ink)}
+  .tag.chg{background:rgba(255,159,10,.16);color:#B26A00}
+  ul.plain{margin:8px 0 0 18px;font-size:13.5px}
+  ul.plain li{margin:5px 0}
+  .nav{display:flex;gap:10px;margin-top:56px;padding-top:16px;border-top:1px solid var(--doc-line);font-size:13px}
+  .nav a{color:var(--cap-blue-ink);text-decoration:none;padding:6px 14px;border:1px solid var(--doc-line);border-radius:999px;background:var(--doc-card)}
+  .nav a:hover{border-color:var(--cap-blue-ink)}
+
+  /* ═══ 原型 ═══ */
+  .stage{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start;margin-top:20px}
+  .ph-col{display:flex;flex-direction:column;gap:12px}
+  .ph-cap{font-size:12.5px;color:var(--doc-fg2);max-width:330px;line-height:1.8}
+  .ph-cap b{color:var(--doc-fg)}
+  .ph-cap i{font-style:normal;color:var(--cap-blue-ink);font-weight:700}
+
+  .phone{width:320px;height:660px;border-radius:38px;position:relative;overflow:hidden;background:#EDEDED;color:#1C1C1E;
+    box-shadow:0 24px 60px rgba(0,0,0,.18),0 0 0 8px #1a1a1e}
+  .homebar{position:absolute;bottom:7px;left:50%;transform:translateX(-50%);width:110px;height:4px;border-radius:999px;background:rgba(255,255,255,.6);opacity:.6;z-index:40}
+  .homebar.dark{background:#555}
+  .chat{position:absolute;inset:0;padding-top:44px}
+  .cbar{position:absolute;top:0;left:0;right:0;height:42px;background:#EDEDED;display:flex;align-items:center;padding:0 14px;font-size:13px;font-weight:600;border-bottom:1px solid rgba(0,0,0,.05);z-index:1}
+  .brow{display:flex;padding:6px 12px}
+  .brow.me{justify-content:flex-end}
+  .bub{max-width:205px;background:#fff;border-radius:10px;padding:7px 11px;font-size:12px;line-height:1.55;box-shadow:0 1px 1px rgba(0,0,0,.04)}
+  .brow.me .bub{background:#95EC69}
+  .scrim{position:absolute;inset:0;background:rgba(0,0,0,.24);z-index:5}
+
+  /* 壁纸（待机态） */
+  .wall{position:absolute;inset:0;background:linear-gradient(180deg,#6E93B8 0%,#48688C 42%,#22405E 78%,#142C44 100%)}
+  .wall::before{content:"";position:absolute;left:-40px;top:90px;width:240px;height:240px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, rgba(255,255,255,.22), transparent 60%)}
+  .wall::after{content:"";position:absolute;right:-60px;bottom:40px;width:280px;height:280px;border-radius:50%;
+    background:radial-gradient(circle at 60% 40%, rgba(10,20,35,.35), transparent 65%)}
+  .dock{position:absolute;bottom:44px;left:0;right:0;display:flex;justify-content:center;gap:26px}
+  .dock i{width:44px;height:44px;border-radius:13px;background:rgba(255,255,255,.28);backdrop-filter:blur(4px)}
+
+  /* 把手 + 类型浮标 */
+  .handle{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:4px;height:76px;border-radius:999px;
+    background:linear-gradient(180deg,#E9EAEC,#C6C9CE);opacity:.5;z-index:6;box-shadow:0 0 4px rgba(0,0,0,.18)}
+  .float-mini{position:absolute;right:2px;top:calc(50% - 38px - 10px);width:4px;height:18px;border-radius:999px;z-index:6}
+  .float-mini.orange{background:var(--pill-orange);box-shadow:0 0 6px rgba(200,119,10,.55)}
+  .float-mini.hint{animation:none}
+
+  /* 卡片簇 */
+  .cluster{position:absolute;right:12px;top:110px;width:258px;z-index:10}
+  .stack{position:relative}
+  .c-back{position:absolute;left:0;right:0;height:44px;border-radius:18px;box-shadow:0 8px 18px rgba(0,0,0,.20)}
+  .c-back.b1{bottom:-13px;transform:scale(.97);background:var(--pill-orange)}
+  .c-back.b2{bottom:-26px;transform:scale(.94);background:var(--pill-yellow)}
+  .xcard{position:relative;border-radius:18px;padding:12px 13px;color:#fff;box-shadow:0 10px 22px rgba(0,0,0,.28);background:var(--pill-blue)}
+  .xhead{display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:.88}
+  .xhead svg{width:14px;height:14px}
+  .xtext{margin-top:8px;font-size:13px;line-height:1.6}
+  .xtext u{text-underline-offset:3px}
+  .xact{display:flex;justify-content:space-around;border-top:1px solid rgba(255,255,255,.35);margin-top:11px;padding-top:7px}
+  .xact button{background:none;border:none;color:#fff;width:36px;height:28px;display:grid;place-items:center;cursor:pointer;border-radius:8px}
+  .xact button:hover{background:rgba(255,255,255,.16)}
+  .xact svg{width:16px;height:16px}
+
+  .tb{display:flex;justify-content:space-between;align-items:center;background:rgba(28,28,30,.82);border-radius:999px;padding:8px 12px;margin-top:18px;
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .tbb{width:34px;height:34px;border-radius:50%;border:none;background:none;color:#fff;display:grid;place-items:center;cursor:pointer}
+  .tbb svg{width:17px;height:17px}
+  .tbb.acc{background:var(--md-blue)}
+
+  .toast{position:absolute;left:50%;bottom:54px;transform:translateX(-50%) translateY(8px);background:rgba(24,24,26,.92);
+    color:#fff;font-size:12px;padding:9px 16px;border-radius:999px;z-index:30;opacity:0;transition:.24s;white-space:nowrap;
+    box-shadow:0 8px 24px rgba(0,0,0,.30)}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  .mk{position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;color:var(--cap-blue-ink);
+    font:700 10px/18px -apple-system,sans-serif;text-align:center;box-shadow:0 0 0 2px rgba(10,132,255,.35);z-index:20}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="doc">
+    <h1>智能侧边栏 v4 · 方案 D <em>「浮标即胶囊」</em>—— 把手即状态，滑出即卡片簇</h1>
+    <p class="sub">最激进的一版：把手不再只是灰条——上方常驻一枚「最新胶囊类型色」浮标；滑出后不是大面板，而是<b>最新 3 条胶囊的叠卡簇</b>（顶层可直接操作）+ 一行四钮工具条。占屏最小、新记录可感知，「智能」感最强。</p>
+    <div class="meta">
+      <span class="accent">状态：候选（待挑选）</span>
+      <span>日期 <b>2026-11-27</b></span>
+      <span>参考 <b>声物记悬浮窗（图 3）+ 系统浮标形态</b></span>
+      <span>预估成本 <b>≈6 人日</b>（截屏另计）</span>
+      <span class="warn">⚠ 与 23 号 §12.10 把手定案冲突</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="card warn">
+      <b>选这版前必须知道的一件事</b>
+      <p style="margin-top:6px;font-size:13px">23 号 §12.10 刚定案「把手 = 纯触发入口，仅灰白条、不随内容变化」（多轮用户定案链 ①–⑤）。本方案<b>直接推翻该定案</b>：把手再次与内容耦合（显示类型色浮标）。若选 D，需明确撤销 §12.10 的 ②「把手只是触发入口」与 ①「位置形态固定不受内容影响」两条；设置项需相应增加「浮标显示：关 / 最新一条类型色」。</p>
+    </div>
+  </section>
+
+  <section id="proto">
+    <h2><span class="no">§0</span>原型（左：待机浮标 · 右：滑出卡片簇）</h2>
+    <div class="stage">
+      <div class="ph-col">
+        <div class="phone">
+          <div class="wall"></div>
+          <div class="dock"><i></i><i></i><i></i><i></i></div>
+          <div class="handle"></div>
+          <div class="float-mini orange"></div>
+          <div class="homebar"></div>
+          <span class="mk" style="right:26px;top:250px">1</span>
+          <span class="mk" style="right:26px;top:288px">2</span>
+        </div>
+        <p class="ph-cap"><b>待机态</b>：<i>① 灰白把手</i>（v3 终态不动）<i>② 类型色浮标</i>——最新一条胶囊的类型色（示例：橙 = 待办）；新记录落库时浮标<b>弹跳一次</b>（scale 1→1.4→1 + 轻震）。桌面 / 任何 app 上常驻可感知。</p>
+      </div>
+
+      <div class="ph-col">
+        <div class="phone">
+          <div class="chat">
+            <div class="cbar">‹ 老同学</div>
+            <div class="brow"><div class="bub">周六下午三点，老地方见。地铁 2 号线 B 口上来那家咖啡店</div></div>
+            <div class="brow me"><div class="bub">行，相机我带上</div></div>
+            <div class="brow"><div class="bub">预报说晴，那就周六</div></div>
+            <div class="brow me"><div class="bub">几点见</div></div>
+            <div class="brow"><div class="bub">老地方的咖啡店换了菜单，抹茶拿铁还不错</div></div>
+          </div>
+          <div class="scrim"></div>
+
+          <div class="cluster">
+            <div class="stack">
+              <div class="c-back b2"></div>
+              <div class="c-back b1"></div>
+              <div class="xcard">
+              <div class="xhead"><span>11月27日 · 14:47</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 14l6-6 6 6"/></svg></div>
+              <div class="xtext">这篇讲得挺清楚：<u>sspai.com/post/86600</u><br>周末有空再细看一遍</div>
+              <div class="xact">
+                <button title="打开"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5h5v5M19 5l-8 8"/><path d="M9 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-3"/></svg></button>
+                <button title="闹钟"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2.2 2.2M5 4L7.5 6M19 4l-2.5 2"/></svg></button>
+                <button title="复制全文"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="11" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button>
+                <button title="删除"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13"/></svg></button>
+              </div>
+            </div>
+            </div>
+            <div class="tb">
+              <button class="tbb acc" title="写一条 → #/capture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button class="tbb" data-clip title="剪贴板 → 落一条笔记"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6v3H9z"/><path d="M9 5H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1"/></svg></button>
+              <button class="tbb" data-shot title="截屏 → 存为附件"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.6"/><path d="M9 6l1.2-2h3.6L15 6"/></svg></button>
+              <button class="tbb" title="按住说话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+            </div>
+          </div>
+
+          <div class="toast" id="toast">✓ 已存为随手记</div>
+          <div class="homebar dark"></div>
+          <span class="mk" style="right:22px;top:170px">3</span>
+          <span class="mk" style="right:22px;top:256px">4</span>
+          <span class="mk" style="right:214px;top:352px">5</span>
+        </div>
+        <p class="ph-cap"><b>滑出态</b>：<i>③ 叠卡簇</i>——最新 3 条错位叠放（间距 16dp，只露上缘，色彩即类型）；<i>④ 顶层展开卡</i>——日期头 + 全文 + 动作行（打开/闹钟/复制/删除），待办卡带勾选框、语音卡带 ▶；<i>⑤ 簇底工具行</i>——写 / 剪贴板 / 截图 / 说话。点 scrim 或上滑卡片 = 收起回把手。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="spec">
+    <h2><span class="no">§1</span>功能设计</h2>
+    <table>
+      <tr><th>手势 / 控件</th><th>行为</th><th>反馈</th><th>数据链路</th></tr>
+      <tr><td>浮标（常驻）<span class="tag new">新</span></td><td>显示最新胶囊类型色；feed 变化即更新；新落笔弹跳一次</td><td>弹跳 + 轻震 8ms</td><td>feed collect 常驻（23 号 §12.7 已是常驻，直接复用）</td></tr>
+      <tr><td>把手 轻点 / 右滑</td><td>不出大面板，出<b>卡片簇</b>（宽 ≈280dp，右缘对齐把手）</td><td>轻震 20ms</td><td>新窗口形态：无 scrim 面板 → 轻量簇 + 半屏 scrim</td></tr>
+      <tr><td>顶层卡</td><td>展开态可操作：勾选框（待办）/ ▶（语音）/ 动作行（打开·闹钟·复制·删除）</td><td>同 A 方案</td><td>同 A 方案</td></tr>
+      <tr><td>叠卡切换</td><td>上滑顶层卡 → 该卡收进簇、下一张浮起（或：左右轻扫切换）</td><td>跟手位移</td><td>feed 取 3 条（现有查询限 3）</td></tr>
+      <tr><td>簇底工具行</td><td>写（跳 capture）/ 剪贴板（落笔记 + toast + 收起）/ 截图（二阶段）/ 按住说话</td><td>toast</td><td>同 A 方案</td></tr>
+      <tr><td>收起</td><td>点 scrim / 上滑空白 / 返回键 → 回把手</td><td>—</td><td>onKeyEvent 复用</td></tr>
+      <tr><td>设置</td><td>新增「浮标显示：关 / 类型色」；显示模式 / 大小 / 透明度三设置项沿用</td><td>—</td><td>handleDisplayMode 扩展或新字段（唯一一处设置项变更）</td></tr>
+    </table>
+    <p style="font-size:12.5px;color:var(--doc-fg2);margin-top:10px">注：中转站 / 回收站 / 微信 / 支付宝入口在本方案中没有位置——收起状态下放不下；可选落法：顶层卡动作行尾部追加「更多 ›」跳 App 首页（会进一步加簇）。</p>
+  </section>
+
+  <section id="visual">
+    <h2><span class="no">§2</span>样式规格</h2>
+    <table>
+      <tr><th>项</th><th>值</th></tr>
+      <tr><td>浮标</td><td>4×18dp、圆角 999、类型实色 <code>--pill-*</code>、微光晕投影；位于把手上方 10dp（同列对齐）；弹跳 320ms <code>decelerate</code></td></tr>
+      <tr><td>卡片簇</td><td>宽 280dp（mockup 258px）；顶层卡圆角 18、实色 <code>--pill-*</code>；第二 / 三张同色系错位下移 16/32dp、只露 8dp 上缘；整簇投影 22dp</td></tr>
+      <tr><td>工具行</td><td>深玻璃胶囊 44dp 钮 ×4；「写」蓝底实钮</td></tr>
+      <tr><td>动作行</td><td>同 A 方案（白 glyph、36dp 命中）</td></tr>
+      <tr><td>动效</td><td>滑出：簇自把手侧弹性展开（320ms）；叠卡切换：跟手 + 松手 settle；reduced-motion 全归零</td></tr>
+      <tr><td>深色</td><td>浮标 / 卡片为固定实色不随主题（同 v3 药丸定案）；工具行恒深</td></tr>
+    </table>
+  </section>
+
+  <section id="diff">
+    <h2><span class="no">§3</span>与 v3（现状）的差异</h2>
+    <table>
+      <tr><th>项</th><th>变化</th></tr>
+      <tr><td>把手形态 <span class="tag chg">chg·冲突</span></td><td><b>推翻 23 号 §12.10</b>：灰白条上方叠加类型色浮标（内容耦合回归）；窗口几何重新固定（含浮标的 frame）</td></tr>
+      <tr><td>面板 <span class="tag chg">chg</span></td><td>300dp 玻璃面板 → 280dp 卡片簇（无滚动、无区头、无 chip 行）；中转站 / 回收站 / 品牌入口退场（或并入「更多 ›」）</td></tr>
+      <tr><td>待办区 <span class="tag chg">chg</span></td><td>「今日 N/M + 列表」→ 仅顶层一张卡；勾掉闭环保留在卡上</td></tr>
+      <tr><td>剪贴板 / 截图 / 动作行 / toast <span class="tag new">new</span></td><td>同 A 方案</td></tr>
+      <tr><td>浮标推送 <span class="tag new">new</span></td><td>新记录落库（App 内保存、剪贴板落笔、语音产物）→ 浮标变色 + 弹跳——全局唯一「存好了」的被动反馈</td></tr>
+    </table>
+  </section>
+
+  <section id="cost">
+    <h2><span class="no">§4</span>数据与实现成本</h2>
+    <ul class="plain">
+      <li><b>浮标（≈1d）</b>：EdgeHandleView 叠绘 4×18dp 实色条 + 弹跳动效；feed 常驻 collect 已存在，取「最新一条类型色」零新查询。<b>但把手窗口 frame / 热区需重新定案与回归（21 号 §6.2-3 手势项）</b>。</li>
+      <li><b>卡片簇（≈2.5d）</b>：新窗口形态（非既有面板），叠卡布局 + 切换手势 + settle；feed 取 3 条复用。</li>
+      <li><b>顶层卡动作（≈1d）</b>：同 A 方案的展开卡动作行。</li>
+      <li><b>剪贴板写路径（≈1d + 风险项）</b>：同 A/B/C；截图二阶段同前。</li>
+      <li><b>合计 ≈6 人日</b>——高于 A/C，且<b>新增一轮把手回归与设置项变更</b>。</li>
+    </ul>
+  </section>
+
+  <section id="pros">
+    <h2><span class="no">§5</span>优缺点</h2>
+    <div class="card">
+      <b>优</b>
+      <ul class="plain">
+        <li><b>占屏最小</b>：滑出只盖 1/3 屏，收起后只有 4dp 宽——比任何一版都克制；</li>
+        <li><b>新记录可感知</b>：浮标变色 + 弹跳解决了「存完没反馈」的心智缺口（参考产品也只靠 toast）；</li>
+        <li>顶层卡可直接勾 / 播 / 复制，最高频动作一步到位；「智能」感、独特性最强。</li>
+      </ul>
+      <b style="display:block;margin-top:10px">缺</b>
+      <ul class="plain">
+        <li><b>与 23 号 §12.10 定案正面冲突</b>——需要明确推翻「把手与内容无关」这条刚拍板的原则；</li>
+        <li>信息容量最小（3 条），中转站 / 回收站 / 品牌入口没有自然位置；</li>
+        <li>叠卡切换手势实现最贵，且与系统返回手势、ColorOS 原生侧栏并存的混淆风险最高；</li>
+        <li>「列表速览 / 批量勾待办」场景缺失——待办多时体验明显不如 A/C。</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="nav">
+    <a href="智能侧边栏-v4候选-C-双段面板.html">← 方案 C · 双段面板</a>
+    <a href="智能侧边栏-v4候选-总览.html">返回总览对比</a>
+  </div>
+</div>
+
+<script>
+  const toastEl = document.getElementById('toast');
+  function toast(msg){ toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastEl._h); toastEl._h = setTimeout(()=>toastEl.classList.remove('on'), 2200); }
+  document.querySelectorAll('[data-clip]').forEach(b=>b.addEventListener('click',()=>toast('✓ 已存为随手记（剪贴板 → 笔记）')));
+  document.querySelectorAll('[data-shot]').forEach(b=>b.addEventListener('click',()=>toast('📷 截屏已存为附件（示意 · 需授权）')));
+</script>
+</body>
+</html>

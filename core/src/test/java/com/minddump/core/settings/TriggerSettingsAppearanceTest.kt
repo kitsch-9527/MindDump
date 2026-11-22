@@ -95,4 +95,57 @@ class TriggerSettingsAppearanceTest {
         assertEquals(DEFAULT_THEME, s.theme)
         assertEquals(DEFAULT_CAPSULE_TYPE, s.defaultCapsuleType)
     }
+
+
+    // ── 把手外观设置（23 号 §12.10：参考 ColorOS 浮标设置——显示模式/大小/透明度）──
+
+    @Test
+    fun `handle display mode default is always`() {
+        assertEquals("always", DEFAULT_HANDLE_DISPLAY_MODE)
+        assertEquals("always", TriggerSettings().handleDisplayMode)
+    }
+
+    @Test
+    fun `handle display mode passes legal values`() {
+        assertEquals("always", coerceHandleDisplayMode("always"))
+        assertEquals("auto_hide", coerceHandleDisplayMode("auto_hide"))
+    }
+
+    @Test
+    fun `handle display mode illegal falls back to always`() {
+        assertEquals("always", coerceHandleDisplayMode(null))
+        assertEquals("always", coerceHandleDisplayMode("float"))
+        assertEquals("always", coerceHandleDisplayMode(""))
+        assertEquals("always", coerceHandleDisplayMode("ALWAYS"))
+    }
+
+    @Test
+    fun `handle size scale default is 1_0`() {
+        assertEquals(1.00f, DEFAULT_HANDLE_SIZE_SCALE)
+        assertEquals(1.00f, TriggerSettings().handleSizeScale)
+    }
+
+    @Test
+    fun `handle size scale clamps to 0_80_1_40`() {
+        assertEquals(0.80f, coerceHandleSizeScale(0.5f))
+        assertEquals(1.00f, coerceHandleSizeScale(1.0f))
+        assertEquals(1.40f, coerceHandleSizeScale(2.0f))
+    }
+
+    @Test
+    fun `handle opacity default is 0_45`() {
+        assertEquals(0.45f, DEFAULT_HANDLE_OPACITY)
+        assertEquals(0.45f, TriggerSettings().handleOpacity)
+    }
+
+    @Test
+    fun `handle opacity clamps to 0_00_1_00`() {
+        // §12.10 定案：下限 0 = 全透明（把手可完全隐形），上限 1 = 不透明。
+        assertEquals(0.00f, coerceHandleOpacity(0.0f))
+        assertEquals(0.00f, coerceHandleOpacity(-0.5f))
+        assertEquals(0.10f, coerceHandleOpacity(0.1f))
+        assertEquals(0.45f, coerceHandleOpacity(0.45f))
+        assertEquals(1.00f, coerceHandleOpacity(1.0f))
+        assertEquals(1.00f, coerceHandleOpacity(5f))
+    }
 }

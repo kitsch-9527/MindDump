@@ -27,6 +27,9 @@ enum class HapticEvent {
     /** 把手唤醒浮层 ＝ 轻震（与 R-M05-3 一致）。 */
     HANDLE_WAKE,
 
+    /** 待办勾掉轻震（23 号 §5.2：8ms 微震）。 */
+    TODO_TOGGLE,
+
     /** 危险操作确认（彻底删除等）。 */
     DANGER_CONFIRM,
 }
@@ -58,6 +61,9 @@ class Haptics(private val context: Context) {
 
                 HapticEvent.SWIPE_REVEAL ->
                     v.vibrate(VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE))
+
+                HapticEvent.TODO_TOGGLE ->
+                    v.vibrate(VibrationEffect.createOneShot(8, VibrationEffect.DEFAULT_AMPLITUDE))
 
                 HapticEvent.DANGER_CONFIRM ->
                     v.vibrate(VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE))

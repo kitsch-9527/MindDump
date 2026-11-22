@@ -30,8 +30,15 @@ ok "应用已安装"
 
 echo "== #1 辅助：无障碍服务在册与 key filter =="
 A11Y=$($ADB shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')
+A11Y_ON=$($ADB shell settings get secure accessibility_enabled 2>/dev/null | tr -d '\r')
+# 23 号 §12.9 实测：ColorOS 可能在锁屏/超时后把 accessibility_enabled 归 0 而服务列表仍在册
+# ——把手/面板随之消失，仅看服务列表会漏报。两处必须同时成立。
 if echo "$A11Y" | grep -q "VolumeKeyAccessibilityService"; then
-  ok "VolumeKeyAccessibilityService 已启用（K1）"
+  if [ "$A11Y_ON" = "1" ]; then
+    ok "VolumeKeyAccessibilityService 已启用（K1），总开关 accessibility_enabled=1"
+  else
+    bad "服务在册但 accessibility_enabled=$A11Y_ON —— 无障碍总开关被系统重置，把手/面板已失效；需重新开启无障碍（同时写 services 与 enabled=1）"
+  fi
 else
   skip "无障碍服务未启用 —— 手测项 #1：开启后跑四级手势全链路"
 fi
