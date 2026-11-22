@@ -1,8 +1,19 @@
 <script lang="ts">
-  import { filteredGroups, searchQuery, type DateGroup } from "../stores/capsuleStore";
+  import {
+    filteredGroups,
+    searchQuery,
+    type DateGroup,
+    removeCapsuleLocal,
+    reinsertCapsuleLocal,
+    loadDates,
+    loadCapsulesForDate,
+  } from "../stores/capsuleStore";
   import { groupHomeSections, dateHeaderLabel, type HomeSection } from "../lib/grouping";
   import CapsuleCard from "./CapsuleCard.svelte";
+  import SwipeCell from "./SwipeCell.svelte";
+  import { toast } from "../lib/toast";
   import { Native } from "../bridge/native";
+  import type { CapsuleListItemJson } from "../bridge/native";
 
   /** 当前渲染组（Home 通过 bind:groups 读取，用于驱动懒加载 sentinel）。 */
   export let groups: DateGroup[] = [];
@@ -32,6 +43,44 @@
   function navToEditor(id: string) {
     location.hash = `#/editor/${id}`;
   }
+
+  // ── 主页滑删（docs/设计/ui/主页-滑动删除-ui设计与逻辑.html §04）──────────────
+  // 软删进回收站（与编辑器删除同链路）；乐观移除 → Toast 5s 可撤销（restoreCapsule）。
+  const swipeDeleteBusy = new Set<string>(); // 防折叠动画期的重复派发
+
+  async function swipeDelete(id: string) {
+    if (swipeDeleteBusy.has(id)) return;
+    swipeDeleteBusy.add(id);
+    const removed = removeCapsuleLocal(id);
+    try {
+      await Native.deleteCapsule(id);
+      toast("已移入回收站", {
+        durationMs: 5000,
+        actionLabel: "撤销",
+        onAction: () => void undoSwipeDelete(removed),
+      });
+    } catch (e) {
+      if (removed) reinsertCapsuleLocal(removed.item, removed.date); // 回滚乐观移除
+      toast("删除失败");
+      console.error("swipeDelete failed", e);
+    } finally {
+      swipeDeleteBusy.delete(id);
+    }
+  }
+
+  async function undoSwipeDelete(removed: { item: CapsuleListItemJson; date: string } | null) {
+    if (!removed) return;
+    reinsertCapsuleLocal(removed.item, removed.date); // 先原地回显
+    try {
+      await Native.restoreCapsule(removed.item.id);
+      void loadDates();
+      void loadCapsulesForDate(removed.date, { force: true }); // 权威态收敛
+    } catch (e) {
+      removeCapsuleLocal(removed.item.id); // 恢复失败：再次移除，引导去回收站
+      toast("恢复失败，可到回收站重试");
+      console.error("undoSwipeDelete failed", e);
+    }
+  }
 </script>
 
 {#each sections as section, si}
@@ -41,7 +90,9 @@
         <svg class="pin-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>置顶
       </h3>
       {#each section.items as capsule (capsule.id)}
-        <CapsuleCard {capsule} searchQuery={$searchQuery} on:open={() => navToEditor(capsule.id)} on:togglePin={() => togglePin(capsule.id)} />
+        <SwipeCell on:del={() => swipeDelete(capsule.id)}>
+          <CapsuleCard {capsule} searchQuery={$searchQuery} on:open={() => navToEditor(capsule.id)} on:togglePin={() => togglePin(capsule.id)} />
+        </SwipeCell>
       {/each}
     </div>
   {:else}
@@ -51,7 +102,9 @@
         <div class="date-loading" data-date-sentinel data-date={section.date}>加载中…</div>
       {:else}
         {#each section.items as capsule (capsule.id)}
-          <CapsuleCard {capsule} searchQuery={$searchQuery} on:open={() => navToEditor(capsule.id)} on:togglePin={() => togglePin(capsule.id)} />
+          <SwipeCell on:del={() => swipeDelete(capsule.id)}>
+            <CapsuleCard {capsule} searchQuery={$searchQuery} on:open={() => navToEditor(capsule.id)} on:togglePin={() => togglePin(capsule.id)} />
+          </SwipeCell>
         {/each}
         {#if section.items.length === 0}
           <div class="date-empty" data-date-sentinel data-date={section.date}></div>

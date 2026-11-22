@@ -86,6 +86,41 @@ export async function loadCapsulesForDate(date: string, opts: { force?: boolean 
   }
 }
 
+// ── 主页滑删（docs/设计/ui/主页-滑动删除-ui设计与逻辑.html §04）──────────────
+
+/** 滑删乐观更新：立即从本地日期组移除该胶囊（权威态由 deleteCapsule + dataChanged 收敛）。
+ *  返回被移除的缓存项与其日期组，供「撤销」原位回插；未命中返回 null。 */
+export function removeCapsuleLocal(id: string): { item: CapsuleListItemJson; date: string } | null {
+  const groups = get(dateGroups);
+  for (const g of groups) {
+    const arr = g.capsules;
+    if (!arr) continue;
+    const item = arr.find((c) => c.id === id);
+    if (!item) continue;
+    dateGroups.set(
+      groups.map((gg) =>
+        gg.date === g.date
+          ? { ...gg, capsules: arr.filter((c) => c.id !== id), count: Math.max(0, gg.count - 1) }
+          : gg,
+      ),
+    );
+    return { item, date: g.date };
+  }
+  return null;
+}
+
+/** 撤销滑删：立即把缓存项插回原日期组（渲染排序由 lib/grouping 统一处理）。
+ *  权威态由调用方 `Native.restoreCapsule` 后的 force 重拉收敛。 */
+export function reinsertCapsuleLocal(item: CapsuleListItemJson, date: string): void {
+  dateGroups.update((groups) =>
+    groups.map((g) => {
+      if (g.date !== date || !g.capsules) return g;
+      if (g.capsules.some((c) => c.id === item.id)) return g;
+      return { ...g, capsules: [...g.capsules, item], count: g.count + 1 };
+    }),
+  );
+}
+
 /** α4 增量 merge：dataChanged {reason, capsuleIds?, dates?} → 只失效受影响日期。 */
 export function mergeDataChanged(payload: { reason?: string; capsuleIds?: string[]; dates?: string[] }) {
   const reason = payload.reason || "";
