@@ -21,3 +21,6 @@ libs/sherpa-onnx-maven/
 # IDE/工具会话产物（编译错误日志、计划快照）
 .kotlin/
 .zcode/plans/
+
+# Web 工具链
+node_modules/
