@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -38,6 +39,34 @@ android {
     aaptOptions {
         noCompress += "bz2"
     }
+
+    // Release 签名：凭据在根目录 keystore/keystore.properties（已 gitignore，不入库）。
+    // 凭据缺失时回退 debug 签名，保证无 keystore 环境仍能出 release 包。
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore/keystore.properties")
+        if (f.isFile) f.inputStream().use { load(it) }
+    }
+    val hasReleaseSigning = keystoreProps.size > 0
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
 }
 
 val webDir = file("src/web")
@@ -58,6 +87,11 @@ val buildWebFrontend by tasks.registering(Exec::class) {
 }
 
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(buildWebFrontend)
+}
+
+// release 专属 lintVital 任务同样读取 src/main/assets/web（前端产物目录），需显式声明依赖。
+tasks.matching { it.name.lowercase().contains("lintvital") }.configureEach {
     dependsOn(buildWebFrontend)
 }
 

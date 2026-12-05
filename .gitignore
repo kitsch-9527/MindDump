@@ -24,3 +24,6 @@ libs/sherpa-onnx-maven/
 
 # Web 工具链
 node_modules/
+
+# Release 签名凭据（含私钥，严禁入库）
+/keystore/
