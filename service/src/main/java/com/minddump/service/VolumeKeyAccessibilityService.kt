@@ -332,6 +332,8 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 EXTRA_CAPTURE_MODE,
                 if (voiceMode) CAPTURE_MODE_VOICE else CAPTURE_MODE_KEYBOARD,
             )
+            // 端到端打点零点：宿主各阶段（onCreate/开麦/WebView/webReady）按此起算（CapturePerf）。
+            putExtra(EXTRA_TRIGGER_EVENT_UPTIME_MS, SystemClock.uptimeMillis())
         }
         try {
             Log.i(TAG, "launch_spa_capture start traceId=$resolvedTraceId voiceMode=$voiceMode")

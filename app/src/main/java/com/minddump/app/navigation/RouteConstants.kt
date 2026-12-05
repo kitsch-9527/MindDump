@@ -3,6 +3,9 @@ package com.minddump.app.navigation
 const val EXTRA_TRIGGER_SOURCE = "extra_trigger_source"
 const val EXTRA_TRIGGER_TRACE_ID = "extra_trigger_trace_id"
 
+/** 手势触发时刻（SystemClock.uptimeMillis）：宿主端到端打点（CapturePerf）的零点。 */
+const val EXTRA_TRIGGER_EVENT_UPTIME_MS = "extra_trigger_event_uptime_ms"
+
 /** When true, FlashNoteOverlayActivity shows a compat hint. */
 const val EXTRA_CAPSULE_OVERLAY_FALLBACK_HINT = "extra_capsule_overlay_fallback_hint"
 

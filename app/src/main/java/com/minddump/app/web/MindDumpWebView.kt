@@ -68,6 +68,8 @@ fun MindDumpWebView(
     onHostExit: (() -> Unit)? = null,
     /** WebView 背景透明：宿主卡片先显骨架，SPA 首帧自绘背景后再覆盖（避免深色主题白闪）。 */
     transparentBackground: Boolean = false,
+    /** 通道创建回调（宿主 HUD 订阅 channel.ready 判定 SPA 接管；主界面不传）。 */
+    onChannelCreated: ((MindDumpWebBridge.WebChannel) -> Unit)? = null,
 ) {
     val initialHashSuffix = initialHash.trimStart().let { h -> if (h.startsWith("#")) h else "#$h" }
     val installState by bridge.modelInstallState.collectAsState()
@@ -86,7 +88,7 @@ fun MindDumpWebView(
 
     // 多宿主通道（MindDumpWebBridge.WebChannel）：本 WebView 的 rpc 回发/事件投递/launcher 闭包
     // 全部隔离在本通道；MainActivity 与悬浮宿主并存时互不串台。
-    val channel = remember { bridge.createChannel() }
+    val channel = remember { bridge.createChannel().also { onChannelCreated?.invoke(it) } }
     // 宿主前台门控：trigger/voice*/volumeSession 只投前台通道（后台 SPA 不抢触发）。
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, channel) {
@@ -229,7 +231,10 @@ fun MindDumpWebView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 WebView(ctx).apply {
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.KITKAT) {
+                    // 远程调试仅 Debug 构建（release 关闭，避免开销与攻击面）
+                    val debuggable = (ctx.applicationInfo.flags and
+                        android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                    if (debuggable) {
                         android.webkit.WebView.setWebContentsDebuggingEnabled(true)
                     }
                     settings.javaScriptEnabled = true
@@ -282,6 +287,17 @@ fun MindDumpWebView(
                     }
 
                     webChromeClient = object : WebChromeClient() {
+                        // SPA console → logcat 显式转发：setWebContentsDebuggingEnabled 关闭后
+                        // （release）Chromium 不再自动吐 [INFO:CONSOLE] 行，perf 打点（如
+                        // vditor_ready）依赖此通道，两构建均需可用。
+                        override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
+                            Log.i(
+                                "MindDumpWebConsole",
+                                "[SPA] ${message?.message()} (line=${message?.lineNumber()})",
+                            )
+                            return true
+                        }
+
                         override fun onShowFileChooser(
                             view: WebView?,
                             callback: ValueCallback<Array<Uri>>?,
@@ -367,33 +383,44 @@ fun MindDumpWebView(
 
                     // /media/ → filesDir 私有媒体（附件/录音），解决 SPA 从 https 源加载时
                     // file:// 图片被 WebView 拦截的问题（TA-19，M-M4 前 P0）。
+                    // 双 root（波形条设计稿 §5）：attachments/ 优先，voice_captures/ 兜底
+                    // （录音 WAV 供 SPA 快速渲染路径取用；主链路播放走原生 MediaPlayer）。
                     val mediaPathHandler = object : WebViewAssetLoader.PathHandler {
+                        private val roots = listOf(
+                            java.io.File(ctx.filesDir, "attachments").canonicalFile,
+                            java.io.File(ctx.filesDir, "voice_captures").canonicalFile,
+                        )
+
+                        private fun mimeOf(ext: String): String = when (ext) {
+                            "png" -> "image/png"
+                            "webp" -> "image/webp"
+                            "gif" -> "image/gif"
+                            "jpg", "jpeg" -> "image/jpeg"
+                            "heic" -> "image/heic"
+                            "heif" -> "image/heif"
+                            "avif" -> "image/avif"
+                            "mp4" -> "video/mp4"
+                            "webm" -> "video/webm"
+                            "wav" -> "audio/wav"
+                            "mp3" -> "audio/mpeg"
+                            "pdf" -> "application/pdf"
+                            else -> "application/octet-stream"
+                        }
+
                         override fun handle(path: String): WebResourceResponse? {
                             val rel = java.net.URLDecoder.decode(path, "UTF-8")
-                            val root = java.io.File(ctx.filesDir, "attachments").canonicalFile
-                            val target = java.io.File(root, rel).canonicalFile
-                            if (!target.path.startsWith(root.path + java.io.File.separator)) return null
-                            if (!target.isFile) return null
-                            val mime = when (target.extension.lowercase()) {
-                                "png" -> "image/png"
-                                "webp" -> "image/webp"
-                                "gif" -> "image/gif"
-                                "jpg", "jpeg" -> "image/jpeg"
-                                "heic" -> "image/heic"
-                                "heif" -> "image/heif"
-                                "avif" -> "image/avif"
-                                "mp4" -> "video/mp4"
-                                "webm" -> "video/webm"
-                                "wav" -> "audio/wav"
-                                "mp3" -> "audio/mpeg"
-                                "pdf" -> "application/pdf"
-                                else -> "application/octet-stream"
+                            for (root in roots) {
+                                val target = java.io.File(root, rel).canonicalFile
+                                // 越界防护逐 root 保留；未命中试下一 root
+                                if (!target.path.startsWith(root.path + java.io.File.separator)) continue
+                                if (!target.isFile) continue
+                                return WebResourceResponse(
+                                    mimeOf(target.extension.lowercase()),
+                                    null,
+                                    java.io.FileInputStream(target),
+                                )
                             }
-                            return WebResourceResponse(
-                                mime,
-                                null,
-                                java.io.FileInputStream(target),
-                            )
+                            return null
                         }
                     }
                     val assetLoader = WebViewAssetLoader.Builder()
@@ -422,6 +449,7 @@ fun MindDumpWebView(
                     // https 源（appassets.androidplatform.net）保证 fetch/XHR 可用，
                     // Vditor 离线资源（./vditor/**）随之可用。
                     loadUrl("https://appassets.androidplatform.net/assets/web/index.html$initialHashSuffix")
+                    CaptureHostPerf.mark("webview_created")
                     webView = this
                 }
             },

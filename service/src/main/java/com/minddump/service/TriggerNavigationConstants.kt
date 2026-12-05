@@ -5,6 +5,9 @@ const val EXTRA_TRIGGER_SOURCE = "extra_trigger_source"
 const val EXTRA_TRIGGER_TRACE_ID = "extra_trigger_trace_id"
 const val EXTRA_CAPTURE_MODE = "extra_capture_mode"
 
+/** 手势触发时刻（SystemClock.uptimeMillis）：宿主端到端打点（CapturePerf）的零点。 */
+const val EXTRA_TRIGGER_EVENT_UPTIME_MS = "extra_trigger_event_uptime_ms"
+
 /** 音量键入口统一落到 SPA Capture；不再启动原生 Compose 浮层。 */
 const val ACTION_CAPTURE = "com.minddump.app.action.CAPTURE"
 const val CAPTURE_MODE_VOICE = "voice"

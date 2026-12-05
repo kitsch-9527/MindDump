@@ -27,6 +27,7 @@
    * `#/settings` 分类导航首页；`#/settings/{trigger|sidebar|voice|appearance|
    * permissions|general|debug}` 独立子页。保活容器不变——子路由在本组件内分发
    * （routeStore 已全局监听 hashchange）；未知子路由兜底回首页。
+   * 子页 topbar 右侧一键回主页（首页 ← 本就直达 #/home，不重复放置）。
    */
 
   const SECTIONS: Record<string, typeof SettingsHome> = {
@@ -75,10 +76,13 @@
 
 <div class="settings" bind:this={scroller} data-testid={subId ? `settings-sub-${subId}` : "settings-page"}>
   <header class="top-bar">
-    {#if subId}
-      <button class="back-btn" data-testid="settings-back" on:click={goBack} aria-label="返回">←</button>
-    {/if}
+    <button class="back-btn" data-testid="settings-back" on:click={goBack} aria-label="返回">←</button>
     <h1 class="title">{subId ? TITLES[subId] : "设置"}</h1>
+    {#if subId}
+      <button class="home-btn" data-testid="settings-home-shortcut" on:click={() => navigate("#/home")} aria-label="返回主页">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10.5V20h13v-9.5"/></svg>
+      </button>
+    {/if}
   </header>
 
   {#if $settingsLoadError}
@@ -130,6 +134,20 @@
     min-height: var(--md-touch-min);
     min-width: var(--md-touch-min);
   }
+  .home-btn {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--md-top-bar-fg);
+    cursor: pointer;
+    min-height: var(--md-touch-min);
+    min-width: var(--md-touch-min);
+  }
+  .home-btn svg { width: 22px; height: 22px; }
   .title { font-size: 18px; font-weight: 600; }
   .loading { padding: 24px; text-align: center; color: var(--md-secondary); }
   .error { padding: 16px; color: #b3261e; font-size: 14px; }

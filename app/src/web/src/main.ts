@@ -33,7 +33,9 @@ import { initializePermissionCenter } from "./stores/permissionStore";
 
 /**
  * β1 SPA 保活路由（17 号 R-08 / 10 号 P0）：
- * - Home 常驻挂载（display 切换，滚动位置保留，返回不重拉）；
+ * - Home 首次进入挂载，之后常驻（display 切换，滚动位置保留，返回不重拉）；
+ *   挂载点在 ensureMounted——悬浮宿主（CaptureHostActivity）直达 #/capture 时
+ *   完全跳过 Home 渲染与首屏数据拉取，缩短录音 UI 上屏时间。
  * - Editor / Capture / Trash / Settings 首次进入按需挂载，之后保留；
  * - `trigger` 监听上移到 main.ts：任意页面触发都能跳转 Capture（R-08 握手前由
  *   Native 缓存、握手后重放）。
@@ -62,15 +64,13 @@ const pageEls: Record<string, HTMLElement> = {
 };
 
 const mounted: Record<string, boolean> = {
-  home: true, // Home 常驻
+  home: false, // 延迟挂载（首次导航到 home 时）；宿主卡直达 #/capture 时跳过 Home 首屏成本
   editor: false,
   capture: false,
   settings: false,
   trash: false,
   debugEditor: false,
 };
-
-new Home({ target: pageEls.home });
 
 // 全局图片列表弹层（图片浏览：body 级，避免卡片层级/裁剪问题）
 const mediaSheetEl = document.createElement("div");
@@ -119,7 +119,8 @@ window.__mdHandleBack = (): string | null => {
 };
 function ensureMounted(name: string) {
   if (mounted[name]) return;
-  if (name === "editor") new Editor({ target: pageEls.editor });
+  if (name === "home") new Home({ target: pageEls.home });
+  else if (name === "editor") new Editor({ target: pageEls.editor });
   else if (name === "capture") new Capture({ target: pageEls.capture });
   else if (name === "settings") new Settings({ target: pageEls.settings });
   else if (name === "trash") new Trash({ target: pageEls.trash });
@@ -145,12 +146,22 @@ function routeToPage(state: RouteState): string {
   return "home";
 }
 
+// 分阶段显示：HTML 内联骨架（Stage-B）在 SPA 首帧上屏后移除（Stage-C 接管）。
+let bootSkeletonRemoved = false;
+function removeBootSkeleton() {
+  if (bootSkeletonRemoved) return;
+  bootSkeletonRemoved = true;
+  // 下一帧移除：确保本帧 SPA DOM 已插入并完成首次布局，无空窗闪白
+  requestAnimationFrame(() => document.getElementById("boot-skeleton")?.remove());
+}
+
 function applyRoute() {
   const state = parseHash();
   const page = routeToPage(state);
   ensureMounted(page);
   showPage(page);
   routeState.set(state);
+  removeBootSkeleton();
 }
 
 // trigger 上移（β1）：任意页面收到触发事件 → 跳 Capture（R-04 停旧起新由原生仲裁）

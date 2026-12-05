@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -17,6 +18,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -26,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
@@ -43,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,10 +62,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import com.minddump.app.navigation.EXTRA_TRIGGER_EVENT_UPTIME_MS
 import com.minddump.app.navigation.EXTRA_TRIGGER_SOURCE
 import com.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.minddump.app.ui.fold.PostureBus
@@ -72,6 +81,8 @@ import com.minddump.service.CAPTURE_MODE_VOICE
 import com.minddump.service.EXTRA_CAPTURE_MODE
 import com.minddump.service.EXTRA_TRIGGER_TRACE_ID
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,7 +123,9 @@ class CaptureHostActivity : ComponentActivity() {
         webBridge.hostCloser = hostCloser
 
         val initialHash = captureHashFromIntent(intent) ?: "#/capture?source=volume_key&host=1"
+        val initialVoiceMode = intent?.getStringExtra(EXTRA_CAPTURE_MODE) == CAPTURE_MODE_VOICE
         handleTriggerIntent(intent)
+        CaptureHostPerf.mark("host_on_create")
         startCaptureVoiceIfNeeded(intent)
 
         setContent {
@@ -120,6 +133,7 @@ class CaptureHostActivity : ComponentActivity() {
                 CaptureHostCard(
                     bridge = webBridge,
                     initialHash = initialHash,
+                    voiceMode = initialVoiceMode,
                     exitReason = exitReason,
                     onHostExit = { exitReason.value = CaptureCloseReason.CANCEL },
                     onExitFinished = { finish() },
@@ -135,6 +149,7 @@ class CaptureHostActivity : ComponentActivity() {
         setIntent(intent)
         // 重触发（singleTop + 独立任务）：Capture 页按路由边沿（traceId 变化）自动重置会话
         handleTriggerIntent(intent)
+        CaptureHostPerf.mark("host_on_new_intent")
         startCaptureVoiceIfNeeded(intent)
     }
 
@@ -143,6 +158,7 @@ class CaptureHostActivity : ComponentActivity() {
         // 音量键语音：Activity 可见后才开麦，避免后台麦克风限制；早于 WebView/vditor 就绪。
         pendingVoiceTraceId?.let { traceId ->
             pendingVoiceTraceId = null
+            CaptureHostPerf.mark("host_on_start_mic")
             webBridge.startVoiceCaptureForTrigger(traceId)
         }
     }
@@ -153,12 +169,20 @@ class CaptureHostActivity : ComponentActivity() {
         webBridge.emit("appResume", """{"source":"capture_host"}""")
     }
 
+    override fun onStop() {
+        super.onStop()
+        // 后台化兜底停录（stop→finish→voiceFinal，已录音频照常落 WAV）。锁屏 showWhenLocked
+        // 场景不触发 onStop，按住说话不受影响；与 onDestroy 的幽灵录音兜底双保险。
+        webBridge.stopVoiceCaptureIfActive()
+    }
+
     override fun onDestroy() {
         if (webBridge.hostCloser === hostCloser) webBridge.hostCloser = null
         // 兜底：点外部/返回键关窗后不得留下幽灵录音（含 latched 场景），已录音频照常落 WAV。
         webBridge.stopVoiceCaptureIfActive()
         // 未走保存而关闭时丢弃未消费的录音产物，避免串挂到下一次无关的 saveCapsule。
         webBridge.discardPendingVoiceArtifact()
+        CaptureHostPerf.end()
         super.onDestroy()
     }
 
@@ -167,6 +191,8 @@ class CaptureHostActivity : ComponentActivity() {
     private fun handleTriggerIntent(intent: Intent?) {
         val source = intent?.getStringExtra(EXTRA_TRIGGER_SOURCE) ?: return
         val traceId = ensureTriggerTraceId(intent)
+        // 端到端打点零点（重触发时以新零点覆盖）
+        CaptureHostPerf.begin(traceId, intent.getLongExtra(EXTRA_TRIGGER_EVENT_UPTIME_MS, 0L))
         val mode = intent.getStringExtra(EXTRA_CAPTURE_MODE) ?: CAPTURE_MODE_KEYBOARD
         // 冷启动（onCreate，尚未 STARTED）不广播 trigger：initialHash 已携带全部参数，
         // SPA 直接挂载到 #/capture。此刻宿主 WebView 通道尚未注册，而前台通道是宿主
@@ -264,6 +290,7 @@ class CaptureHostActivity : ComponentActivity() {
 private fun CaptureHostCard(
     bridge: MindDumpWebBridge,
     initialHash: String,
+    voiceMode: Boolean,
     exitReason: StateFlow<String?>,
     onHostExit: () -> Unit,
     onExitFinished: () -> Unit,
@@ -291,10 +318,20 @@ private fun CaptureHostCard(
     }
     val cardShape = RoundedCornerShape(MindDumpTokens.RBubble)
 
-    // 入场 scale .92→1 + alpha 0→1；退场共用同一 progress（1→0），尾帧 finish。
+    // 入场：alpha 快速到位（140ms tween），scale 保留 spring 手感；两者分离——
+    // 否则慢 spring 把骨架/HUD 文字的可见时间拖到 ~400ms，体感「先边框后内容」。
     val progress = remember { Animatable(0f) }
+    val enterAlpha = remember { Animatable(0f) }
     var leaving by remember { mutableStateOf(false) }
+
+    // 宿主通道 + SPA 接管信号：webReady 握手到达后原生 HUD 淡出让位 SPA。
+    var hostChannel by remember { mutableStateOf<MindDumpWebBridge.WebChannel?>(null) }
+    val spaReady by produceState(false, hostChannel) {
+        val channel = hostChannel ?: return@produceState
+        channel.ready.collect { value = it }
+    }
     LaunchedEffect(Unit) {
+        launch { enterAlpha.animateTo(1f, tween(durationMillis = 140, easing = LinearEasing)) }
         progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
     }
     LaunchedEffect(exitReason) {
@@ -304,6 +341,7 @@ private fun CaptureHostCard(
             if (reason == CaptureCloseReason.SAVED) {
                 Haptics(context).perform(HapticEvent.SAVE_SUCCESS)
             }
+            launch { enterAlpha.animateTo(0f, tween(durationMillis = 140, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f))) }
             progress.animateTo(0f, tween(durationMillis = 140, easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)))
             onExitFinished()
         }
@@ -329,7 +367,7 @@ private fun CaptureHostCard(
                 .graphicsLayer {
                     scaleX = progress.value.coerceIn(0.92f, 1f)
                     scaleY = scaleX
-                    alpha = progress.value
+                    alpha = enterAlpha.value // 140ms 快速到位；内容（HUD/骨架）不再等慢 spring
                     transformOrigin = TransformOrigin(0.5f, 0f) // 自顶部中心长出，贴近 ColorOS 录入卡手感
                 }
                 .shadow(elevation = 14.dp, shape = cardShape)
@@ -342,12 +380,22 @@ private fun CaptureHostCard(
             color = Color.Transparent, // 卡片 tint 由 SPA 自绘（08 号 T1.5）
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                BootSkeleton(modifier = Modifier.align(Alignment.Center))
+                if (voiceMode) {
+                    // 语音先于 UI：原生录音态占位（电平/计时实时），SPA 首帧接管后自动淡出。
+                    VoiceBootHud(
+                        bridge = bridge,
+                        spaReady = spaReady,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    BootSkeleton(modifier = Modifier.align(Alignment.Center))
+                }
                 MindDumpWebView(
                     bridge = bridge,
                     initialHash = initialHash,
                     onHostExit = onHostExit,
                     transparentBackground = true,
+                    onChannelCreated = { hostChannel = it },
                 )
             }
         }
@@ -383,5 +431,95 @@ private fun BootSkeleton(modifier: Modifier = Modifier) {
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * 原生录音态先行（语音先于 UI）：麦克风在 onStart 即开录，SPA 首帧要等 WebView +
+ * bundle 启动；此 HUD 在 Compose 首帧即呈现「正在聆听」+ 实时电平 + 计时，取代裸骨架。
+ * 收敛条件：SPA webReady 握手（接管画面）或录音结束（早松手/出错）。数据源为桥直通的
+ * 拾音线程 StateFlow，不依赖任何通道握手。
+ */
+@Composable
+private fun VoiceBootHud(
+    bridge: MindDumpWebBridge,
+    spaReady: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val recording by bridge.voiceHudRecording.collectAsState()
+    val level by bridge.voiceHudLevel.collectAsState()
+    AnimatedVisibility(
+        visible = recording && !spaReady,
+        // 快速入场动画（用户可感知的"马上出现"）：120ms 淡入 + 180ms 轻微上滑，
+        // 全程 <200ms，不让位给任何加载等待
+        enter = fadeIn(tween(durationMillis = 120)) +
+            slideInVertically(tween(durationMillis = 180)) { it / 6 },
+        exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+        modifier = modifier,
+    ) {
+        var elapsedSec by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(1000)
+                elapsedSec += 1
+            }
+        }
+        val pulse = rememberInfiniteTransition(label = "voice_boot_hud")
+        val ringAlpha by pulse.animateFloat(
+            initialValue = 0.9f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 700, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "voice_boot_ring",
+        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp),
+        ) {
+            // 电平呼吸环：拾音电平驱动缩放，纯 graphicsLayer（无重组级联）
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .graphicsLayer {
+                        val scale = 1f + level.coerceIn(0f, 1f) * 0.35f
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = ringAlpha
+                    }
+                    .background(Color(0x22E5484D), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .background(Color(0xFFE5484D), CircleShape),
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = if (elapsedSec > 0) "正在聆听 · ${elapsedSec}s" else "正在聆听…",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .width(120.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(level.coerceIn(0.05f, 1f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.minddump.app.web
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
@@ -29,6 +30,7 @@ import com.minddump.core.trigger.data.VolumeSessionBus
 import com.minddump.core.trigger.domain.VolumeGestureEvent
 import com.minddump.core.voice.SherpaOnnxModelInstaller
 import com.minddump.core.voice.VoiceCapture
+import com.minddump.core.voice.WindowedStreamDecoder
 import com.minddump.core.voice.VoicePcmHelper
 import com.minddump.app.permission.PermissionRequestHost
 import com.minddump.service.settings.AndroidPermissionProbes
@@ -37,6 +39,13 @@ import com.minddump.service.settings.PermissionId
 import com.minddump.service.settings.PermissionSettingsNavigator
 import com.minddump.service.settings.PermissionStatusReader
 import com.minddump.service.settings.RuntimePermissionHistory
+import com.minddump.service.ACTION_CAPTURE
+import com.minddump.service.CAPTURE_MODE_VOICE
+import com.minddump.service.EXTRA_CAPTURE_MODE
+import com.minddump.service.EXTRA_TRIGGER_EVENT_UPTIME_MS
+import com.minddump.service.EXTRA_TRIGGER_TRACE_ID
+import com.minddump.app.navigation.EXTRA_TRIGGER_SOURCE as EXTRA_TRIGGER_SOURCE_NAV
+import com.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -60,6 +69,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -110,6 +120,9 @@ class MindDumpWebBridge @Inject constructor(
         private const val LIST_PREVIEW_MAX_CHARS = 200
         private const val PERMISSION_REQUEST_TIMEOUT_MS = 60_000L
         private const val LAST_FINAL_FRESH_MS = 30_000L
+        /** 引擎空闲卸载 TTL：Release 5 分钟；Debug 60s（便于实体机 meminfo 验证）。 */
+        private const val ENGINE_IDLE_UNLOAD_RELEASE_MS = 5 * 60_000L
+        private const val ENGINE_IDLE_UNLOAD_DEBUG_MS = 60_000L
         private val EVENT_BUFFERING_WHITE_LIST = setOf(
             "trigger",
             "dataChanged",
@@ -127,6 +140,22 @@ class MindDumpWebBridge @Inject constructor(
 
     private val _modelInstallState = MutableStateFlow<ModelInstallState>(ModelInstallState.Idle)
     val modelInstallState: StateFlow<ModelInstallState> = _modelInstallState.asStateFlow()
+
+    // ── 宿主原生录音 HUD（语音先于 UI）─────────────────────────────────────────
+    // SPA 就绪前 Compose 层直接消费拾音态/电平（语音引擎缓冲的窗口期可见「正在录音」）。
+    // 录音态取底层 isRecording（麦克风真实开合，含 SPA 路径），电平直通拾音线程 StateFlow
+    // （~25Hz，不依赖任何通道握手）。
+
+    private val _hudIdleRecording = MutableStateFlow(false)
+    private val _hudIdleLevel = MutableStateFlow(0f)
+
+    /** 当前是否有活跃录音会话（触发路径与 SPA 路径同源）。 */
+    val voiceHudRecording: StateFlow<Boolean>
+        get() = sherpaVoiceCapture?.isRecording ?: _hudIdleRecording
+
+    /** 归一化电平 [0,1]（拾音线程 ~25Hz 直通）。 */
+    val voiceHudLevel: StateFlow<Float>
+        get() = sherpaVoiceCapture?.audioLevel ?: _hudIdleLevel
 
     init {
         // 23 号 §3.4/P1-3：service 进程勾掉待办 → OverlayDataEvents → SPA 增量刷新。
@@ -200,6 +229,14 @@ class MindDumpWebBridge @Inject constructor(
         /** 宿主是否前台（MindDumpWebView 以 ON_RESUME/ON_PAUSE 维护）。 */
         @Volatile
         var resumed: Boolean = false
+
+        /** 本通道 SPA 完成握手（webReady rpc 到达）；宿主原生 HUD 据此判定 SPA 已接管画面。 */
+        private val _ready = MutableStateFlow(false)
+        val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
+        internal fun markReady() {
+            _ready.value = true
+        }
 
         internal fun respond(js: String) {
             mainHandler.post {
@@ -315,6 +352,9 @@ class MindDumpWebBridge @Inject constructor(
     @Volatile
     private var lastEndedVoiceTraceId: String? = null
 
+    /** 引擎空闲卸载定时（见 [scheduleEngineUnload]）；新会话开始即取消。 */
+    private var engineUnloadJob: kotlinx.coroutines.Job? = null
+
     // ── 语音产物（S4）：录音 PCM 落盘 → WAV → 下一次 saveCapsule 补挂 voiceRecordingPath ──
 
     /** 当前语音会话的 PCM 落盘文件；会话结束（final/错误）后在 [voicePcmMutex] 内转换并清空。 */
@@ -338,6 +378,19 @@ class MindDumpWebBridge @Inject constructor(
         scope.launch {
             VolumeSessionBus.events.collect { event ->
                 when (event) {
+                    // 手势触发即预载语音引擎（仅语音模式）：比宿主 onStart 的并行预载再提前
+                    // ~80ms（activity 启动耗时）；引擎加载幂等，与既有预载路径天然合并。
+                    is VolumeGestureEvent.Triggered -> {
+                        val capture = sherpaVoiceCapture
+                        if (event.voice && capture != null) {
+                            scope.launch {
+                                runCatching { capture.ensureEngineLoaded() }
+                                    .onFailure { Log.e(TAG, "trigger preload engine failed", it) }
+                                    .onSuccess { if (it) scheduleEngineUnload() }
+                            }
+                        }
+                        Unit
+                    }
                     is VolumeGestureEvent.KeyUp -> {
                         emitVolumeSession("keyUp", event)
                         if (!event.latched) {
@@ -372,6 +425,22 @@ class MindDumpWebBridge @Inject constructor(
         } else {
             _modelInstallState.value = ModelInstallState.NotNeeded
         }
+        // 孤儿语音产物清理（进程启动兜底）：强退/被杀场景 finalize/discard 未跑会留下
+        // 残留 .pcm 与未被胶囊引用的 .wav。此刻本进程无活动会话、无 pending WAV，
+        // 未引用 WAV 均为孤儿（含回收站行的已引用 WAV 一律保留）。
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val voiceDir = File(context.filesDir, "voice_captures")
+                val removedPcm = VoicePcmHelper.cleanupOrphanPcm(voiceDir)
+                val removedWav = VoicePcmHelper.cleanupOrphanWav(
+                    voiceDir,
+                    capsuleRepository.listAllVoiceRecordingPaths(),
+                )
+                if (removedPcm + removedWav > 0) {
+                    Log.d(TAG, "Orphan voice artifacts cleaned: pcm=$removedPcm wav=$removedWav")
+                }
+            }.onFailure { Log.e(TAG, "orphan voice cleanup failed", it) }
+        }
     }
 
     /** Retry model extraction after failure. Called from the install overlay. */
@@ -400,6 +469,8 @@ class MindDumpWebBridge @Inject constructor(
         return when (method) {
             "webReady" -> {
                 webReady = true
+                channel.markReady()
+                CaptureHostPerf.mark("web_ready")
                 mainHandler.post { replayBufferedEvents() }
                 JSONObject().put("replayed", 0)
             }
@@ -438,6 +509,12 @@ class MindDumpWebBridge @Inject constructor(
             "isVoiceModelInstalled" -> isVoiceModelInstalledRpc()
             "ensureVoiceEngine" -> ensureVoiceEngineRpc()
             "closeCaptureHost" -> closeCaptureHostRpc(params)
+            "debugStartVoiceCaptureHost" -> debugStartVoiceCaptureHostRpc()
+            "getVoiceWaveform" -> getVoiceWaveformRpc(params)
+            "playVoice" -> playVoiceRpc(params)
+            "pauseVoice" -> pauseVoiceRpc()
+            "seekVoice" -> seekVoiceRpc(params)
+            "openVoiceExternally" -> openVoiceExternallyRpc(params)
             "getAppInfo" -> JSONObject()
                 .put("bridgeVersion", 2)
                 .put(
@@ -642,6 +719,37 @@ class MindDumpWebBridge @Inject constructor(
         val closer = hostCloser
         if (closer != null) mainHandler.post { closer(reason) }
         return JSONObject()
+    }
+
+    /**
+     * 调试入口（设置 · 调试页）：以音量键语音会话**完全相同**的 intent 启动悬浮录入宿主
+     * （ACTION_CAPTURE + source=volume_key + mode=voice），用于绕过手势本身、人工验证
+     * 「触发 → 宿主 onStart → startVoiceCaptureForTrigger → 流式转写 → 定稿落盘」链路。
+     * 背景：ColorOS 在系统层消费 adb 注入的音量键，无障碍 key filter 收不到，物理长按
+     * 之外这是唯一的链路触发手段。仅 Debug 构建放行（入口按钮同款门控，双保险）。
+     */
+    private fun debugStartVoiceCaptureHostRpc(): JSONObject {
+        val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (!debuggable) return errJson("debug_only")
+        val traceId = "debug_${System.currentTimeMillis()}"
+        val intent = Intent(ACTION_CAPTURE).apply {
+            setPackage(context.packageName)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_TRIGGER_SOURCE_NAV, TRIGGER_SOURCE_VOLUME_KEY)
+            putExtra(EXTRA_TRIGGER_TRACE_ID, traceId)
+            putExtra(EXTRA_CAPTURE_MODE, CAPTURE_MODE_VOICE)
+            // CapturePerf 零点 = 模拟触发时刻（与物理手势时间线同构可比）
+            putExtra(EXTRA_TRIGGER_EVENT_UPTIME_MS, android.os.SystemClock.uptimeMillis())
+        }
+        return runCatching {
+            context.startActivity(intent)
+            JSONObject().put("traceId", traceId)
+        }.getOrElse {
+            Log.w(TAG, "debug launch capture host failed", it)
+            errJson("launch_failed:${it.message ?: "unknown"}")
+        }
     }
 
     private suspend fun deleteCapsuleRpc(params: JSONObject): JSONObject {
@@ -1062,77 +1170,116 @@ class MindDumpWebBridge @Inject constructor(
         startVoiceCaptureInternal(vc, traceId)
     }
 
+    /**
+     * 会话结束后启动引擎空闲卸载倒计时：SenseVoice 会话常驻数百 MB，闲置即还。
+     * 新会话（含手势触发预载）会取消本任务；卸载后下次触发由预载路径重载，
+     * 开麦从不等引擎（`allowStartBeforeEngineReady`），用户可感差异仅为首条 partial 稍晚。
+     * Debug 构建用 60s TTL 便于实体机 meminfo 验证。
+     */
+    private fun scheduleEngineUnload() {
+        engineUnloadJob?.cancel()
+        val ttl = if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            ENGINE_IDLE_UNLOAD_DEBUG_MS
+        } else {
+            ENGINE_IDLE_UNLOAD_RELEASE_MS
+        }
+        engineUnloadJob = scope.launch {
+            kotlinx.coroutines.delay(ttl)
+            val capture = sherpaVoiceCapture ?: return@launch
+            runCatching { capture.unloadEngine() }
+                .onSuccess { unloaded ->
+                    if (unloaded) Log.i(TAG, "voice_engine_unloaded_after_idle ttlMs=$ttl")
+                }
+                .onFailure { Log.e(TAG, "voice_engine_unload_failed", it) }
+        }
+    }
+
+    private fun cancelEngineUnload() {
+        engineUnloadJob?.cancel()
+        engineUnloadJob = null
+    }
+
+    /**
+     * 开启**连续流式**语音会话（语音流式转写一期），冻结契约：
+     * - `voicePartial`：全量快照（已确认前缀+当前尾窗）+ 会话内单调 seq（从 1 起）+
+     *   engine 标记，Web 端以 replace 语义整体覆盖显示；定稿也会先镜像一条 text 相同的
+     *   partial（旧消费者兼容，Web 端天然去重）。
+     * - `voiceFinal`：stop 后 [WindowedStreamDecoder] 的权威定稿，载荷不变。
+     * - 引擎加载不门控开麦：[VoiceCapture.ensureEngineLoaded] 仅并行预加载；
+     *   decoder 的 decode 注入缝对未就绪引擎返回 null 静默跳过——AI 两阶段引擎替换
+     *   只需换引擎实现，本类无需改动。早松手（引擎就绪前）不再走 released_before_ready
+     *   分支：stop→定稿→voiceFinal 语义更正确（入口 [startVoiceCaptureForTrigger] 的
+     *   lastEndedVoiceTraceId 守卫保留）。
+     */
     private fun startVoiceCaptureInternal(vc: VoiceCapture, traceId: String?) {
         if (voiceTriggerActive || vc.isRecording.value) return
+        // 播放与录音互斥（前稿 R4）：开录前强制暂停播放器（保留进度）。
+        voicePlayback.pause()
         voiceTriggerActive = true
         voiceTriggerTraceId = traceId
+        cancelEngineUnload()
         // S4：录音产物 PCM 落盘（目录沿用旧浮层链路 voice_captures/ 约定）。
         synchronized(lastFinalLock) { lastFinalText = null; lastFinalTraceId = null }
         pendingVoiceWavPath = null
+        // 开录前清扫孤儿 PCM（本进程崩溃残留等）：此刻活动会话的 PCM 尚未创建，一律安全可删。
+        VoicePcmHelper.cleanupOrphanPcm(File(context.filesDir, "voice_captures"))
         val pcmFile = File(context.filesDir, "voice_captures").apply { mkdirs() }
             .let { File(it, "web_${System.currentTimeMillis()}.pcm") }
         activeVoicePcmFile = pcmFile
-        // TA-04：引擎加载移到 IO 协程（原 runBlocking 在 Main 上会卡 UI 数秒）；录音本身在主线程启动。
+        // 引擎并行预加载（仅日志，不门控开麦、不复位会话状态）。
         scope.launch {
-            runCatching {
-                vc.ensureEngineLoaded()
-                mainHandler.post {
-                    // 引擎加载期间用户已松手：不要再启动幽灵录音
-                    if (traceId != null && lastEndedVoiceTraceId == traceId) {
-                        voiceTriggerActive = false
-                        voiceTriggerTraceId = null
-                        finalizeVoicePcmToWav()
-                        emitVoiceError("released_before_ready")
-                        return@post
-                    }
-                    val started = vc.startRecording(
-                        onPartialText = { text ->
-                            emit("voicePartial", """{"text":${JSONObject.quote(text)}}""")
-                        },
-                        onFinalText = { text ->
-                            val traceId = voiceTriggerTraceId
-                            synchronized(lastFinalLock) {
-                                lastFinalText = text
-                                lastFinalTraceId = traceId
-                                lastFinalAt = System.currentTimeMillis()
-                            }
-                            emit(
-                                "voiceFinal",
-                                JSONObject()
-                                    .put("text", text)
-                                    .put("traceId", traceId ?: JSONObject.NULL)
-                                    .toString(),
-                            )
-                            voiceTriggerActive = false
-                            voiceTriggerTraceId = null
-                            finalizeVoicePcmToWav()
-                        },
-                        onError = {
-                            // 识别失败也保留音频产物（07 号 §5「不丢失已录制的音频」）
-                            emitVoiceError("recognition_failed")
-                            voiceTriggerActive = false
-                            voiceTriggerTraceId = null
-                            finalizeVoicePcmToWav()
-                        },
-                        onInputLevel = { level ->
-                            emit("voiceLevel", """{"level":$level}""")
-                        },
-                        onInputPcmSamples = null,
-                        pcmPreviewSamples = 0,
-                        pcmOutputFile = pcmFile,
-                    )
-                    if (!started) {
-                        voiceTriggerActive = false
-                        finalizeVoicePcmToWav()
-                        emitVoiceError("voice_start_failed")
-                    }
+            runCatching { vc.ensureEngineLoaded() }
+                .onSuccess { CaptureHostPerf.mark("engine_ready") }
+                .onFailure { Log.e(TAG, "ensureEngineLoaded failed", it) }
+        }
+        var partialSeq = 0
+        val started = vc.startContinuousRecording(
+            onPartialText = { text ->
+                partialSeq += 1
+                emit(
+                    "voicePartial",
+                    """{"text":${JSONObject.quote(text)},"seq":$partialSeq,"engine":"sensevoice"}""",
+                )
+            },
+            onFinalText = { text ->
+                val traceId = voiceTriggerTraceId
+                synchronized(lastFinalLock) {
+                    lastFinalText = text
+                    lastFinalTraceId = traceId
+                    lastFinalAt = System.currentTimeMillis()
                 }
-            }.onFailure {
-                Log.e(TAG, "startVoiceCapture failed", it)
+                emit(
+                    "voiceFinal",
+                    JSONObject()
+                        .put("text", text)
+                        .put("traceId", traceId ?: JSONObject.NULL)
+                        .toString(),
+                )
                 voiceTriggerActive = false
+                voiceTriggerTraceId = null
+                scheduleEngineUnload()
                 finalizeVoicePcmToWav()
-                emitVoiceError(it.message ?: "voice_start_failed")
-            }
+            },
+            onError = {
+                // 识别失败也保留音频产物（07 号 §5「不丢失已录制的音频」）
+                emitVoiceError("recognition_failed")
+                voiceTriggerActive = false
+                voiceTriggerTraceId = null
+                scheduleEngineUnload()
+                finalizeVoicePcmToWav()
+            },
+            onInputLevel = { level ->
+                emit("voiceLevel", """{"level":$level}""")
+            },
+            onInputPcmSamples = null,
+            pcmPreviewSamples = 0,
+            pcmOutputFile = pcmFile,
+            allowStartBeforeEngineReady = true,
+        )
+        if (!started) {
+            voiceTriggerActive = false
+            finalizeVoicePcmToWav()
+            emitVoiceError("voice_start_failed")
         }
     }
 
@@ -1160,6 +1307,7 @@ class MindDumpWebBridge @Inject constructor(
         if (!voiceTriggerActive && sherpaVoiceCapture?.isRecording?.value != true) return
         voiceTriggerActive = false
         voiceTriggerTraceId = null
+        scheduleEngineUnload()
         stopVoiceCaptureInternal()
         finalizeVoicePcmToWav()
     }
@@ -1228,6 +1376,87 @@ class MindDumpWebBridge @Inject constructor(
     }
 
     private fun errJson(code: String): JSONObject = JSONObject().put("error", code)
+
+    // ── 录音波形条与播放（ui/编辑页录音波形条-生成逻辑与交互设计.html §5）─────────
+    //
+    // 播放契约承前稿（ui/编辑器待办联动与录音处理-交互重设计.html §3.3）：全局单实例
+    // 播放器、事件按 capsuleId 归属、播放与录音互斥（R4）。本稿新增波形数据与外部打开。
+
+    /** 全局单实例播放控制器；voicePlayback 事件广播全部通道（非前台专属）。 */
+    private val voicePlayback: VoicePlaybackController by lazy {
+        VoicePlaybackController(context, mainHandler) { emit("voicePlayback", it.toString()) }
+    }
+
+    /** 波形条数据源：sidecar 直读（cached）或 legacy WAV 懒算补写（computed）；WAV 缺失切 error 空态。 */
+    private suspend fun getVoiceWaveformRpc(params: JSONObject): JSONObject {
+        val path = capsulePathFor(params) ?: return JSONObject().put("ok", false).put("reason", "file_missing")
+        val (sidecar, source) = withContext(Dispatchers.IO) { VoicePcmHelper.getOrComputePeaks(File(path)) }
+            ?: return JSONObject().put("ok", false).put("reason", "peaks_failed")
+        val arr = JSONArray()
+        sidecar.peaks.forEach { arr.put(it) }
+        return JSONObject()
+            .put("ok", true)
+            .put("source", source)
+            .put("bars", sidecar.bars)
+            .put("durMs", sidecar.durationMs)
+            .put("peaks", arr)
+    }
+
+    private suspend fun capsulePathFor(params: JSONObject): String? {
+        val capsuleId = params.optString("capsuleId", "")
+        if (capsuleId.isBlank()) return null
+        return capsuleRepository.getById(capsuleId)?.voiceRecordingPath
+    }
+
+    /** 播放该胶囊录音；换段 = 旧停新播（全局单实例）。 */
+    private suspend fun playVoiceRpc(params: JSONObject): JSONObject {
+        val path = capsulePathFor(params) ?: return errJson("file_missing")
+        if (!File(path).isFile) return errJson("file_missing")
+        voicePlayback.play(params.optString("capsuleId", ""), path)
+        return JSONObject()
+    }
+
+    private fun pauseVoiceRpc(): JSONObject {
+        voicePlayback.pause()
+        return JSONObject()
+    }
+
+    private fun seekVoiceRpc(params: JSONObject): JSONObject {
+        voicePlayback.seekTo(params.optInt("positionMs", 0))
+        return JSONObject()
+    }
+
+    /**
+     * 长按交给系统应用打开（§3.4）：FileProvider content URI + ACTION_VIEW audio/wav +
+     * chooser。chooser 而非指定「录音机」——OEM 录音机普遍只录不放，让用户在全部
+     * audio/wav 处理者中一次选定。触发前先出触觉 tick（§3.4 手势契约）。
+     */
+    private suspend fun openVoiceExternallyRpc(params: JSONObject): JSONObject {
+        voicePlayback.hapticTick()
+        val fail = { reason: String -> JSONObject().put("ok", false).put("reason", reason) }
+        val path = capsulePathFor(params) ?: return fail("file_missing")
+        val wav = File(path)
+        if (!wav.isFile) return fail("file_missing")
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            wav,
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "audio/wav")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        // 预检处理者（queries 已增补 ACTION_VIEW audio/*）；无处理者提前回 no_handler，
+        // SPA toast「没有可用的音频应用」而不弹空 chooser。
+        if (intent.resolveActivity(context.packageManager) == null) return fail("no_handler")
+        val chooser = Intent.createChooser(intent, "用其他应用打开")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { context.startActivity(chooser) }
+            .fold(
+                onSuccess = { JSONObject().put("ok", true) },
+                onFailure = { fail("start_failed") },
+            )
+    }
 
     // ── α4 dataChanged 增量载荷 ─────────────────────────────────────────────────────
 
