@@ -58,10 +58,20 @@
   }
   .health-text {
     min-width: 0;
+    /* 限高（长语音布局修复）：高横幅会与语音条/操作行争高 —— 录入卡固定高度下
+       长文案横幅曾把「停止语音/保存」顶出卡底。正文 2 行 + 提示 2 行封顶。 */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .health-hint {
     font-size: 11.5px;
     opacity: 0.85;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .health-action {
     flex: none;

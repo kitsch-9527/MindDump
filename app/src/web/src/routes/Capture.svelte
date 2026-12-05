@@ -7,6 +7,7 @@
   import { routeState, navigate } from "../stores/routeStore";
   import { lastVoiceFinal, type VoiceFinalPayload } from "../stores/voiceCaptureStore";
   import { toast } from "../lib/toast";
+  import { VoiceDraftTracker } from "../lib/voiceDraft";
 
   // β1：保活挂载 —— source/traceId/mode 来自顶层 trigger 事件写入的路由参数
   $: source = $routeState.params.get("source") || "home";
@@ -61,6 +62,9 @@
   let voiceContributed = false;
   /** 已消费的 voiceFinal traceId（""=尚未消费）：避免事件流与 getVoiceCaptureState 兜底双插。 */
   let lastConsumedFinalTrace: string = "";
+  // 语音流式暂存段跟踪（一期）：partial 全量快照 replace 暂存段、final 权威覆盖；
+  // 纯逻辑收口在 lib/voiceDraft（可单测），这里只做事件接线。
+  const voiceDraft = new VoiceDraftTracker(() => editorRef);
 
   // 保活路由：每次进入 #/capture（含音量键/磁贴重复触发）清空上一会话残留，避免串内容。
   // 判定用「路由边沿」而非 key 相等：首页→录入的 route 参数与上次完全相同也要重置。
@@ -96,6 +100,8 @@
     pendingVoiceStop = false;
     voiceContributed = false;
     lastConsumedFinalTrace = "";
+    // 新会话：语音暂存锚点作废重锚（stopVoiceCapture 刻意不 clear —— 停录后 final 仍需 replace 暂存段）
+    voiceDraft.clear();
     draftId = null;
     draftBaseContent = null;
     draftCreatedForAttach = false;
@@ -189,8 +195,8 @@
       ) {
         const recovered = String(state.lastFinalText).trim();
         if (recovered) {
-          editorRef?.insertMarkdown(`${recovered}\n`);
-          voiceContributed = true;
+          // 兜底恢复同样走权威定稿通道（无草稿时回落追加，applyFinal 内部 clear）
+          if (voiceDraft.applyFinal(recovered)) voiceContributed = true;
           voiceRecording = false;
           voiceLatched = false;
           voicePartial = "";
@@ -280,16 +286,29 @@
     voicePartial = "";
     const text = payload.text.trim();
     if (text) {
-      editorRef?.insertMarkdown(`${text}\n`);
-      voiceContributed = true;
+      // 定稿权威覆盖暂存段（前缀破坏时 applyFinal 内部回落追加/暂挂），内部已 clear
+      if (voiceDraft.applyFinal(text)) {
+        voiceContributed = true;
+        editorRef?.scrollContentToEnd();
+      }
     }
+    // 保存等待者放行：final 已消费（或暂挂），handleSave 无需再等
+    resolveVoiceStop();
     lastConsumedFinalTrace = payload.traceId ?? "";
   }
 
   onMount(() => {
     const unsubs: Array<() => void> = [
       Native.on("voicePartial", (p: any) => {
-        if (voiceRecording || voiceStarting) voicePartial = p.text || "";
+        if (voiceRecording || voiceStarting) {
+          voicePartial = p.text || "";
+          // 全量快照 replace 暂存段（tracker 内部有聚焦守卫/重锚/降级），strip 始终显示
+          if (voiceDraft.applyPartial(p.text || "")) {
+            voiceContributed = true;
+            // 长语音跟随：写入成功后滚到最新转写（内容增长时新文本在底部）
+            editorRef?.scrollContentToEnd();
+          }
+        }
       }),
       Native.on("voiceLevel", (p: any) => {
         if (voiceRecording || voiceStarting) voiceLevel = p.level ?? 0;
@@ -301,6 +320,10 @@
         voiceLatched = false;
         voicePartial = "";
         voiceLevel = 0;
+        // 出错即作废暂存锚点：后续不会再有 final replace，留着只会让下一次会话误判
+        voiceDraft.clear();
+        // 保存等待者放行（不会有 final 了）
+        resolveVoiceStop();
         if (code === "released_before_ready") toast("已松开，转为键盘输入");
         else if (code === "mic_permission_denied") toast("请允许麦克风权限");
         else if (code === "model_not_installed") toast("语音模型未安装");
@@ -332,7 +355,13 @@
     return () => unsubs.forEach((u) => u());
   });
 
-  onDestroy(() => stopVoiceCapture(true));
+  onDestroy(() => {
+    // 组件销毁（含 goBack 离开后保活池逐出）：暂存锚点作废。
+    // 注意 stopVoiceCapture 本身不 clear —— keyUp 停录后 final 仍会到达，
+    // 需保留锚点让定稿 replace 暂存段；clear 会导致 final 回落追加产生重复文本。
+    voiceDraft.clear();
+    stopVoiceCapture(true);
+  });
 
   onMount(async () => {
     // D-11：默认类型 = 设置「默认胶囊类型」（FAB/磁贴/通知键盘优先入口）
@@ -342,22 +371,43 @@
     } catch {
       /* 保底 BLUE */
     }
-    // 键盘模式入场自动聚焦（08 号 T1.9）：入场动效后 200ms 拉起编辑器焦点
-    if (mode === "keyboard") {
-      setTimeout(() => editorRef?.focus(), 200);
-    }
+    // 键盘模式自动聚焦改由 SiyuanEditor autofocus（vditor 就绪后拉焦点）；
+    // 旧 200ms 定时焦点在延迟初始化下会落空，已移除。
   });
 
   function handleMarkdownChange(_e: CustomEvent<{ markdown: string }>) {
     // 内容真相源 = vditor 实例，保存时取值（getMarkdown）
+    // 用户输入停歇时把暂挂的语音定稿落入编辑器（change 事件 300ms 防抖已存在，天然节流）；
+    // 落入成功也算语音贡献（mixed 标注）
+    if (voiceDraft.flushPendingFinal()) voiceContributed = true;
+  }
+
+  // ── 停录后 final 的事件驱动等待（替代旧固定 600ms sleep）─────────────────────
+  // 流式文本已经 partial replace 在框内，超时放行保存内容依然完整，final 只是润色：
+  // 定稿到达（consumeVoiceFinal）或出错（voiceError）即刻放行，上限 3s 兜底。
+  let voiceStopWaiters: Array<() => void> = [];
+  function waitVoiceStop(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, ms);
+      function done() {
+        clearTimeout(timer);
+        voiceStopWaiters = voiceStopWaiters.filter((w) => w !== done);
+        resolve();
+      }
+      voiceStopWaiters.push(done);
+    });
+  }
+  function resolveVoiceStop() {
+    voiceStopWaiters.forEach((w) => w());
+    voiceStopWaiters = [];
   }
 
   async function handleSave() {
     if (saving) return;
     if (voiceRecording || voiceLatched) {
       stopVoiceCapture();
-      // 等定稿回调把最后一段转写插入编辑器
-      await new Promise((r) => setTimeout(r, 600));
+      // 事件驱动等待定稿回调（applyFinal 后 / voiceError / 3s 超时三者任一即放行）
+      await waitVoiceStop(3000);
     }
     const content = (editorRef?.getMarkdown() || "").trim();
     if (!content) {
@@ -426,6 +476,7 @@
         placeholder={placeholderText}
         voiceEnabled={false}
         panelTinted
+        autofocus={mode === "keyboard"}
         on:change={handleMarkdownChange}
         on:mediaChange={handleMediaChange}
         on:mediaCancelled={handleMediaCancelled}
@@ -470,6 +521,9 @@
     background: rgba(var(--md-panel-tint-rgb), var(--md-panel-alpha));
     box-shadow: inset 0 0 0 1px var(--md-glass-stroke);
     border-radius: 26px; /* 与宿主 clip(RBubble) 同值，描边随形 */
+    /* 溢出收口在卡片内：高横幅 + 语音条组合下 flex 内容不得外溢出圆角卡
+       （外溢会把操作行推出卡底裁掉 —— 长语音时「停止语音」消失的根因之一） */
+    overflow: hidden;
     /* 原标题行承担的状态栏安全区移到页面根部（悬浮宿主内该值为 0，不受影响） */
     padding-top: env(safe-area-inset-top);
   }
@@ -498,10 +552,12 @@
     margin: 0 auto;
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
-  /* 编辑区与面板同底（去嵌套白卡），仅上下 1px 分隔 —— ColorOS 凌动便签式 */
+  /* 编辑区与面板同底（去嵌套白卡），仅上下 1px 分隔 —— ColorOS 凌动便签式。
+     min-height 120（原 160）：高横幅 + 语音条常驻（长语音）时给 flex 留收缩余量，
+     保证操作行（停止语音/保存）永远在卡内可见 —— 160 时三者合计顶死卡高被裁切。 */
   .editor-shell {
     flex: 1;
-    min-height: 160px;
+    min-height: 120px;
     display: flex;
     flex-direction: column;
     overflow-y: auto;
@@ -580,12 +636,17 @@
     flex: none;
   }
   .voice-strip.latched .voice-dot { background: var(--md-error); }
+  /* 长语音可读性：转写快照 2 行 clamp（原单行省略号）。高度有界（配合横幅限高），
+     既不把操作行顶出卡片，又能看到更多实时转写内容。 */
   .voice-text {
     flex: 1;
     min-width: 0;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    word-break: break-all;
   }
   .voice-stop {
     flex: none;

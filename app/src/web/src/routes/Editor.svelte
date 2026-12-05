@@ -29,6 +29,7 @@
   import EditorToolbar from "../components/EditorToolbar.svelte";
   import SiyuanEditor from "../components/SiyuanEditor.svelte";
   import TodoSection from "../components/TodoSection.svelte";
+  import VoiceWaveStrip from "../components/VoiceWaveStrip.svelte";
 
   /** β1：保活挂载 —— 每次进入 #/editor/:id 时按当前路由参数重新加载。 */
   let lastLoadedId: string | null = null;
@@ -203,6 +204,14 @@
             on:reorder={(e) => void reorderTodos(e.detail.from, e.detail.to)}
           />
         </div>
+      {/if}
+
+      <!-- 录音波形条（波形条设计稿 §3.1）：编辑页滚动流最末；带录音才出现 -->
+      {#if $capsule?.voiceRecordingPath && lastLoadedId}
+        <VoiceWaveStrip
+          capsuleId={lastLoadedId}
+          voiceRecordingPath={$capsule.voiceRecordingPath}
+        />
       {/if}
     </div>
   {/if}

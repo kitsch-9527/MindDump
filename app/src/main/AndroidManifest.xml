@@ -9,6 +9,12 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- 录音长按外部打开预检（波形条设计稿 §5）：ACTION_VIEW audio/* 处理者可见性
+            （Android 11+ resolveActivity 需要；仅影响预检，不影响 startActivity 本身） -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="audio/*" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

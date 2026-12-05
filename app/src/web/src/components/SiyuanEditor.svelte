@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy, createEventDispatcher } from "svelte";
   import { fade, fly } from "svelte/transition";
-  import Vditor from "vditor";
+  // vditor 动态分块：编辑器全家桶不再打进主 bundle（SPA 首帧解析减负），
+  // initVditor 时按需拉取（本地 asset，毫秒级）。类型引用保留静态。
+  import type Vditor from "vditor";
   import "vditor/dist/index.css";
   import { Native, newMediaPickRequestId, type MediaItemJson } from "../bridge/native";
   import { toast } from "../lib/toast";
@@ -46,6 +48,8 @@
   export let voiceEnabled: boolean = true;
   /** 面板同底（08 号 T1.9）：录入卡 true → vditor 底透明融入磨砂面板；编辑页 false → surface 白卡。 */
   export let panelTinted: boolean = false;
+  /** 就绪后自动拉焦点（键盘模式 Capture 用；原先 200ms 定时焦点在延迟初始化下会落空）。 */
+  export let autofocus: boolean = false;
 
   const dispatch = createEventDispatcher<{
     change: { markdown: string };
@@ -141,10 +145,15 @@
   let lastInputAt = 0;
   const IDLE_AFTER_INPUT_MS = 400;
 
+  /** 编辑器 DOM 是否持有焦点（语音 partial 写入守卫用：聚焦期间 setValue 会重置光标，故跳过写入）。 */
+  export function isFocused(): boolean {
+    const active = document.activeElement;
+    return !!active && !!el && el.contains(active);
+  }
+
   /** vditor 是否正在被输入（有焦点且 400ms 内有击键）。别处的变更要等它空闲再套用（25 号 R1）。 */
   export function isEditing(): boolean {
-    const focused = !!el && !!document.activeElement && el.contains(document.activeElement);
-    return focused && Date.now() - lastInputAt < IDLE_AFTER_INPUT_MS;
+    return isFocused() && Date.now() - lastInputAt < IDLE_AFTER_INPUT_MS;
   }
 
   /** 供父组件 bind:this 直取最新 markdown。 */
@@ -186,6 +195,15 @@
   export function focus(): void {
     if (!vditor || !ready) return;
     vditor.focus();
+  }
+
+  /** 内容滚动到底（长语音流式转写跟随）：partial 持续 replace 写入时新文本在底部，
+   *  不跟随则用户看不到正在生成的最新转写。滚动容器取最近的实际滚动祖先
+   *  （录入页 = .editor-shell），找不到时兜底自身。 */
+  export function scrollContentToEnd(): void {
+    if (!el || !vditor || !ready) return;
+    const scroller = (el.closest(".editor-shell") as HTMLElement | null) ?? el;
+    scroller.scrollTop = scroller.scrollHeight;
   }
 
   function handleTypeChange(e: CustomEvent<string>) {
@@ -289,40 +307,57 @@
     return buildCommandToolbar();
   }
 
+  function initVditor() {
+    if (vditor || !el) return;
+    // 动态拉取 vditor 分块（本地 asset）→ 建实例；ready/缓冲回填语义与直挂一致
+    import("vditor").then(({ default: VditorCtor }) => {
+      if (vditor || !el) return;
+      console.log(`[MindDump][perf] vditor_chunk at=${Math.round(performance.now())}ms`);
+      vditor = new VditorCtor(el, {
+        cdn: "./vditor", // 相对路径 → assets/web/vditor/dist/
+        mode: "wysiwyg",
+        lang: "zh_CN",
+        value: initialMarkdown,
+        placeholder,
+        cache: { enable: false },
+        toolbar: buildToolbar(),
+        toolbarConfig: { pin: true },
+        minHeight: 240,
+        input: (value: string) => {
+          lastInputAt = Date.now();
+          scheduleChange(value);
+          scheduleMirrorRefresh();
+        },
+        after: () => {
+          ready = true;
+          console.log(`[MindDump][perf] vditor_ready at=${Math.round(performance.now())}ms`);
+          const v = vditor as Vditor;
+          if (pendingValue !== null && pendingValue !== v.getValue()) {
+            v.setValue(pendingValue, true);
+          }
+          pendingValue = null;
+          if (pendingInsert) {
+            const text = pendingInsert;
+            pendingInsert = null;
+            v.insertValue(text);
+            dispatch("change", { markdown: v.getValue() });
+          }
+          refreshCommandMirror();
+          // 键盘模式自动聚焦：就绪后下一帧拉焦点（延迟初始化后接管旧 200ms 定时焦点）
+          if (autofocus) requestAnimationFrame(() => vditor?.focus());
+        },
+      });
+    });
+  }
+
   onMount(() => {
     // R5 兜底：纯键盘移动光标时 select 回调不触发，靠 selectionchange 拉镜像
     document.addEventListener("selectionchange", scheduleMirrorRefresh);
-    vditor = new Vditor(el, {
-      cdn: "./vditor", // 相对路径 → assets/web/vditor/dist/
-      mode: "wysiwyg",
-      lang: "zh_CN",
-      value: initialMarkdown,
-      placeholder,
-      cache: { enable: false },
-      toolbar: buildToolbar(),
-      toolbarConfig: { pin: true },
-      minHeight: 240,
-      input: (value: string) => {
-        lastInputAt = Date.now();
-        scheduleChange(value);
-        scheduleMirrorRefresh();
-      },
-      after: () => {
-        ready = true;
-        console.log(`[MindDump][perf] vditor_ready at=${Math.round(performance.now())}ms`);
-        const v = vditor as Vditor;
-        if (pendingValue !== null && pendingValue !== v.getValue()) {
-          v.setValue(pendingValue, true);
-        }
-        pendingValue = null;
-        if (pendingInsert) {
-          const text = pendingInsert;
-          pendingInsert = null;
-          v.insertValue(text);
-          dispatch("change", { markdown: v.getValue() });
-        }
-        refreshCommandMirror();
-      },
+    // 首帧先行（快速录入显示速度优化）：Capture 录音态/骨架先上屏，Vditor 初始化
+    // （重 CPU，含 lute 装载）挪到两帧之后执行；语音 final 走 pendingInsert 缓冲、
+    // 键盘文本走 pendingValue 回填，晚到内容零丢失，语义不变。
+    let rafHandle = requestAnimationFrame(() => {
+      rafHandle = requestAnimationFrame(initVditor);
     });
 
     const unsubMedia = Native.on("mediaPicked", async (payload: any) => {
@@ -369,6 +404,8 @@
     });
 
     return () => {
+      cancelAnimationFrame(rafHandle);
+      // 双帧延迟窗口内即被销毁（快速关卡）：initVditor 未跑，无实例需要清理
       unsubMedia();
       document.removeEventListener("selectionchange", scheduleMirrorRefresh);
     };

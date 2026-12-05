@@ -347,8 +347,41 @@ export const Native = {
     return !!r.installed;
   },
 
+  /** 调试（设置 · 调试页）：以音量键语音会话完全相同的 intent 启动悬浮录入宿主，
+   *  绕过手势人工验证「触发 → 宿主开录 → 流式转写 → 定稿落盘」链路。
+   *  仅 Debug 构建放行（桥侧同样门控，返回 debug_only）。 */
+  debugStartVoiceCaptureHost(): Promise<{ traceId: string }> {
+    return rpc("debugStartVoiceCaptureHost");
+  },
+
   ensureVoiceEngine(): Promise<void> {
     return rpc("ensureVoiceEngine");
+  },
+
+  // ── 录音波形条（ui/编辑页录音波形条-生成逻辑与交互设计.html §5）──────────────
+
+  /** 波形条数据：sidecar 直读或 legacy 懒算。ok=false 时 reason: file_missing | peaks_failed。 */
+  getVoiceWaveform(capsuleId: string): Promise<VoiceWaveformJson> {
+    return rpc("getVoiceWaveform", { capsuleId });
+  },
+
+  /** 播放该胶囊录音；换段 = 旧停新播。进度经 `voicePlayback` 事件 200ms 节流推送。 */
+  playVoice(capsuleId: string): Promise<void> {
+    return rpc("playVoice", { capsuleId });
+  },
+
+  pauseVoice(): Promise<void> {
+    return rpc("pauseVoice");
+  },
+
+  /** 拖动 seek；idle（无播放会话）为 no-op。 */
+  seekVoice(positionMs: number): Promise<void> {
+    return rpc("seekVoice", { positionMs });
+  },
+
+  /** 长按交给系统应用打开（chooser）。ok=false 时 reason: file_missing | no_handler | start_failed。 */
+  openVoiceExternally(capsuleId: string): Promise<{ ok: boolean; reason?: string }> {
+    return rpc("openVoiceExternally", { capsuleId });
   },
 
   // ── 兼容层（旧 17 同步方法；SPA 迁移完成后摘除） ─────────────────────────────
@@ -463,6 +496,28 @@ export interface CapsuleJson {
   updatedAt: number;
   todoItems: TodoItemJson[];
   mediaItems: MediaItemJson[];
+}
+
+// ── 录音波形条 JSON 契约（ui/编辑页录音波形条-生成逻辑与交互设计.html §5）──────
+
+export interface VoiceWaveformJson {
+  ok: boolean;
+  /** ok=false：file_missing（录音文件已被清理）| peaks_failed。 */
+  reason?: string;
+  /** cached = sidecar 直读；computed = legacy WAV 懒算（已补写缓存）。 */
+  source?: "cached" | "computed";
+  bars: number;
+  durMs: number;
+  /** 归一化峰值（0~1），长度 = bars。 */
+  peaks: number[];
+}
+
+/** 原生 → SPA 播放进度事件（200ms 节流）。 */
+export interface VoicePlaybackEventJson {
+  capsuleId: string;
+  state: "idle" | "playing" | "paused" | "error";
+  positionMs: number;
+  durationMs: number;
 }
 
 export interface ThresholdInfoJson {
