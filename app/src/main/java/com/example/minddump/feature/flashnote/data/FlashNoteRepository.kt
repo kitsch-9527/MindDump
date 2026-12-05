@@ -1,7 +1,9 @@
 package com.example.minddump.feature.flashnote.data
 
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_CAPSULE_TOOLBAR
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_HOME_LIST
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_NOTIFICATION
+import com.example.minddump.app.navigation.TRIGGER_SOURCE_SYSTEM_SHARE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_TILE
 import com.example.minddump.app.navigation.TRIGGER_SOURCE_VOLUME_KEY
 import com.example.minddump.feature.flashnote.data.local.FlashNoteDao
@@ -116,6 +118,8 @@ class FlashNoteRepository(
                 TRIGGER_SOURCE_VOLUME_KEY -> "volume_key_long_press"
                 TRIGGER_SOURCE_TILE -> "tile"
                 TRIGGER_SOURCE_NOTIFICATION -> "notification"
+                TRIGGER_SOURCE_CAPSULE_TOOLBAR -> "capsule_toolbar"
+                TRIGGER_SOURCE_SYSTEM_SHARE -> TRIGGER_SOURCE_SYSTEM_SHARE
                 else -> "manual"
             }
     }
@@ -131,7 +135,8 @@ private fun FlashNoteEntity.toItem(): FlashNoteItem = FlashNoteItem(
     content = content,
     source = source,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    capsuleType = null,
 )
 
 class EmptyNoteContentException : Exception("empty_note_content")

@@ -1,0 +1,918 @@
+package com.example.minddump.feature.capsule.data
+
+import android.net.Uri
+import androidx.room.withTransaction
+import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
+import com.example.minddump.feature.capsule.data.local.CapsuleMediaItemDao
+import com.example.minddump.feature.capsule.data.local.CapsuleMediaItemEntity
+import com.example.minddump.feature.capsule.data.local.FlashCapsuleDao
+import com.example.minddump.feature.capsule.data.local.FlashCapsuleEntity
+import com.example.minddump.feature.capsule.data.local.InputMethodValues
+import com.example.minddump.feature.capsule.data.local.SyncStatusValues
+import com.example.minddump.feature.capsule.data.local.TodoItemDao
+import com.example.minddump.feature.capsule.data.local.TodoItemEntity
+import com.example.minddump.feature.capsule.domain.CapsuleMediaItem
+import com.example.minddump.feature.capsule.domain.FlashCapsule
+import com.example.minddump.feature.capsule.domain.TodoItem
+import com.example.minddump.feature.capsule.domain.TodoProgress
+import com.example.minddump.feature.flashnote.data.local.MindDumpDatabase
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+/** One persisted todo line when inserting or replacing capsule todo items. */
+data class TodoLineDraft(
+    val text: String,
+    val isDone: Boolean,
+)
+
+/** One draft media item selected in NOTE mode. */
+data class MediaDraft(
+    val id: Long? = null,
+    val tempRef: String? = null,
+    val uri: String,
+    val mimeType: String,
+    val width: Int? = null,
+    val height: Int? = null,
+    val sizeBytes: Long? = null,
+    val sortOrder: Int = 0,
+)
+
+class CapsuleRepository(
+    private val database: MindDumpDatabase,
+    private val capsuleDao: FlashCapsuleDao,
+    private val todoItemDao: TodoItemDao,
+    private val mediaItemDao: CapsuleMediaItemDao,
+    private val appFilesDir: File,
+    private val shouldAutoCleanupImages: () -> Boolean = { true },
+) {
+    fun observeActiveDesc(): Flow<List<FlashCapsule>> =
+        capsuleDao.observeActiveDesc().map { list -> list.map { it.toDomain() } }
+
+    fun observeActiveFavoritesDesc(): Flow<List<FlashCapsule>> =
+        capsuleDao.observeActiveFavoritesDesc().map { list -> list.map { it.toDomain() } }
+
+    /** Todo lines grouped by capsule id for active TODO-mode capsules (overlay feed). */
+    fun observeActiveTodoItemsByCapsule(): Flow<Map<Long, List<TodoItem>>> =
+        todoItemDao.observeTodoItemsForActiveTodoCapsules().map { entities ->
+            entities.groupBy { it.capsuleId }.mapValues { (_, rows) ->
+                rows.map { it.toDomain() }
+            }
+        }
+
+    suspend fun getById(id: Long): FlashCapsule? = withContext(Dispatchers.IO) {
+        capsuleDao.getById(id)?.toDomain()
+    }
+
+    suspend fun insertNew(
+        rawContent: String,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val content = trimmedNonBlankContent(rawContent)
+            ?: return@withContext Result.failure(EmptyCapsuleContentException())
+        if (!isKnownCapsuleType(capsuleType)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+        }
+        if (!isKnownInputMethod(inputMethod)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_input_method:$inputMethod"))
+        }
+        try {
+            val now = System.currentTimeMillis()
+            val entity = FlashCapsuleEntity(
+                id = 0,
+                content = content,
+                capsuleType = capsuleType,
+                inputMethod = inputMethod,
+                source = source,
+                createdAt = now,
+                updatedAt = now,
+                deletedAt = null,
+                noteId = null,
+                syncStatus = SyncStatusValues.LOCAL_ONLY,
+                contentMode = ContentModeValues.NOTE,
+            )
+            Result.success(capsuleDao.insert(entity))
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun insertTodoCapsule(
+        rawContent: String,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+    ): Result<Long> =
+        insertTodoCapsule(
+            lines = parseTodoLines(rawContent).map { TodoLineDraft(text = it, isDone = false) },
+            capsuleType = capsuleType,
+            inputMethod = inputMethod,
+            source = source,
+        )
+
+    suspend fun insertTodoCapsule(
+        lines: List<TodoLineDraft>,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val todoLines = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+        if (todoLines.isEmpty()) {
+            return@withContext Result.failure(EmptyTodoItemsException())
+        }
+        if (todoLines.any { lineTextContainsDisallowedNoteMediaRef(it.text) }) {
+            return@withContext Result.failure(IllegalStateException("todo_mode_media_not_supported"))
+        }
+        if (!isKnownCapsuleType(capsuleType)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+        }
+        if (!isKnownInputMethod(inputMethod)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_input_method:$inputMethod"))
+        }
+        try {
+            val now = System.currentTimeMillis()
+            val capsuleId = capsuleDao.insert(
+                FlashCapsuleEntity(
+                    id = 0,
+                    content = todoLines.joinToString("\n") { it.text },
+                    capsuleType = capsuleType,
+                    inputMethod = inputMethod,
+                    source = source,
+                    createdAt = now,
+                    updatedAt = now,
+                    deletedAt = null,
+                    noteId = null,
+                    syncStatus = SyncStatusValues.LOCAL_ONLY,
+                    contentMode = ContentModeValues.TODO,
+                ),
+            )
+            todoItemDao.insertAll(
+                todoLines.mapIndexed { index, line ->
+                    TodoItemEntity(
+                        capsuleId = capsuleId,
+                        content = line.text,
+                        sortOrder = index,
+                        isDone = line.isDone,
+                        doneAt = if (line.isDone) now else null,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                },
+            )
+            Result.success(capsuleId)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun softDeleteById(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.softDelete(id = id, deletedAt = now, updatedAt = now)
+        if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+        else Result.success(Unit)
+    }
+
+    /**
+     * Insert or update a draft row (overlay debounce / idle save). Empty [rawContent] returns
+     * [Result.success] with the current id and performs no write.
+     */
+    suspend fun upsertDraft(
+        id: Long?,
+        rawContent: String,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+    ): Result<Long?> = withContext(Dispatchers.IO) {
+        val content = trimmedNonBlankContent(rawContent)
+        if (content == null) {
+            return@withContext Result.success(id)
+        }
+        if (!isKnownCapsuleType(capsuleType)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+        }
+        if (!isKnownInputMethod(inputMethod)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_input_method:$inputMethod"))
+        }
+        try {
+            if (id == null) {
+                val now = System.currentTimeMillis()
+                val entity = FlashCapsuleEntity(
+                    id = 0,
+                    content = content,
+                    capsuleType = capsuleType,
+                    inputMethod = inputMethod,
+                    source = source,
+                    createdAt = now,
+                    updatedAt = now,
+                    deletedAt = null,
+                    noteId = null,
+                    syncStatus = SyncStatusValues.LOCAL_ONLY,
+                    contentMode = ContentModeValues.NOTE,
+                )
+                Result.success(capsuleDao.insert(entity))
+            } else {
+                val existing = capsuleDao.getById(id)
+                    ?: return@withContext Result.failure(CapsuleNotFoundException(id))
+                val now = System.currentTimeMillis()
+                val updated = existing.copy(
+                    content = content,
+                    capsuleType = capsuleType,
+                    inputMethod = inputMethod,
+                    updatedAt = now,
+                    contentMode = existing.contentMode,
+                )
+                val rows = capsuleDao.update(updated)
+                if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+                else Result.success(id)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateExisting(
+        id: Long,
+        rawContent: String,
+        capsuleType: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val content = trimmedNonBlankContent(rawContent)
+            ?: return@withContext Result.failure(EmptyCapsuleContentException())
+        if (!isKnownCapsuleType(capsuleType)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+        }
+        try {
+            val existing = capsuleDao.getById(id)
+                ?: return@withContext Result.failure(CapsuleNotFoundException(id))
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(
+                content = content,
+                capsuleType = capsuleType,
+                updatedAt = now,
+                contentMode = existing.contentMode,
+            )
+            val rows = capsuleDao.update(updated)
+            if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+            else Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteHardById(id: Long) = withContext(Dispatchers.IO) {
+        val mediaRows = mediaItemDao.listByCapsuleIdSync(id)
+        capsuleDao.getById(id)?.voiceRecordingPath?.let { path ->
+            runCatching { File(path).delete() }
+        }
+        capsuleDao.deleteById(id)
+        purgeOrphanLocalAttachmentFilesFullyRemoved(mediaRows)
+    }
+
+    suspend fun updateVoiceRecordingPath(id: Long, path: String?): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            if (capsuleDao.getById(id) == null) {
+                return@withContext Result.failure(CapsuleNotFoundException(id))
+            }
+            val now = System.currentTimeMillis()
+            val rows = capsuleDao.updateVoiceRecordingPath(id, path, now)
+            if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+            else Result.success(Unit)
+        }
+
+    suspend fun togglePinned(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(id)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(id))
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.setPinned(id, !existing.isPinned, now)
+        if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+        else Result.success(Unit)
+    }
+
+    suspend fun toggleFavorite(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(id)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(id))
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.setFavorite(id, !existing.isFavorite, now)
+        if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+        else Result.success(Unit)
+    }
+
+    fun observeDeletedDesc(): Flow<List<FlashCapsule>> =
+        capsuleDao.observeDeletedDesc().map { list -> list.map { it.toDomain() } }
+
+    suspend fun restoreById(id: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.restore(id, now)
+        if (rows == 0) Result.failure(CapsuleNotFoundException(id))
+        else Result.success(Unit)
+    }
+
+    /** Permanently removes soft-deleted capsules whose [FlashCapsuleEntity.deletedAt] is older than cutoff. */
+    suspend fun purgeSoftDeletedOlderThan(retentionMillis: Long): Int = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - retentionMillis
+        val (n, doomedMedia) = database.withTransaction {
+            val doomedIds = capsuleDao.listIdsSoftDeletedBefore(cutoff)
+            val mediaRows = doomedIds.flatMap { mediaItemDao.listByCapsuleIdSync(it) }
+            capsuleDao.purgeSoftDeletedBefore(cutoff) to mediaRows
+        }
+        purgeOrphanLocalAttachmentFilesFullyRemoved(doomedMedia)
+        n
+    }
+
+    /**
+     * Manual maintenance: scans app-private `attachments/` and removes files that are no longer
+     * referenced by any media row.
+     *
+     * Returns deleted file count.
+     */
+    suspend fun cleanupOrphanLocalAttachmentFiles(): Int = withContext(Dispatchers.IO) {
+        val root = File(appFilesDir, "attachments")
+        if (!root.isDirectory) return@withContext 0
+        var deleted = 0
+        root.walkTopDown().forEach { f ->
+            if (!f.isFile) return@forEach
+            val uri = Uri.fromFile(f).toString()
+            if (mediaItemDao.countByUri(uri) != 0) return@forEach
+            if (runCatching { f.delete() }.getOrDefault(false)) {
+                deleted++
+            }
+        }
+        deleted
+    }
+
+    fun observeTodoItems(capsuleId: Long): Flow<List<TodoItem>> =
+        todoItemDao.observeByCapsuleId(capsuleId).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun listTodoItemsSync(capsuleId: Long): List<TodoItem> = withContext(Dispatchers.IO) {
+        todoItemDao.listByCapsuleIdSync(capsuleId).map { it.toDomain() }
+    }
+
+    fun observeMediaItems(capsuleId: Long): Flow<List<CapsuleMediaItem>> =
+        mediaItemDao.observeByCapsuleId(capsuleId).map { rows -> rows.map { it.toDomain() } }
+
+    fun observeActiveFirstMediaUris(): Flow<Map<Long, String>> =
+        mediaItemDao.observeFirstMediaForActiveCapsules().map { rows ->
+            rows.associate { it.capsuleId to it.uri }
+        }
+
+    /**
+     * Active NOTE media grouped by capsule id, keyed for [Markdown materialize] lookup:
+     * numeric id as string, and `attachments/...` path when the stored file URI is under app `attachments/`.
+     */
+    fun observeActiveMediaTokenUriMaps(): Flow<Map<Long, Map<String, String>>> =
+        mediaItemDao.observeMediaForActiveCapsules().map { rows ->
+            rows.groupBy { it.capsuleId }.mapValues { (_, mediaRows) ->
+                buildMap {
+                    for (r in mediaRows) {
+                        put(r.mediaId.toString(), r.uri)
+                        relativeAttachmentPathFromStoredUriForCapsule(appFilesDir, r.uri)?.let { put(it, r.uri) }
+                    }
+                }
+            }
+        }
+
+    suspend fun listMediaItemsSync(capsuleId: Long): List<CapsuleMediaItem> = withContext(Dispatchers.IO) {
+        mediaItemDao.listByCapsuleIdSync(capsuleId).map { it.toDomain() }
+    }
+
+    suspend fun replaceMediaItems(
+        capsuleId: Long,
+        items: List<MediaDraft>,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            database.withTransaction {
+                val existing = capsuleDao.getById(capsuleId) ?: throw CapsuleNotFoundException(capsuleId)
+                if (existing.contentMode == ContentModeValues.TODO) {
+                    throw IllegalStateException("todo_mode_media_not_supported")
+                }
+                val now = System.currentTimeMillis()
+                replaceMediaItemsInternal(mediaItemDao, capsuleId, items, now)
+            }
+        }.fold(
+            onSuccess = { result ->
+                runPostReplaceMediaGc(result)
+                Result.success(Unit)
+            },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    suspend fun appendMediaItems(
+        capsuleId: Long,
+        items: List<MediaDraft>,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(capsuleId)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        if (existing.contentMode == ContentModeValues.TODO) {
+            return@withContext Result.failure(IllegalStateException("todo_mode_media_not_supported"))
+        }
+        val now = System.currentTimeMillis()
+        val baseOrder = mediaItemDao.listByCapsuleIdSync(capsuleId).size
+        val append = normalizeMediaDrafts(items).mapIndexed { index, item ->
+            item.copy(sortOrder = baseOrder + index)
+        }
+        if (append.isNotEmpty()) {
+            mediaItemDao.insertAll(
+                append.map { draft ->
+                    CapsuleMediaItemEntity(
+                        capsuleId = capsuleId,
+                        uri = draft.uri,
+                        mimeType = draft.mimeType,
+                        width = draft.width,
+                        height = draft.height,
+                        sizeBytes = draft.sizeBytes,
+                        sortOrder = draft.sortOrder,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                },
+            )
+        }
+        Result.success(Unit)
+    }
+
+    suspend fun removeMediaItem(mediaId: Long): Result<Unit> = withContext(Dispatchers.IO) {
+        val row = mediaItemDao.getById(mediaId)
+            ?: return@withContext Result.failure(IllegalStateException("media_item_not_found:$mediaId"))
+        val uri = row.uri
+        val rows = mediaItemDao.deleteById(mediaId)
+        if (rows == 0) Result.failure(IllegalStateException("media_item_not_found:$mediaId"))
+        else {
+            deleteAppLocalAttachmentFileIfUnreferenced(uri)
+            Result.success(Unit)
+        }
+    }
+
+    suspend fun renderMarkdownWithMedia(capsuleId: Long): Result<String> = withContext(Dispatchers.IO) {
+        val capsule = capsuleDao.getById(capsuleId)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        validateMarkdownMediaReferences(capsule.content, capsuleId).map { capsule.content }
+    }
+
+    suspend fun validateMarkdownMediaReferences(
+        content: String,
+        capsuleId: Long,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureMarkdownMediaReferencesValid(content, capsuleId, mediaItemDao, appFilesDir)
+        }.fold(
+            onSuccess = { Result.success(Unit) },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    suspend fun upsertNoteWithMedia(
+        id: Long?,
+        rawContent: String,
+        capsuleType: String,
+        inputMethod: String,
+        source: String,
+        items: List<MediaDraft>,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val content = trimmedNonBlankContent(rawContent)
+            ?: return@withContext Result.failure(EmptyCapsuleContentException())
+        if (!isKnownCapsuleType(capsuleType)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+        }
+        if (!isKnownInputMethod(inputMethod)) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_input_method:$inputMethod"))
+        }
+        runCatching {
+            val (capsuleId, replaceGc) = database.withTransaction {
+                val now = System.currentTimeMillis()
+                if (id == null) {
+                    val newId = capsuleDao.insert(
+                        FlashCapsuleEntity(
+                            id = 0,
+                            content = content,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                            createdAt = now,
+                            updatedAt = now,
+                            deletedAt = null,
+                            noteId = null,
+                            syncStatus = SyncStatusValues.LOCAL_ONLY,
+                            contentMode = ContentModeValues.NOTE,
+                        ),
+                    )
+                    val replaceRes = replaceMediaItemsInternal(mediaItemDao, newId, items, now)
+                    val rewritten = rewriteMarkdownMediaReferences(content, replaceRes.persisted)
+                    val existing = capsuleDao.getById(newId) ?: throw CapsuleNotFoundException(newId)
+                    val rows = capsuleDao.update(
+                        existing.copy(
+                            content = rewritten,
+                            updatedAt = now,
+                            contentMode = ContentModeValues.NOTE,
+                        ),
+                    )
+                    if (rows == 0) throw CapsuleNotFoundException(newId)
+                    ensureMarkdownMediaReferencesValid(rewritten, newId, mediaItemDao, appFilesDir)
+                    newId to replaceRes
+                } else {
+                    val existing = capsuleDao.getById(id) ?: throw CapsuleNotFoundException(id)
+                    if (existing.contentMode == ContentModeValues.TODO) {
+                        todoItemDao.deleteByCapsuleId(id)
+                    }
+                    val replaceRes = replaceMediaItemsInternal(mediaItemDao, id, items, now)
+                    val rewritten = rewriteMarkdownMediaReferences(content, replaceRes.persisted)
+                    val rows = capsuleDao.update(
+                        existing.copy(
+                            content = rewritten,
+                            capsuleType = capsuleType,
+                            inputMethod = inputMethod,
+                            source = source,
+                            updatedAt = now,
+                            contentMode = ContentModeValues.NOTE,
+                        ),
+                    )
+                    if (rows == 0) throw CapsuleNotFoundException(id)
+                    ensureMarkdownMediaReferencesValid(rewritten, id, mediaItemDao, appFilesDir)
+                    id to replaceRes
+                }
+            }
+            runPostReplaceMediaGc(replaceGc)
+            capsuleId
+        }.fold(
+            onSuccess = { Result.success(it) },
+            onFailure = { Result.failure(it) },
+        )
+    }
+
+    suspend fun updateExistingNoteWithMedia(
+        id: Long,
+        rawContent: String,
+        capsuleType: String,
+        items: List<MediaDraft>,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(id)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(id))
+        upsertNoteWithMedia(
+            id = id,
+            rawContent = rawContent,
+            capsuleType = capsuleType,
+            inputMethod = existing.inputMethod,
+            source = existing.source,
+            items = items,
+        ).map { Unit }
+    }
+
+    suspend fun replaceTodoItems(
+        capsuleId: Long,
+        lines: List<TodoLineDraft>,
+        capsuleType: String,
+    ): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val normalized = lines.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() }
+            if (normalized.isEmpty()) {
+                return@withContext Result.failure(EmptyTodoItemsException())
+            }
+            if (normalized.any { lineTextContainsDisallowedNoteMediaRef(it.text) }) {
+                return@withContext Result.failure(IllegalStateException("todo_mode_media_not_supported"))
+            }
+            if (!isKnownCapsuleType(capsuleType)) {
+                return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$capsuleType"))
+            }
+            runCatching {
+                database.withTransaction {
+                    val existing = capsuleDao.getById(capsuleId) ?: throw CapsuleNotFoundException(capsuleId)
+                    val now = System.currentTimeMillis()
+                    val oldMedia = mediaItemDao.listByCapsuleIdSync(capsuleId)
+                    todoItemDao.deleteByCapsuleId(capsuleId)
+                    mediaItemDao.deleteByCapsuleId(capsuleId)
+                    todoItemDao.insertAll(
+                        normalized.mapIndexed { index, line ->
+                            TodoItemEntity(
+                                capsuleId = capsuleId,
+                                content = line.text,
+                                sortOrder = index,
+                                isDone = line.isDone,
+                                doneAt = if (line.isDone) now else null,
+                                createdAt = now,
+                                updatedAt = now,
+                            )
+                        },
+                    )
+                    val rows = capsuleDao.update(
+                        existing.copy(
+                            content = normalized.joinToString("\n") { it.text },
+                            capsuleType = capsuleType,
+                            updatedAt = now,
+                            contentMode = ContentModeValues.TODO,
+                        ),
+                    )
+                    if (rows == 0) throw CapsuleNotFoundException(capsuleId)
+                    oldMedia
+                }
+            }.fold(
+                onSuccess = { oldMedia ->
+                    purgeOrphanLocalAttachmentFilesFullyRemoved(oldMedia)
+                    Result.success(Unit)
+                },
+                onFailure = { Result.failure(it) },
+            )
+        }
+
+    suspend fun toggleTodoItemDone(itemId: Long, isDone: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val rows = todoItemDao.updateDone(
+                id = itemId,
+                isDone = isDone,
+                doneAt = if (isDone) now else null,
+                updatedAt = now,
+            )
+            if (rows == 0) Result.failure(IllegalStateException("todo_item_not_found:$itemId"))
+            else Result.success(Unit)
+        }
+
+    fun observeTodoProgress(capsuleId: Long): Flow<TodoProgress> =
+        todoItemDao.observeByCapsuleId(capsuleId).map { rows ->
+            val completed = rows.count { it.isDone }
+            TodoProgress(totalCount = rows.size, completedCount = completed)
+        }
+
+    fun observeTodoProgressAll(): Flow<Map<Long, TodoProgress>> =
+        todoItemDao.observeTodoProgressAll().map { rows ->
+            rows.associate { row ->
+                row.capsuleId to TodoProgress(
+                    totalCount = row.totalCount,
+                    completedCount = row.completedCount,
+                )
+            }
+        }
+
+    /**
+     * Converts a todo capsule to a plain note: merges todo lines into [FlashCapsuleEntity.content]
+     * as plain text (no `[ ]` / `[x]` markers), sets [FlashCapsuleEntity.contentMode] to
+     * [ContentModeValues.NOTE], deletes todo rows, and persists [newCapsuleType] (the color the user
+     * picked when leaving 待办). Passing
+     * [CapsuleTypeValues.ORANGE] is coerced to [CapsuleTypeValues.BLUE] so a note never stays on the
+     * todo-only color while in note mode.
+     */
+    suspend fun convertTodoCapsuleToNote(
+        capsuleId: Long,
+        newCapsuleType: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val existing = capsuleDao.getById(capsuleId)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        if (!isKnownCapsuleType(newCapsuleType) || newCapsuleType == CapsuleTypeValues.ALL) {
+            return@withContext Result.failure(IllegalArgumentException("unknown_capsule_type:$newCapsuleType"))
+        }
+        val persistedCapsuleType =
+            if (newCapsuleType == CapsuleTypeValues.ORANGE) CapsuleTypeValues.BLUE else newCapsuleType
+        val todoItems = todoItemDao.listByCapsuleIdSync(capsuleId)
+        val merged = todoItems.joinToString("\n") { it.content }.ifBlank { existing.content }
+        val now = System.currentTimeMillis()
+        val rows = capsuleDao.update(
+            existing.copy(
+                content = merged,
+                capsuleType = persistedCapsuleType,
+                contentMode = ContentModeValues.NOTE,
+                updatedAt = now,
+            ),
+        )
+        if (rows == 0) {
+            return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        }
+        todoItemDao.deleteByCapsuleId(capsuleId)
+        Result.success(Unit)
+    }
+
+    private fun runPostReplaceMediaGc(result: ReplaceMediaResult) {
+        purgeOrphanLocalAttachmentFilesAfterReplace(result.gcOldRows, result.gcNewUriSet)
+    }
+
+    private fun purgeOrphanLocalAttachmentFilesAfterReplace(
+        oldRows: List<CapsuleMediaItemEntity>,
+        newUriSet: Set<String>,
+    ) {
+        val candidates = oldRows.map { it.uri }.distinct().filter { it !in newUriSet }
+        for (uri in candidates) {
+            deleteAppLocalAttachmentFileIfUnreferenced(uri)
+        }
+    }
+
+    private fun purgeOrphanLocalAttachmentFilesFullyRemoved(removedRows: List<CapsuleMediaItemEntity>) {
+        for (uri in removedRows.map { it.uri }.distinct()) {
+            deleteAppLocalAttachmentFileIfUnreferenced(uri)
+        }
+    }
+
+    private fun deleteAppLocalAttachmentFileIfUnreferenced(uriString: String) {
+        if (!shouldAutoCleanupImages()) return
+        val file = localAttachmentFileUnderAppFilesDir(appFilesDir, uriString) ?: return
+        if (mediaItemDao.countByUri(uriString) != 0) return
+        runCatching { file.delete() }
+    }
+}
+
+private fun FlashCapsuleEntity.toDomain(): FlashCapsule = FlashCapsule(
+    id = id,
+    content = content,
+    capsuleType = capsuleType,
+    inputMethod = inputMethod,
+    source = source,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+    noteId = noteId,
+    syncStatus = syncStatus,
+    contentMode = contentMode,
+    voiceRecordingPath = voiceRecordingPath,
+    isPinned = isPinned,
+    isFavorite = isFavorite,
+)
+
+private fun TodoItemEntity.toDomain(): TodoItem = TodoItem(
+    id = id,
+    capsuleId = capsuleId,
+    content = content,
+    sortOrder = sortOrder,
+    isDone = isDone,
+    doneAt = doneAt,
+)
+
+private fun trimmedNonBlankContent(raw: String): String? {
+    val t = raw.trim()
+    return t.takeIf { it.isNotEmpty() }
+}
+
+private fun parseTodoLines(raw: String): List<String> =
+    raw.split("\n")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+private fun isKnownCapsuleType(value: String): Boolean =
+    value == CapsuleTypeValues.RED ||
+        value == CapsuleTypeValues.ORANGE ||
+        value == CapsuleTypeValues.YELLOW ||
+        value == CapsuleTypeValues.GREEN ||
+        value == CapsuleTypeValues.BLUE
+
+private fun isKnownInputMethod(value: String): Boolean =
+    value == InputMethodValues.VOICE ||
+        value == InputMethodValues.MANUAL ||
+        value == InputMethodValues.MIXED
+
+class EmptyCapsuleContentException : Exception("empty_capsule_content")
+class EmptyTodoItemsException : Exception("empty_todo_items")
+
+class CapsuleNotFoundException(val capsuleId: Long) : Exception("capsule_not_found:$capsuleId")
+
+private val MARKDOWN_MEDIA_REF_REGEX = Regex("!\\[[^\\]]*\\]\\(minddump-media://([^\\)]+)\\)")
+private val WIKILINK_ATTACHMENT_REF_REGEX = Regex("!\\[\\[(attachments/[^\\]]+)\\]\\]")
+
+private data class PersistedMediaRef(
+    val draft: MediaDraft,
+    val mediaId: Long,
+)
+
+private data class ReplaceMediaResult(
+    val persisted: List<PersistedMediaRef>,
+    val gcOldRows: List<CapsuleMediaItemEntity>,
+    val gcNewUriSet: Set<String>,
+)
+
+private fun normalizeMediaDrafts(items: List<MediaDraft>): List<MediaDraft> =
+    items.mapNotNull { item ->
+        val uri = item.uri.trim()
+        if (uri.isEmpty()) null
+        else item.copy(uri = uri)
+    }.mapIndexed { index, item ->
+        item.copy(sortOrder = index)
+    }
+
+private fun parseMinddumpRefTokens(content: String): List<String> =
+    MARKDOWN_MEDIA_REF_REGEX.findAll(content).map { it.groupValues[1].trim() }.toList()
+
+private fun parseWikilinkAttachmentPaths(content: String): List<String> =
+    WIKILINK_ATTACHMENT_REF_REGEX.findAll(content).map { it.groupValues[1].trim() }.toList()
+
+private fun lineTextContainsDisallowedNoteMediaRef(text: String): Boolean =
+    MARKDOWN_MEDIA_REF_REGEX.containsMatchIn(text) || WIKILINK_ATTACHMENT_REF_REGEX.containsMatchIn(text)
+
+private fun ensureMarkdownMediaReferencesValid(
+    content: String,
+    capsuleId: Long,
+    mediaItemDao: CapsuleMediaItemDao,
+    appFilesDir: File,
+) {
+    val rows = mediaItemDao.listByCapsuleIdSync(capsuleId)
+    val existingIds = rows.map { it.id }.toSet()
+    val validPaths = rows.mapNotNull { relativeAttachmentPathFromStoredUriForCapsule(appFilesDir, it.uri) }.toSet()
+
+    val paths = parseWikilinkAttachmentPaths(content)
+    val invalidPath = paths.firstOrNull { it !in validPaths }
+    if (invalidPath != null) {
+        throw IllegalStateException("invalid_media_reference:$invalidPath")
+    }
+
+    val mindTokens = parseMinddumpRefTokens(content)
+    if (mindTokens.isEmpty() && paths.isEmpty()) return
+
+    val invalidRef = mindTokens.firstOrNull { it.toLongOrNull() == null }
+    if (invalidRef != null) {
+        throw IllegalStateException("invalid_media_reference:$invalidRef")
+    }
+    val missing = mindTokens.mapNotNull { it.toLongOrNull() }.firstOrNull { it !in existingIds }
+    if (missing != null) {
+        throw IllegalStateException("missing_media_reference:$missing")
+    }
+}
+
+private fun relativeAttachmentPathFromStoredUriForCapsule(filesDir: File, uriString: String): String? {
+    val u = uriString.trim()
+    if (u.isEmpty()) return null
+    val parsed = try {
+        Uri.parse(u)
+    } catch (_: Exception) {
+        return null
+    }
+    if (parsed.scheme != "file") return null
+    val path = parsed.path ?: return null
+    val base = filesDir.canonicalFile
+    val attachmentsRoot = File(base, "attachments").canonicalFile
+    val target = File(path).canonicalFile
+    val rootPath = attachmentsRoot.path
+    val targetPath = target.path
+    if (targetPath != rootPath && !targetPath.startsWith(rootPath + File.separator)) return null
+    return base.toPath().relativize(target.toPath()).toString().replace(File.separatorChar, '/')
+}
+
+private fun rewriteMarkdownMediaReferences(
+    content: String,
+    persisted: List<PersistedMediaRef>,
+): String {
+    if (persisted.isEmpty()) return content
+    val tokenToId = mutableMapOf<String, Long>()
+    persisted.forEach { row ->
+        row.draft.id?.let { tokenToId[it.toString()] = row.mediaId }
+        row.draft.tempRef?.takeIf { it.isNotBlank() }?.let { tokenToId[it] = row.mediaId }
+    }
+    if (tokenToId.isEmpty()) return content
+    return MARKDOWN_MEDIA_REF_REGEX.replace(content) { match ->
+        val token = match.groupValues[1].trim()
+        val mapped = tokenToId[token] ?: return@replace match.value
+        match.value.replace("minddump-media://$token", "minddump-media://$mapped")
+    }
+}
+
+private fun replaceMediaItemsInternal(
+    mediaItemDao: CapsuleMediaItemDao,
+    capsuleId: Long,
+    items: List<MediaDraft>,
+    now: Long,
+): ReplaceMediaResult {
+    val oldRows = mediaItemDao.listByCapsuleIdSync(capsuleId)
+    val normalized = normalizeMediaDrafts(items)
+    val newUriSet = normalized.map { it.uri }.toSet()
+    mediaItemDao.deleteByCapsuleId(capsuleId)
+    if (normalized.isEmpty()) {
+        return ReplaceMediaResult(emptyList(), oldRows, newUriSet)
+    }
+    val inserted = mediaItemDao.insertAll(
+        normalized.map { draft ->
+            CapsuleMediaItemEntity(
+                capsuleId = capsuleId,
+                uri = draft.uri,
+                mimeType = draft.mimeType,
+                width = draft.width,
+                height = draft.height,
+                sizeBytes = draft.sizeBytes,
+                sortOrder = draft.sortOrder,
+                createdAt = now,
+                updatedAt = now,
+            )
+        },
+    )
+    val persisted = normalized.zip(inserted).map { (draft, mediaId) ->
+        PersistedMediaRef(draft = draft, mediaId = mediaId)
+    }
+    return ReplaceMediaResult(persisted, oldRows, newUriSet)
+}
+
+private fun localAttachmentFileUnderAppFilesDir(filesDir: File, uriString: String): File? {
+    val rel = relativeAttachmentPathFromStoredUriForCapsule(filesDir, uriString) ?: return null
+    val base = filesDir.canonicalFile
+    val target = File(filesDir, rel).canonicalFile
+    val basePath = base.path
+    val targetPath = target.path
+    if (targetPath != basePath && !targetPath.startsWith(basePath + File.separator)) return null
+    return target.takeIf { it.isFile }
+}
+
+private fun CapsuleMediaItemEntity.toDomain(): CapsuleMediaItem = CapsuleMediaItem(
+    id = id,
+    capsuleId = capsuleId,
+    uri = uri,
+    mimeType = mimeType,
+    width = width,
+    height = height,
+    sizeBytes = sizeBytes,
+    sortOrder = sortOrder,
+)

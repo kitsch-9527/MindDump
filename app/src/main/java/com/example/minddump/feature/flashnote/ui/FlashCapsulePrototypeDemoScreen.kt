@@ -1,245 +1,234 @@
 package com.example.minddump.feature.flashnote.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.minddump.R
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import com.example.minddump.feature.capsule.data.local.CapsuleTypeValues
+import com.example.minddump.feature.capsule.data.local.ContentModeValues
+import com.example.minddump.feature.capsule.ui.theme.CapsuleDisplaySurfaceMode
+import com.example.minddump.feature.capsule.ui.theme.CapsuleOverlayStylePalette
+import com.example.minddump.feature.capsule.ui.theme.CapsuleUiTokens
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleAlpha
+import com.example.minddump.feature.capsule.ui.theme.HomeStyleTokens
+import com.example.minddump.feature.capsule.ui.theme.capsuleModeVisualTokens
+import com.example.minddump.feature.capsule.ui.theme.capsuleTypeColor
 
-private val MdToolbarBg = Color(0xEB2E3E57)
-private val MdCapsuleYellow = Color(0xFFF5B942)
-private val MdCapsulePurple = Color(0xFF9D7CF7)
-private val MdCapsuleBlue = Color(0xFF4DA3FF)
-private val MdCapsuleRed = Color(0xFFFF6B6B)
-private val MdCapsuleIndigo = Color(0xFF5D7CFA)
-private val MdTextOnColor = Color(0xFFFFFFFF)
-private val MdStrokeCapsule = Color.White.copy(alpha = 0.32f)
-private val DemoBackdrop = Color(0xFF12151C)
+private val OverlayHomeCardShadow =
+    capsuleModeVisualTokens(CapsuleDisplaySurfaceMode.HomePaper).cardShadow
 
-private enum class CapsuleTone {
-    Yellow,
-    Purple,
-    Blue,
-    Red,
-    Indigo
+private val OverlayPanelContentWidth = 296.dp
+private val OverlayToolbarHeight = 44.dp
+private val OverlayToolbarCorner = 16.dp
+private val OverlayToolbarIconSize = 18.dp
+private val OverlayToolbarIconButtonSize = 40.dp
+
+private fun overlayTypeSortRank(capsuleType: String): Int = when (capsuleType) {
+    CapsuleTypeValues.RED -> 0 // 重要
+    CapsuleTypeValues.ORANGE -> 1 // 待办
+    else -> 2 // 其他
 }
 
-private enum class CapsuleActionKind {
-    Arrow,
-    Send,
-    Check
-}
+/** 工具条展开/收起：仅作用于红色「重要」与待办模式胶囊。 */
+private fun overlayToolbarBulkExpandTarget(item: OverlayCapsuleItem): Boolean =
+    item.capsuleType == CapsuleTypeValues.RED ||
+        item.contentMode == ContentModeValues.TODO
 
-private data class DemoCapsule(
-    val text: String,
-    val tone: CapsuleTone,
-    val action: CapsuleActionKind,
-    val selected: Boolean = false
-)
-
-private enum class OverlayDemoState {
-    Expanded,
-    Collapsed
-}
-
-private fun CapsuleTone.toColor(): Color = when (this) {
-    CapsuleTone.Yellow -> MdCapsuleYellow
-    CapsuleTone.Purple -> MdCapsulePurple
-    CapsuleTone.Blue -> MdCapsuleBlue
-    CapsuleTone.Red -> MdCapsuleRed
-    CapsuleTone.Indigo -> MdCapsuleIndigo
+private fun overlayCapsulePreviewText(item: OverlayCapsuleItem): String {
+    val raw = item.content.trim()
+    if (raw.isEmpty()) return "（空内容）"
+    val firstLine = raw.lineSequence()
+        .map { it.trim() }
+        .firstOrNull { it.isNotEmpty() } ?: "（空内容）"
+    return if (item.contentMode == ContentModeValues.TODO) {
+        "Todo · $firstLine"
+    } else {
+        firstLine
+    }
 }
 
 @Composable
 fun FlashCapsulePrototypeDemoScreen(
-    onNavigateBack: () -> Unit
+    items: List<OverlayCapsuleItem>,
+    onNavigateBack: () -> Unit,
+    /** 工具条齿轮：进入应用主界面并结束本悬浮窗 Activity。 */
+    onToolbarOpenMainApp: () -> Unit = {},
+    /** 工具条「+」：打开与长按音量键相同的悬浮快速输入（不自动按住录音）。 */
+    onToolbarQuickInput: () -> Unit = {},
+    /** 收起态待办方框：切换某条 todo 的完成状态（写入 DB）。 */
+    onTodoItemDoneChange: (itemId: Long, isDone: Boolean) -> Unit = { _, _ -> },
+    /** 长按胶囊：在主应用内打开对应胶囊详情。 */
+    onCapsuleOpenInApp: (capsuleId: Long) -> Unit = {},
+    rootModifier: Modifier = Modifier.fillMaxSize(),
 ) {
-    val demoCapsules = remember {
-        listOf(
-            DemoCapsule("买菜：牛奶、鸡蛋、菠菜", CapsuleTone.Yellow, CapsuleActionKind.Arrow),
-            DemoCapsule("想法：语音转文字入口再靠右一点", CapsuleTone.Purple, CapsuleActionKind.Send),
-            DemoCapsule("会议 15:00 带原型链接", CapsuleTone.Blue, CapsuleActionKind.Arrow, selected = true),
-            DemoCapsule("别忘：回复架构评审 comment", CapsuleTone.Red, CapsuleActionKind.Check),
-            DemoCapsule("输入闪念...", CapsuleTone.Indigo, CapsuleActionKind.Arrow),
-            DemoCapsule("摘录：低打断、可扫读、右对齐", CapsuleTone.Yellow, CapsuleActionKind.Send),
-            DemoCapsule("TODO 给浮层加无障碍 label", CapsuleTone.Purple, CapsuleActionKind.Arrow),
-            DemoCapsule("长按音量键触发（示意）", CapsuleTone.Blue, CapsuleActionKind.Check)
-        )
-    }
-
-    var overlayState by remember { mutableStateOf(OverlayDemoState.Expanded) }
-
     BackHandler(onBack = onNavigateBack)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(DemoBackdrop)
-    ) {
+    Box(modifier = rootModifier) {
+        val outsideTapSource = remember { MutableInteractionSource() }
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable(
+                    interactionSource = outsideTapSource,
+                    indication = null,
+                ) { onNavigateBack() },
+        )
         OverlayPanelPrototype(
-            overlayState = overlayState,
-            demoCapsules = demoCapsules,
-            onCollapse = { overlayState = OverlayDemoState.Collapsed },
-            onExpand = { overlayState = OverlayDemoState.Expanded }
+            items = items,
+            onCollapse = onNavigateBack,
+            onToolbarOpenMainApp = onToolbarOpenMainApp,
+            onToolbarQuickInput = onToolbarQuickInput,
+            onTodoItemDoneChange = onTodoItemDoneChange,
+            onCapsuleOpenInApp = onCapsuleOpenInApp,
         )
     }
 }
 
 @Composable
 private fun OverlayPanelPrototype(
-    overlayState: OverlayDemoState,
-    demoCapsules: List<DemoCapsule>,
+    items: List<OverlayCapsuleItem>,
     onCollapse: () -> Unit,
-    onExpand: () -> Unit
+    onToolbarOpenMainApp: () -> Unit,
+    onToolbarQuickInput: () -> Unit,
+    onTodoItemDoneChange: (Long, Boolean) -> Unit,
+    onCapsuleOpenInApp: (capsuleId: Long) -> Unit,
 ) {
-    val density = LocalDensity.current
-    var collapsedPillOffsetPx by remember { mutableFloatStateOf(0f) }
+    val sortedItems = remember(items) { items.sortedBy { overlayTypeSortRank(it.capsuleType) } }
+    var expandedCapsuleId by remember { mutableLongStateOf(-1L) }
+    var expandAllTodoCapsules by remember { mutableStateOf(false) }
+    val expandedIdOrNull = expandedCapsuleId.takeIf { it >= 0L }
+
+    LaunchedEffect(sortedItems) {
+        val id = expandedIdOrNull
+        if (id != null && sortedItems.none { it.capsuleId == id }) {
+            expandedCapsuleId = -1L
+        }
+        if (expandAllTodoCapsules && sortedItems.none { overlayToolbarBulkExpandTarget(it) }) {
+            expandAllTodoCapsules = false
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val contentH = maxHeight
         val contentW = maxWidth
         val panelTopPad = contentH * 0.1f
         val panelEndPad = contentW * 8f / 390f
-        val slideXPx = remember(contentW, density) {
-            with(density) { (contentW * 12f / 360f).toPx().roundToInt() }
-        }
-        val toolbarH = 32.dp
+        val toolbarH = OverlayToolbarHeight
         val panelMaxH = contentH * 0.78f
         val gapToolbarStack = 8.dp
         val listHeight = (panelMaxH - toolbarH - gapToolbarStack).coerceAtLeast(48.dp)
-        val thresholdPx = remember(contentW, density) {
-            with(density) {
-                maxOf(6.dp.toPx(), (contentW * 8f / 360f).toPx())
-            }
-        }
-        val bottomMarginPx = remember(contentW, density) {
-            with(density) { (contentW * 12f / 360f).toPx() }
-        }
-        val pillHeightPx = remember(density) { with(density) { 40.dp.toPx() } }
-        val panelTopPx = remember(panelTopPad, density) { with(density) { panelTopPad.toPx() } }
-        val maxPillOffsetPx = remember(contentH, bottomMarginPx, pillHeightPx, panelTopPx, density) {
-            with(density) {
-                (contentH.toPx() - bottomMarginPx - pillHeightPx - panelTopPx).coerceAtLeast(0f)
-            }
-        }
 
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = panelTopPad, end = panelEndPad)
-                .width(160.dp)
+                .width(OverlayPanelContentWidth)
                 .height(panelMaxH),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            AnimatedVisibility(
-                visible = overlayState != OverlayDemoState.Collapsed,
-                enter = fadeIn(tween(160, easing = FastOutSlowInEasing)) +
-                    slideInHorizontally(tween(160, easing = FastOutSlowInEasing)) { slideXPx },
-                exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) +
-                    slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { slideXPx }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OverlayToolbar(
-                        onSettings = { },
-                        onAdd = { },
-                        onQuick = { },
-                        onCollapse = onCollapse,
-                        enabled = overlayState == OverlayDemoState.Expanded,
-                        modifier = Modifier
-                    )
-                    val listDesc =
-                        stringResource(R.string.flash_capsule_prototype_accessibility_capsule_list)
-                    LazyColumn(
-                        modifier = Modifier
-                            .width(160.dp)
-                            .height(listHeight)
-                            .semantics { contentDescription = listDesc },
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(demoCapsules, key = { it.text }) { item ->
-                            CapsuleRow(item = item)
+                OverlayToolbar(
+                    onSettings = onToolbarOpenMainApp,
+                    onAdd = onToolbarQuickInput,
+                    expandAllTodosActive = expandAllTodoCapsules,
+                    onExpandAllTodos = {
+                        expandAllTodoCapsules = !expandAllTodoCapsules
+                        if (expandAllTodoCapsules) {
+                            expandedCapsuleId = -1L
                         }
+                    },
+                    onCollapse = onCollapse,
+                    enabled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val listDesc =
+                    stringResource(R.string.flash_capsule_prototype_accessibility_capsule_list)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(listHeight)
+                        .semantics { contentDescription = listDesc },
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(sortedItems, key = { it.capsuleId }) { item ->
+                        val expanded =
+                            (expandAllTodoCapsules && overlayToolbarBulkExpandTarget(item)) ||
+                                (item.capsuleId == expandedIdOrNull)
+                        OverlayCapsuleFlashCard(
+                            item = item,
+                            expanded = expanded,
+                            onTodoItemDoneChange = onTodoItemDoneChange,
+                            onOpenInApp = { onCapsuleOpenInApp(item.capsuleId) },
+                            onToggleExpanded = {
+                                if (expandAllTodoCapsules && overlayToolbarBulkExpandTarget(item)) {
+                                    expandAllTodoCapsules = false
+                                    expandedCapsuleId = -1L
+                                } else {
+                                    if (expandAllTodoCapsules) expandAllTodoCapsules = false
+                                    expandedCapsuleId =
+                                        if (expanded) -1L else item.capsuleId
+                                }
+                            },
+                        )
                     }
                 }
-            }
-
-            AnimatedVisibility(
-                visible = overlayState == OverlayDemoState.Collapsed,
-                enter = fadeIn(tween(160, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(120, easing = FastOutSlowInEasing))
-            ) {
-                CollapsedPill(
-                    onExpand = onExpand,
-                    offsetYPx = collapsedPillOffsetPx,
-                    onOffsetYPxChange = { collapsedPillOffsetPx = it },
-                    thresholdPx = thresholdPx,
-                    maxOffsetPx = maxPillOffsetPx,
-                    modifier = Modifier
-                )
             }
         }
     }
@@ -249,46 +238,81 @@ private fun OverlayPanelPrototype(
 private fun OverlayToolbar(
     onSettings: () -> Unit,
     onAdd: () -> Unit,
-    onQuick: () -> Unit,
+    expandAllTodosActive: Boolean,
+    onExpandAllTodos: () -> Unit,
     onCollapse: () -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val toolbarDesc = stringResource(R.string.flash_capsule_prototype_accessibility_toolbar)
+    val settingsCd = stringResource(R.string.flash_capsule_prototype_accessibility_open_main_app)
     Row(
         modifier = modifier
-            .width(132.dp)
-            .height(32.dp)
+            .fillMaxWidth()
+            .height(OverlayToolbarHeight)
             .shadow(
-                elevation = 10.dp,
-                shape = RoundedCornerShape(10.dp),
-                ambientColor = Color.Black.copy(alpha = 0.24f),
-                spotColor = Color.Black.copy(alpha = 0.24f)
+                elevation = 6.dp,
+                shape = RoundedCornerShape(OverlayToolbarCorner),
+                ambientColor = OverlayHomeCardShadow,
+                spotColor = OverlayHomeCardShadow,
             )
-            .clip(RoundedCornerShape(10.dp))
-            .background(MdToolbarBg)
+            .clip(RoundedCornerShape(OverlayToolbarCorner))
+            .background(HomeStyleTokens.topBarBackground)
             .padding(horizontal = 8.dp)
             .semantics { contentDescription = toolbarDesc },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        val iconMod = Modifier.size(14.dp)
-        val btnMod = Modifier.size(28.dp)
+        val iconMod = Modifier.size(OverlayToolbarIconSize)
+        val btnMod = Modifier.size(OverlayToolbarIconButtonSize)
         ToolbarIconButton(
             onClick = onSettings,
             enabled = enabled,
             modifier = btnMod
         ) {
-            Icon(Icons.Filled.Settings, null, modifier = iconMod, tint = Color.White.copy(alpha = 0.88f))
+            Icon(
+                Icons.Filled.Settings,
+                contentDescription = settingsCd,
+                modifier = iconMod,
+                tint = HomeStyleTokens.topBarForeground.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
+            )
         }
         ToolbarIconButton(onClick = onAdd, enabled = enabled, modifier = btnMod) {
-            Icon(Icons.Filled.Add, null, modifier = iconMod, tint = Color.White.copy(alpha = 0.88f))
+            Icon(
+                Icons.Filled.Add,
+                null,
+                modifier = iconMod,
+                tint = HomeStyleTokens.topBarForeground.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
+            )
         }
-        ToolbarIconButton(onClick = onQuick, enabled = enabled, modifier = btnMod) {
-            Icon(Icons.Filled.Bolt, null, modifier = iconMod, tint = Color.White.copy(alpha = 0.88f))
+        val expandCd = if (expandAllTodosActive) {
+            stringResource(R.string.flash_capsule_prototype_accessibility_collapse_all_todos)
+        } else {
+            stringResource(R.string.flash_capsule_prototype_accessibility_expand_all_todos)
+        }
+        ToolbarIconButton(onClick = onExpandAllTodos, enabled = enabled, modifier = btnMod) {
+            Icon(
+                imageVector = if (expandAllTodosActive) Icons.Filled.UnfoldLess else Icons.Filled.UnfoldMore,
+                contentDescription = expandCd,
+                modifier = iconMod,
+                tint = HomeStyleTokens.topBarForeground.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
+            )
         }
         ToolbarIconButton(onClick = onCollapse, enabled = enabled, modifier = btnMod) {
-            Icon(Icons.Filled.ChevronLeft, null, modifier = iconMod, tint = Color.White.copy(alpha = 0.88f))
+            Icon(
+                Icons.Filled.ChevronLeft,
+                null,
+                modifier = iconMod,
+                tint = HomeStyleTokens.topBarForeground.copy(
+                    alpha = HomeStyleAlpha.iconOnStrongSurface,
+                ),
+            )
         }
     }
 }
@@ -303,152 +327,291 @@ private fun ToolbarIconButton(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.clip(RoundedCornerShape(6.dp))
+        modifier = modifier.clip(RoundedCornerShape(8.dp))
     ) {
         content()
     }
 }
 
 @Composable
-private fun CapsuleRow(item: DemoCapsule) {
-    val shape = RoundedCornerShape(16.dp)
-    val ringPx = 2.dp
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(32.dp)
-            .shadow(
-                elevation = 6.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = 0.18f),
-                spotColor = Color.Black.copy(alpha = 0.18f)
+private fun CompactTodoCheckbox(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    toggleContentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .border(
+                1.5.dp,
+                CapsuleOverlayStylePalette.onTintedCapsuleCheckboxBorder,
+                RoundedCornerShape(4.dp),
             )
-            .clip(shape)
-            .background(item.tone.toColor())
-            .border(1.dp, MdStrokeCapsule, shape)
-            .padding(start = 12.dp, end = 8.dp)
-            .then(
-                if (item.selected) {
-                    Modifier.border(ringPx, Color.White.copy(alpha = 0.4f), shape)
+            .background(
+                if (checked) {
+                    CapsuleOverlayStylePalette.onTintedCapsuleCheckboxFill
                 } else {
-                    Modifier
-                }
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Color.Transparent
+                },
+            )
+            .semantics { contentDescription = toggleContentDescription }
+            .clickable { onCheckedChange(!checked) },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = item.text,
-            color = MdTextOnColor,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-            lineHeight = 15.6.sp
-        )
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-        ) {
-            CapsuleActionIcon(kind = item.action)
+        if (checked) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = HomeStyleTokens.primaryOnPaper,
+            )
         }
     }
 }
 
 @Composable
-private fun CapsuleActionIcon(kind: CapsuleActionKind) {
-    val tint = MdTextOnColor
-    when (kind) {
-        CapsuleActionKind.Arrow -> Icon(
-            Icons.Filled.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(10.dp),
-            tint = tint
-        )
-        CapsuleActionKind.Send -> Icon(
-            Icons.AutoMirrored.Outlined.Send,
-            contentDescription = null,
-            modifier = Modifier.size(10.dp),
-            tint = tint
-        )
-        CapsuleActionKind.Check -> Icon(
-            Icons.Outlined.Check,
-            contentDescription = null,
-            modifier = Modifier.size(10.dp),
-            tint = tint
-        )
+private fun OverlayCollapsedTodoChecklistBlock(
+    item: OverlayCapsuleItem,
+    onTodoItemDoneChange: (Long, Boolean) -> Unit,
+) {
+    val lines = item.todoLines
+    if (lines.isEmpty()) return
+
+    val firstIncomplete = lines.firstOrNull { !it.isDone }
+    if (firstIncomplete == null) {
+        if (lines.size == 1) {
+            val line = lines[0]
+            val lineCd = stringResource(
+                R.string.flash_capsule_prototype_todo_checkbox_cd,
+                line.text.ifBlank { "…" },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompactTodoCheckbox(
+                    checked = true,
+                    onCheckedChange = { onTodoItemDoneChange(line.itemId, it) },
+                    toggleContentDescription = lineCd,
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+                Text(
+                    text = line.text.ifBlank { "（空）" },
+                    modifier = Modifier.weight(1f),
+                    color = HomeStyleTokens.topBarForeground,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    textDecoration = TextDecoration.LineThrough,
+                )
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.flash_capsule_prototype_todo_all_done),
+                modifier = Modifier.fillMaxWidth(),
+                color = CapsuleOverlayStylePalette.onTintedCapsuleSecondaryLabelWarm,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+
+    val showProgress = lines.size > 1
+    val doneCount = lines.count { it.isDone }
+    val total = lines.size
+    val progressLabel =
+        stringResource(R.string.todo_overlay_collapsed_progress, doneCount, total)
+    val lineCd = stringResource(
+        R.string.flash_capsule_prototype_todo_checkbox_cd,
+        firstIncomplete.text.ifBlank { "…" },
+    )
+    if (showProgress) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = progressLabel,
+                color = CapsuleOverlayStylePalette.onTintedCapsuleSecondaryLabelWarm,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(end = 6.dp),
+            )
+            Text(
+                text = firstIncomplete.text.ifBlank { "（空）" },
+                modifier = Modifier.weight(1f),
+                color = HomeStyleTokens.topBarForeground,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompactTodoCheckbox(
+                checked = false,
+                onCheckedChange = { onTodoItemDoneChange(firstIncomplete.itemId, it) },
+                toggleContentDescription = lineCd,
+                modifier = Modifier.padding(end = 6.dp),
+            )
+            Text(
+                text = firstIncomplete.text.ifBlank { "（空）" },
+                modifier = Modifier.weight(1f),
+                color = HomeStyleTokens.topBarForeground,
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
-private fun CollapsedPill(
-    onExpand: () -> Unit,
-    offsetYPx: Float,
-    onOffsetYPxChange: (Float) -> Unit,
-    thresholdPx: Float,
-    maxOffsetPx: Float,
-    modifier: Modifier = Modifier
+private fun OverlayExpandedTodoChecklistBlock(
+    item: OverlayCapsuleItem,
+    onTodoItemDoneChange: (Long, Boolean) -> Unit,
 ) {
-    var accumulatedDrag by remember { mutableFloatStateOf(0f) }
-    var dragStartMargin by remember { mutableFloatStateOf(0f) }
-    var draggingBeyondThreshold by remember { mutableStateOf(false) }
-    val latestOffsetPx = rememberUpdatedState(offsetYPx)
+    val lines = item.todoLines
+    if (lines.isEmpty()) return
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = modifier
-            .offset { IntOffset(0, offsetYPx.roundToInt()) }
-            .pointerInput(thresholdPx, maxOffsetPx) {
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        accumulatedDrag = 0f
-                        dragStartMargin = latestOffsetPx.value
-                        draggingBeyondThreshold = false
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        accumulatedDrag += dragAmount
-                        if (abs(accumulatedDrag) >= thresholdPx) {
-                            draggingBeyondThreshold = true
-                            onOffsetYPxChange((dragStartMargin + accumulatedDrag).coerceIn(0f, maxOffsetPx))
-                        }
-                    },
-                    onDragEnd = {
-                        if (abs(accumulatedDrag) < thresholdPx) {
-                            onExpand()
-                        }
-                        draggingBeyondThreshold = false
-                    },
-                    onDragCancel = {
-                        draggingBeyondThreshold = false
-                    }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 280.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(lines, key = { it.itemId }) { line ->
+            val lineCd = stringResource(
+                R.string.flash_capsule_prototype_todo_checkbox_cd,
+                line.text.ifBlank { "…" },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompactTodoCheckbox(
+                    checked = line.isDone,
+                    onCheckedChange = { onTodoItemDoneChange(line.itemId, it) },
+                    toggleContentDescription = lineCd,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
+                Text(
+                    text = line.text.ifBlank { "（空）" },
+                    modifier = Modifier.weight(1f),
+                    color = HomeStyleTokens.topBarForeground,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    textDecoration = if (line.isDone) TextDecoration.LineThrough else null,
                 )
             }
-            .height(40.dp)
-            .shadow(10.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
-            .background(MdToolbarBg)
-            .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
-            .alpha(if (draggingBeyondThreshold) 0.9f else 1f)
-            .padding(horizontal = 14.dp)
+        }
+    }
+}
+
+@Composable
+private fun OverlayCapsuleFlashCard(
+    item: OverlayCapsuleItem,
+    expanded: Boolean,
+    onTodoItemDoneChange: (Long, Boolean) -> Unit,
+    onOpenInApp: () -> Unit,
+    onToggleExpanded: () -> Unit,
+) {
+    val shape = CapsuleUiTokens.Shape.Panel
+    val cardBg = capsuleTypeColor(item.capsuleType)
+    val preview = overlayCapsulePreviewText(item)
+    val fullBody = item.content.trim().ifEmpty { "（空内容）" }
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = tween(
+                    durationMillis = 220,
+                    easing = FastOutSlowInEasing,
+                ),
+                alignment = Alignment.TopStart,
+            )
+            .shadow(
+                elevation = 4.dp,
+                shape = shape,
+                ambientColor = OverlayHomeCardShadow,
+                spotColor = OverlayHomeCardShadow,
+            )
+            .clip(shape)
+            .background(cardBg)
+            .border(1.dp, CapsuleOverlayStylePalette.capsuleHairlineOnTint, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .combinedClickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClick = onToggleExpanded,
+                onLongClick = onOpenInApp,
+            ),
     ) {
-        Icon(
-            Icons.Filled.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = Color.White
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = stringResource(R.string.flash_capsule_prototype_collapsed_label),
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
+        if (!expanded) {
+            val collapsedTodoChecklist =
+                item.contentMode == ContentModeValues.TODO && item.todoLines.isNotEmpty()
+            if (collapsedTodoChecklist) {
+                OverlayCollapsedTodoChecklistBlock(
+                    item = item,
+                    onTodoItemDoneChange = onTodoItemDoneChange,
+                )
+            } else {
+                Text(
+                    text = preview,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = HomeStyleTokens.topBarForeground,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            if (item.contentMode == ContentModeValues.TODO && item.todoLines.isNotEmpty()) {
+                OverlayExpandedTodoChecklistBlock(
+                    item = item,
+                    onTodoItemDoneChange = onTodoItemDoneChange,
+                )
+            } else {
+                val textScroll = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(textScroll),
+                ) {
+                    MarkdownReadOnlyPreview(
+                        markdown = fullBody,
+                        placeholder = stringResource(R.string.capsule_input_label),
+                        modifier = Modifier.fillMaxWidth(),
+                        onLongPress = onOpenInApp,
+                        textColor = HomeStyleTokens.topBarForeground,
+                        placeholderColor = HomeStyleTokens.topBarForeground.copy(
+                            alpha = HomeStyleAlpha.placeholderOnStrongForeground,
+                        ),
+                    )
+                }
+            }
+        }
     }
 }

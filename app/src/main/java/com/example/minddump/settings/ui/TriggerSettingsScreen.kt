@@ -28,8 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import com.example.minddump.R
+import com.example.minddump.a11y.recovery.model.BootRecoveryState
+import com.example.minddump.a11y.recovery.model.RecoveryState
+import com.example.minddump.settings.AutostartPermissionStatus
+import com.example.minddump.settings.MAX_VOLUME_HOLD_AUTORECORD_ARM_MS
 import com.example.minddump.settings.TriggerSettings
 import com.example.minddump.settings.VolumeTriggerKey
 
@@ -42,14 +45,24 @@ fun TriggerSettingsScreen(
     onTriggerEnableChanged: (Boolean) -> Unit,
     onTriggerKeyChanged: (VolumeTriggerKey) -> Unit,
     onThresholdChanged: (Long) -> Unit,
-    onVolumeIdleAutosaveMinutesChanged: (Int) -> Unit,
+    onVolumeHoldAutorecordArmChanged: (Long) -> Unit,
+    onAutoCleanupImagesChanged: (Boolean) -> Unit,
+    onManualCleanupImagesClick: () -> Unit,
+    isManualCleanupInProgress: Boolean,
     onOpenAccessibilitySettings: () -> Unit,
     onShowFallbackEntry: () -> Unit,
+    bootRecoveryState: BootRecoveryState,
+    bootRecoveryLastCheckLabel: String,
+    onOpenBootRecoveryAction: () -> Unit,
     hasOverlayPermission: Boolean,
     onOpenOverlaySettings: () -> Unit,
     onTestOverlayClick: () -> Unit,
     onTestOverlayOnDesktopClick: () -> Unit,
-    onOpenFlashCapsulePrototype: () -> Unit
+    onOpenFlashCapsulePrototype: () -> Unit,
+    onOpenSpeechRecognitionTest: () -> Unit,
+    autostartPermissionStatus: AutostartPermissionStatus,
+    canOpenAutostartSettings: Boolean,
+    onOpenAutostartSettings: () -> Unit,
 ) {
     val scroll = rememberScrollState()
     Scaffold(
@@ -60,7 +73,7 @@ fun TriggerSettingsScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.flash_note_list_back_cd)
+                            contentDescription = stringResource(R.string.capsule_list_back_cd)
                         )
                     }
                 }
@@ -76,13 +89,44 @@ fun TriggerSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
         Text(
-            text = "快捷触发设置",
+            text = stringResource(R.string.trigger_settings_section_title),
             style = MaterialTheme.typography.titleLarge
         )
         Text(
-            text = "启用后可长按所选音量键进入快速记录",
+            text = stringResource(R.string.trigger_settings_section_subtitle),
             style = MaterialTheme.typography.bodyMedium
         )
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.boot_recovery_status_card_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(
+                        R.string.boot_recovery_status_last_state,
+                        bootRecoveryStateLabel(bootRecoveryState)
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = stringResource(
+                        R.string.boot_recovery_status_last_check,
+                        bootRecoveryLastCheckLabel
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (bootRecoveryNeedsAction(bootRecoveryState)) {
+                    Button(onClick = onOpenBootRecoveryAction) {
+                        Text(text = bootRecoveryActionLabel(bootRecoveryState))
+                    }
+                }
+            }
+        }
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -94,13 +138,13 @@ fun TriggerSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("监听音量键")
+                    Text(stringResource(R.string.trigger_volume_key_listen_label))
                     Switch(
                         checked = settings.isVolumeTriggerEnabled,
                         onCheckedChange = onTriggerEnableChanged
                     )
                 }
-                Text("触发按键")
+                Text(stringResource(R.string.trigger_volume_key_choice_title))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -111,7 +155,7 @@ fun TriggerSettingsScreen(
                             onClick = { onTriggerKeyChanged(VolumeTriggerKey.VOLUME_DOWN) },
                             enabled = settings.isVolumeTriggerEnabled
                         )
-                        Text("音量下键")
+                        Text(stringResource(R.string.trigger_volume_key_down))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(
@@ -119,10 +163,15 @@ fun TriggerSettingsScreen(
                             onClick = { onTriggerKeyChanged(VolumeTriggerKey.VOLUME_UP) },
                             enabled = settings.isVolumeTriggerEnabled
                         )
-                        Text("音量上键")
+                        Text(stringResource(R.string.trigger_volume_key_up))
                     }
                 }
-                Text("长按阈值: ${settings.longPressThresholdMs}ms")
+                Text(
+                    text = stringResource(
+                        R.string.trigger_long_press_threshold,
+                        settings.longPressThresholdMs.toInt()
+                    )
+                )
                 Slider(
                     value = settings.longPressThresholdMs.toFloat(),
                     onValueChange = { onThresholdChanged(it.toLong()) },
@@ -130,36 +179,71 @@ fun TriggerSettingsScreen(
                     enabled = settings.isVolumeTriggerEnabled
                 )
                 Text(
-                    text = stringResource(R.string.trigger_volume_idle_autosave_title),
+                    text = stringResource(R.string.trigger_volume_hold_autorecord_title),
                     style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    text = stringResource(R.string.trigger_volume_idle_autosave_hint),
+                    text = stringResource(R.string.trigger_volume_hold_autorecord_hint),
                     style = MaterialTheme.typography.bodySmall
                 )
-                val idleMinutes =
-                    (settings.volumeIdleAutosaveMs / 60_000L).toInt().coerceIn(0, 30)
                 Text(
-                    text = if (idleMinutes == 0) {
-                        stringResource(R.string.trigger_volume_idle_autosave_off)
+                    text = if (settings.volumeHoldAutorecordArmMs <= 0L) {
+                        stringResource(R.string.trigger_volume_hold_autorecord_value_off)
                     } else {
-                        stringResource(R.string.trigger_volume_idle_autosave_minutes, idleMinutes)
+                        stringResource(
+                            R.string.trigger_volume_hold_autorecord_value_ms,
+                            settings.volumeHoldAutorecordArmMs.toInt()
+                        )
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Slider(
-                    value = idleMinutes.toFloat(),
-                    onValueChange = {
-                        onVolumeIdleAutosaveMinutesChanged(it.roundToInt().coerceIn(0, 30))
+                    value = settings.volumeHoldAutorecordArmMs.toFloat(),
+                    onValueChange = { raw ->
+                        val stepped =
+                            ((raw / 50f).toLong() * 50L).coerceIn(0L, MAX_VOLUME_HOLD_AUTORECORD_ARM_MS)
+                        onVolumeHoldAutorecordArmChanged(stepped)
                     },
-                    valueRange = 0f..30f,
-                    steps = 29,
+                    valueRange = 0f..MAX_VOLUME_HOLD_AUTORECORD_ARM_MS.toFloat(),
                     enabled = settings.isVolumeTriggerEnabled
                 )
                 Text(
                     text = if (isAccessibilityEnabled) "辅助功能状态: 已开启" else "辅助功能状态: 未开启",
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_media_cleanup_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.settings_media_cleanup_hint),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.settings_media_cleanup_auto_delete_label))
+                    Switch(
+                        checked = settings.autoCleanupImages,
+                        onCheckedChange = onAutoCleanupImagesChanged
+                    )
+                }
+                Button(
+                    onClick = onManualCleanupImagesClick,
+                    enabled = !isManualCleanupInProgress,
+                ) {
+                    Text(stringResource(R.string.settings_media_cleanup_manual_button))
+                }
             }
         }
 
@@ -224,6 +308,48 @@ fun TriggerSettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
+                    text = stringResource(R.string.autostart_permission_card_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = when (autostartPermissionStatus) {
+                        AutostartPermissionStatus.LIKELY_ALLOWED ->
+                            stringResource(R.string.autostart_permission_status_likely_allowed)
+                        AutostartPermissionStatus.NEEDS_ATTENTION ->
+                            stringResource(R.string.autostart_permission_status_needs_attention)
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = stringResource(
+                        if (canOpenAutostartSettings) {
+                            R.string.autostart_permission_card_body_with_jump
+                        } else {
+                            R.string.autostart_permission_card_body_generic
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onOpenAutostartSettings) {
+                    Text(
+                        stringResource(
+                            if (canOpenAutostartSettings) {
+                                R.string.autostart_permission_open_settings
+                            } else {
+                                R.string.autostart_permission_open_battery_settings
+                            }
+                        )
+                    )
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
                     text = stringResource(R.string.overlay_test_button),
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -275,6 +401,58 @@ fun TriggerSettingsScreen(
             }
         }
 
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_speech_test_card_title),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    text = stringResource(R.string.settings_speech_test_card_body),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onOpenSpeechRecognitionTest) {
+                    Text(stringResource(R.string.settings_speech_test_open))
+                }
+            }
         }
+
+        }
+    }
+}
+
+@Composable
+private fun bootRecoveryStateLabel(state: BootRecoveryState): String {
+    if (state.lastBootCheckAt <= 0L) {
+        return stringResource(R.string.boot_recovery_status_state_unknown)
+    }
+    return when (state.lastRecoveryState) {
+        RecoveryState.HEALTHY -> stringResource(R.string.boot_recovery_status_state_healthy)
+        RecoveryState.A11Y_DISABLED -> stringResource(R.string.boot_recovery_status_state_a11y_disabled)
+        RecoveryState.A11Y_ENABLED_BUT_NO_KEY_FILTER ->
+            stringResource(R.string.boot_recovery_status_state_a11y_filter_missing)
+        RecoveryState.NOTIFICATION_BLOCKED ->
+            stringResource(R.string.boot_recovery_status_state_notification_blocked)
+    }
+}
+
+private fun bootRecoveryNeedsAction(state: BootRecoveryState): Boolean {
+    if (state.lastBootCheckAt <= 0L) return false
+    return state.lastRecoveryState != RecoveryState.HEALTHY
+}
+
+@Composable
+private fun bootRecoveryActionLabel(state: BootRecoveryState): String {
+    return when (state.lastRecoveryState) {
+        RecoveryState.A11Y_DISABLED,
+        RecoveryState.A11Y_ENABLED_BUT_NO_KEY_FILTER ->
+            stringResource(R.string.boot_recovery_status_action_open_accessibility)
+        RecoveryState.NOTIFICATION_BLOCKED ->
+            stringResource(R.string.boot_recovery_status_action_open_notifications)
+        RecoveryState.HEALTHY ->
+            stringResource(R.string.boot_recovery_status_action_open_accessibility)
     }
 }

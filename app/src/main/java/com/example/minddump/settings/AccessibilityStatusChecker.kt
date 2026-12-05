@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import com.example.minddump.a11y.recovery.model.AccessibilityHealthSnapshot
 import com.example.minddump.trigger.service.VolumeKeyAccessibilityService
 
 class AccessibilityStatusChecker(
@@ -35,6 +36,15 @@ class AccessibilityStatusChecker(
                     resolveServiceClassName(serviceInfo.resolveInfo.serviceInfo.name) == expectedClassName &&
                     serviceInfo.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS != 0
             }
+    }
+
+    fun snapshot(nowMillis: Long = System.currentTimeMillis()): AccessibilityHealthSnapshot {
+        return AccessibilityHealthSnapshot(
+            serviceEnabled = isServiceEnabled(),
+            canFilterKeyEvents = canAccessKeyEvents(),
+            accessibilityGlobalEnabled = isAccessibilityGloballyEnabled(),
+            evaluatedAtMillis = nowMillis
+        )
     }
 
     private fun resolveServiceClassName(serviceName: String): String {

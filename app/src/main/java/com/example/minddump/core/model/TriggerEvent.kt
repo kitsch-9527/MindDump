@@ -9,5 +9,6 @@ data class TriggerEvent(
 enum class TriggerSource {
     VOLUME_KEY,
     TILE,
-    NOTIFICATION
+    NOTIFICATION,
+    APP_SHORTCUT_PANEL,
 }
