@@ -176,7 +176,7 @@ class VolumeGestureDetector(
         const val DEFAULT_T_KEYBOARD_MS = 220L
         const val MIN_T_KEYBOARD_MS = 150L
         const val MAX_T_KEYBOARD_MS = 400L
-        const val DEFAULT_T_TRIGGER_MS = 650L
+        const val DEFAULT_T_TRIGGER_MS = 250L
         const val MIN_T_TRIGGER_MS = 50L
         const val MAX_T_TRIGGER_MS = 2_000L
         const val DEFAULT_T_LATCH_MS = 0L

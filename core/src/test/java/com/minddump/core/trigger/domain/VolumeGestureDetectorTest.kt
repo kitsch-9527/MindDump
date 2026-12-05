@@ -60,7 +60,7 @@ class VolumeGestureDetectorTest {
         val last = events.last()
         assertTrue(last is VolumeGestureEvent.Triggered)
         assertTrue((last as VolumeGestureEvent.Triggered).voice)
-        assertEquals(650L, last.holdMs)
+        assertEquals(VolumeGestureDetector.DEFAULT_T_TRIGGER_MS, last.holdMs)
         assertTrue(haptics.contains(VolumeHaptic.TRIGGER))
     }
 

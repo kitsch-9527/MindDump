@@ -18,7 +18,7 @@ enum class VolumeTriggerKey(
     }
 }
 
-const val DEFAULT_LONG_PRESS_THRESHOLD_MS = 650L
+const val DEFAULT_LONG_PRESS_THRESHOLD_MS = 250L
 const val MIN_LONG_PRESS_THRESHOLD_MS = 50L
 const val MAX_LONG_PRESS_THRESHOLD_MS = 2_000L
 
