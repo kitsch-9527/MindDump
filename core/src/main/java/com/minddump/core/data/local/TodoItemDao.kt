@@ -93,7 +93,8 @@ interface TodoItemDao {
         """
         SELECT c.rowid AS id, c.id AS capsuleId, c.capsuleType AS capsuleType,
                c.content AS content, c.voiceRecordingPath AS voiceRecordingPath,
-               c.updatedAt AS updatedAt
+               c.updatedAt AS updatedAt,
+               (SELECT COUNT(*) FROM capsule_media_items m WHERE m.capsuleId = c.id) AS mediaCount
         FROM flash_capsules c
         WHERE c.deletedAt IS NULL
           AND NOT EXISTS (

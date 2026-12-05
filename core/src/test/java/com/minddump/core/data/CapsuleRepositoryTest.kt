@@ -16,6 +16,7 @@ import com.minddump.core.data.local.TodoFeedRow
 import com.minddump.core.data.local.TodoItemDao
 import com.minddump.core.data.local.TodoItemEntity
 import com.minddump.core.data.local.TodoProgressRow
+import com.minddump.core.data.local.TriggerSourceValues
 import com.minddump.core.data.todo.TaskLines
 import com.minddump.core.data.todo.TodoCapsuleNotOrangeException
 import com.minddump.core.data.todo.TodoIndexException
@@ -112,6 +113,9 @@ private class FakeFlashCapsuleDao : FlashCapsuleDao {
         entities[id] = e.copy(voiceRecordingPath = path, updatedAt = updatedAt)
         return 1
     }
+
+    override suspend fun listAllVoiceRecordingPaths(): List<String> =
+        entities.values.mapNotNull { it.voiceRecordingPath }
 
     override fun updateInputMethod(id: String, inputMethod: String, updatedAt: Long): Int {
         val e = entities[id] ?: return 0
@@ -257,9 +261,17 @@ private class FakeCapsuleMediaItemDao : CapsuleMediaItemDao {
 
     override fun deleteById(id: Long): Int = if (items.remove(id) != null) 1 else 0
 
+    override fun updateExtensions(id: Long, extensions: String?, now: Long): Int {
+        val current = items[id] ?: return 0
+        items[id] = current.copy(extensions = extensions, updatedAt = now)
+        return 1
+    }
+
     override fun observeFirstMediaForActiveCapsules(): Flow<List<CapsuleFirstMediaRow>> = flowOf(emptyList())
 
     override fun observeMediaForActiveCapsules(): Flow<List<CapsuleActiveMediaRow>> = flowOf(emptyList())
+
+    override fun observeAllMediaForActiveCapsules(): Flow<List<CapsuleMediaItemEntity>> = flowOf(emptyList())
 }
 
 class CapsuleRepositoryTest {
@@ -334,6 +346,27 @@ class CapsuleRepositoryTest {
         )
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is EmptyTodoItemsException)
+    }
+
+    // ── isTodoModeCapsule（v4 增补 Q25/T6：待办卡「截图」补图先判，D9 拒收） ──
+
+    @Test
+    fun isTodoModeCapsuleTrueForLegacyTodoCapsule() = runTest {
+        val id = repo().insertTodoCapsule(
+            listOf(TodoLineDraft("buy milk", false)),
+            CapsuleTypeValues.ORANGE,
+            InputMethodValues.MANUAL,
+            "overlay",
+        ).getOrThrow()
+        assertTrue(repo().isTodoModeCapsule(id))
+    }
+
+    @Test
+    fun isTodoModeCapsuleFalseForNoteAndMissing() = runTest {
+        val r = repo()
+        val noteId = r.insertNew("hello", CapsuleTypeValues.RED, InputMethodValues.MANUAL, "tile").getOrThrow()
+        assertFalse(r.isTodoModeCapsule(noteId))
+        assertFalse(r.isTodoModeCapsule("missing-id"))
     }
 
     // ── upsertDraft / updateExisting ─────────────────────────────────────────
@@ -489,6 +522,89 @@ class CapsuleRepositoryTest {
 
         val keptRow = rows.first { it.mimeType == "image/jpeg" }
         assertEquals(already.toURI().toString(), keptRow.uri)
+    }
+
+    // ── setScreenshotCaption（27 号 Q20 回归：图注与图片必须上屏到正文） ──────
+
+    private var screenshotSeq = 0
+
+    /** 复刻侧边栏 ✂ 写路径：截图随手记（正文=回退文案）+ 附件库 stage 的 PNG。 */
+    private suspend fun saveScreenshotCapsule(repository: CapsuleRepository): Pair<String, Long> {
+        val src = tmp.newFile("sidebar-shot-${++screenshotSeq}.png")
+        src.writeBytes(byteArrayOf(1, 2, 3, 4))
+        val outcome = repository.saveCapsule(
+            CapsuleSaveDraft(
+                id = null,
+                content = "屏幕截图",
+                capsuleType = CapsuleTypeValues.BLUE,
+                inputMethod = InputMethodValues.MANUAL,
+                source = TriggerSourceValues.SIDEBAR_SCREENSHOT,
+                mediaItems = listOf(MediaDraft(uri = src.toURI().toString(), mimeType = "image/png")),
+            ),
+        )
+        val capsule = (outcome.getOrThrow() as CapsuleSaveOutcome.Saved).capsule
+        val mediaId = mediaDao.listByCapsuleIdSync(capsule.id).last().id
+        return capsule.id to mediaId
+    }
+
+    @Test
+    fun setScreenshotCaption_syncsContentForScreenshotCapsule() = runTest {
+        val repository = repo()
+        val (capsuleId, mediaId) = saveScreenshotCapsule(repository)
+
+        // 截图落库即同步正文（caption = null → 回退文案 + 内联图片）：详情页要有图
+        repository.setScreenshotCaption(capsuleId, mediaId, caption = null, fallbackText = "屏幕截图")
+            .getOrThrow()
+        val stagedName = File(mediaDao.getById(mediaId)!!.uri).name
+        assertEquals(
+            "屏幕截图\n\n![](/media/$stagedName)",
+            capsuleDao.entities[capsuleId]!!.content,
+        )
+        // 无图注时 extensions caption 键不落值（MediaCaptionJson.remove(null) = null）
+        assertNull(mediaDao.getById(mediaId)!!.extensions)
+
+        // 用户输入图注 ✓ → 正文与 extensions 同步改写，图片行保留
+        repository.setScreenshotCaption(capsuleId, mediaId, caption = "会议白板", fallbackText = "屏幕截图")
+            .getOrThrow()
+        assertEquals("会议白板\n\n![](/media/$stagedName)", capsuleDao.entities[capsuleId]!!.content)
+        assertTrue(mediaDao.getById(mediaId)!!.extensions!!.contains("\"caption\":\"会议白板\""))
+    }
+
+    @Test
+    fun setScreenshotCaption_blankCaptionFallsBackToPreviewText() = runTest {
+        val repository = repo()
+        val (capsuleId, mediaId) = saveScreenshotCapsule(repository)
+        repository.setScreenshotCaption(capsuleId, mediaId, caption = "一稿", fallbackText = "屏幕截图")
+            .getOrThrow()
+
+        // 清空图注 = 删键 + 正文回退文案（药丸/标题同步回退）
+        repository.setScreenshotCaption(capsuleId, mediaId, caption = "   ", fallbackText = "屏幕截图")
+            .getOrThrow()
+        val stagedName = File(mediaDao.getById(mediaId)!!.uri).name
+        assertEquals("屏幕截图\n\n![](/media/$stagedName)", capsuleDao.entities[capsuleId]!!.content)
+        assertNull(mediaDao.getById(mediaId)!!.extensions)
+    }
+
+    @Test
+    fun setScreenshotCaption_keepsContentForNonScreenshotCapsule() = runTest {
+        val repository = repo()
+        val capsuleId = repository.insertNew("正文别动", CapsuleTypeValues.BLUE, InputMethodValues.MANUAL, "tile")
+            .getOrThrow()
+        val file = File(File(tmp.root, "attachments").apply { mkdirs() }, "kept.jpg")
+        file.writeBytes(byteArrayOf(9, 9))
+        assertTrue(
+            repository.appendMediaItems(
+                capsuleId,
+                listOf(MediaDraft(uri = file.toURI().toString(), mimeType = "image/jpeg")),
+            ).isSuccess,
+        )
+        val mediaId = mediaDao.listByCapsuleIdSync(capsuleId).last().id
+
+        // 非截图随手记（截图存入已有胶囊等）：只写附件 extensions，正文不动
+        repository.setScreenshotCaption(capsuleId, mediaId, caption = "附件说明", fallbackText = "屏幕截图")
+            .getOrThrow()
+        assertEquals("正文别动", capsuleDao.entities[capsuleId]!!.content)
+        assertTrue(mediaDao.getById(mediaId)!!.extensions!!.contains("\"caption\":\"附件说明\""))
     }
 
     // ── 附件 GC 判活（回归：清理误删仍被引用的图片）────────────────────────────

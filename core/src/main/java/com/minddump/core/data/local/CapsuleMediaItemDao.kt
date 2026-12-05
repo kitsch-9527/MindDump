@@ -32,6 +32,10 @@ interface CapsuleMediaItemDao {
     @Query("DELETE FROM capsule_media_items WHERE id = :id")
     fun deleteById(id: Long): Int
 
+    /** 图注写路径（27 号 Q19）：extensions 前向兼容 JSON 的 caption 键读改写落点。 */
+    @Query("UPDATE capsule_media_items SET extensions = :extensions, updatedAt = :now WHERE id = :id")
+    fun updateExtensions(id: Long, extensions: String?, now: Long): Int
+
     @Query(
         """
         SELECT m.capsuleId AS capsuleId, m.uri AS uri
@@ -57,4 +61,15 @@ interface CapsuleMediaItemDao {
         """,
     )
     fun observeMediaForActiveCapsules(): Flow<List<CapsuleActiveMediaRow>>
+
+    /** 活跃胶囊的全量媒体行（27 号：面板图片标/图注/查看层共用一张 map；entity 含 extensions）。 */
+    @Query(
+        """
+        SELECT m.* FROM capsule_media_items m
+        INNER JOIN flash_capsules c ON c.id = m.capsuleId
+        WHERE c.deletedAt IS NULL
+        ORDER BY m.capsuleId ASC, m.sortOrder ASC, m.id ASC
+        """,
+    )
+    fun observeAllMediaForActiveCapsules(): Flow<List<CapsuleMediaItemEntity>>
 }

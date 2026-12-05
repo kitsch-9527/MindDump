@@ -127,6 +127,7 @@ class SidebarFeedRepositoryTest {
         voiceRecordingPath: String? = null,
         capsuleType: String = CapsuleTypeValues.BLUE,
         id: Long = 1,
+        mediaCount: Int = 0,
     ): RecentFeedRow = RecentFeedRow(
         id = id,
         capsuleId = capsuleId,
@@ -134,6 +135,7 @@ class SidebarFeedRepositoryTest {
         content = content,
         voiceRecordingPath = voiceRecordingPath,
         updatedAt = updatedAt,
+        mediaCount = mediaCount,
     )
 
     @Test

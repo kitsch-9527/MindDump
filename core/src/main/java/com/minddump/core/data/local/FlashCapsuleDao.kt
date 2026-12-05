@@ -116,6 +116,10 @@ interface FlashCapsuleDao {
     )
     fun updateVoiceRecordingPath(id: String, path: String?, updatedAt: Long): Int
 
+    /** 全量语音 WAV 路径（含回收站行）：孤儿产物清理的「被引用」白名单。 */
+    @Query("SELECT voiceRecordingPath FROM flash_capsules WHERE voiceRecordingPath IS NOT NULL")
+    suspend fun listAllVoiceRecordingPaths(): List<String>
+
     @Query(
         """
         UPDATE flash_capsules

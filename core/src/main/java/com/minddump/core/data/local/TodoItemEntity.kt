@@ -61,4 +61,5 @@ data class RecentFeedRow(
     val content: String,
     val voiceRecordingPath: String?,
     val updatedAt: Long,
+    val mediaCount: Int,       // 图片附件数（27 号 Q21 胶囊图片标）
 )

@@ -24,6 +24,7 @@ data class RecentCapsuleUi(
     val voice: Boolean,      // voiceRecordingPath != null（P0-3 判定字段）
     val timeLabel: String,   // RelativeTime.relativeTime(updatedAt, now)
     val updatedAt: Long,
+    val mediaCount: Int = 0, // 图片附件数（27 号 Q21 胶囊图片标，右缘 glyph）
 )
 
 /**
@@ -73,6 +74,7 @@ class SidebarFeedRepository(
                     voice = row.voiceRecordingPath != null,
                     timeLabel = RelativeTime.relativeTime(row.updatedAt, now),
                     updatedAt = row.updatedAt,
+                    mediaCount = row.mediaCount,
                 )
             }
         }

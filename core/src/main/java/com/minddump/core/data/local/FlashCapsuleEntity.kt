@@ -72,6 +72,12 @@ object ContentModeValues {
     const val TODO = "TODO"
 }
 
+/** `flash_capsules.source` 列的值域常量（触发来源各入口自写字符串，这里收口共用值）。 */
+object TriggerSourceValues {
+    /** 侧边栏 ✂ 一键截图落新随手记（27 号 Q20）。 */
+    const val SIDEBAR_SCREENSHOT = "sidebar_screenshot"
+}
+
 /**
  * 全文搜索表（19 号 T8）。
  *

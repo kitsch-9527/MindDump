@@ -11,6 +11,7 @@ import com.minddump.core.data.local.FlashCapsuleEntity
 import com.minddump.core.data.local.InputMethodValues
 import com.minddump.core.data.local.TodoItemDao
 import com.minddump.core.data.local.TodoItemEntity
+import com.minddump.core.data.local.TriggerSourceValues
 import com.minddump.core.data.todo.TaskLine
 import com.minddump.core.data.todo.TaskLines
 import com.minddump.core.data.todo.TodoCapsuleNotOrangeException
@@ -18,6 +19,7 @@ import com.minddump.core.data.todo.TodoIndexException
 import com.minddump.core.data.todo.TodoProjection
 import com.minddump.core.data.todo.TodoTextMismatchException
 import com.minddump.core.data.media.AttachmentStore
+import com.minddump.core.data.media.MediaCaptionJson
 import com.minddump.core.domain.ActiveCapsuleFirstMedia
 import com.minddump.core.domain.CapsuleMediaItem
 import com.minddump.core.domain.FlashCapsule
@@ -394,6 +396,10 @@ class CapsuleRepository @Inject constructor(
             else Result.success(Unit)
         }
 
+    /** 全量语音 WAV 路径（含回收站行）：孤儿产物清理白名单（VoicePcmHelper.cleanupOrphanWav）。 */
+    suspend fun listAllVoiceRecordingPaths(): List<String> =
+        withContext(Dispatchers.IO) { capsuleDao.listAllVoiceRecordingPaths() }
+
     /**
      * S4：inputMethod 显式补写。upsertCapsuleWithTodos 的草稿更新轨（updateExisting）
      * 不落 inputMethod——语音录入保存到既有草稿（如插图草稿）时经此修正为 voice/mixed。
@@ -505,6 +511,12 @@ class CapsuleRepository @Inject constructor(
     fun observeMediaItems(capsuleId: String): Flow<List<CapsuleMediaItem>> =
         mediaItemDao.observeByCapsuleId(capsuleId).map { rows -> rows.map { it.toDomain() } }
 
+    /** 活跃胶囊的全量媒体 map（27 号：面板图片标/图注/查看层单数据源）。 */
+    fun observeActiveMedia(): Flow<Map<String, List<CapsuleMediaItem>>> =
+        mediaItemDao.observeAllMediaForActiveCapsules().map { rows ->
+            rows.map { it.toDomain() }.groupBy { it.capsuleId }
+        }
+
     fun observeActiveFirstMedia(): Flow<Map<String, ActiveCapsuleFirstMedia>> =
         mediaItemDao.observeFirstMediaForActiveCapsules().map { rows ->
             rows.associate {
@@ -569,6 +581,14 @@ class CapsuleRepository @Inject constructor(
         )
     }
 
+    /**
+     * 待办卡「截图」补图的先判（v4 增补 Q25/T6）：目标胶囊为 TODO 模式时拒收图片附件（D9），
+     * 侧边栏不隐藏、不截屏，直接 toast。`appendMediaItems` 内的同一判定保留为并发兜底。
+     */
+    suspend fun isTodoModeCapsule(capsuleId: String): Boolean = withContext(Dispatchers.IO) {
+        capsuleDao.getById(capsuleId)?.contentMode == ContentModeValues.TODO
+    }
+
     suspend fun appendMediaItems(
         capsuleId: String,
         items: List<MediaDraft>,
@@ -607,6 +627,97 @@ class CapsuleRepository @Inject constructor(
             )
         }
         Result.success(Unit)
+    }
+
+    /**
+     * 截图随手记图注写路径（27 号 Q19/Q20）：extensions caption 键读改写 + **正文同步**。
+     *
+     * 主页卡片标题、侧边栏药丸与详情编辑器都以**胶囊正文**为展示源，而详情编辑器只渲染
+     * 正文 markdown（mediaItems 行本身不渲染）——图注只写附件 extensions 时任何界面都看不到，
+     * 截图不以 `![](/media/<name>)` 内联进正文时详情页无图（2026-11-29 真机用户报告）。
+     * 因此 triggerSource = [TriggerSourceValues.SIDEBAR_SCREENSHOT] 的截图随手记写图注时
+     * 同步改写正文 =（caption 非空 ? caption : [fallbackText]）+ 内联图片行；
+     * 其余来源（截图存入已有胶囊的附件行图注等）只写 extensions，不动正文。
+     */
+    suspend fun setScreenshotCaption(
+        capsuleId: String,
+        mediaId: Long,
+        caption: String?,
+        fallbackText: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val capsule = capsuleDao.getById(capsuleId)
+            ?: return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        val media = mediaItemDao.getById(mediaId)
+        if (media == null || media.capsuleId != capsuleId) {
+            return@withContext Result.failure(CapsuleNotFoundException(capsuleId))
+        }
+        val now = System.currentTimeMillis()
+        val nextExtensions = if (caption == null) {
+            MediaCaptionJson.remove(media.extensions)
+        } else {
+            MediaCaptionJson.merge(media.extensions, caption)
+        }
+        val nextContent = if (capsule.triggerSource == TriggerSourceValues.SIDEBAR_SCREENSHOT) {
+            screenshotNoteContent(caption, fallbackText, media.uri)
+        } else {
+            null
+        }
+        runCatching {
+            transactionRunner.inTransaction {
+                mediaItemDao.updateExtensions(mediaId, nextExtensions, now)
+                capsuleDao.update(
+                    if (nextContent != null) {
+                        capsule.copy(content = nextContent, updatedAt = now)
+                    } else {
+                        capsule.copy(updatedAt = now)
+                    },
+                )
+            }
+            Result.success(Unit)
+        }.getOrElse { Result.failure(it) }
+    }
+
+    /** 截图随手记正文 =（图注 ?: 回退文案）+ 内联图片行；文案段为空的兜底由调用方保证。 */
+    private fun screenshotNoteContent(caption: String?, fallbackText: String, mediaUri: String): String =
+        listOfNotNull(
+            caption?.trim()?.takeIf { it.isNotEmpty() } ?: fallbackText.trim(),
+            inlineMediaMarkdown(mediaUri),
+        ).filter { it.isNotEmpty() }.joinToString("\n\n")
+
+    /**
+     * 附件库内文件 → `![](/media/<name>)`（与 MindDumpWebBridge.sameOriginMediaUrl 同规则，
+     * WebView 的 /media/ PathHandler 只映射 `filesDir/attachments/`）。
+     * 附件库外的 URI（stage 失败回落 cacheDir 原文件）不生成——渲染不了的地址不得进正文。
+     */
+    private fun inlineMediaMarkdown(uriString: String): String? {
+        val u = uriString.trim()
+        if (u.isEmpty()) return null
+        // 行 uri 两种拼写：stage 后的绝对路径（无 scheme）与未 stage 的 file:/// 临时文件
+        val path = if (u.startsWith("/")) {
+            u
+        } else {
+            try {
+                URI(u).path
+            } catch (_: Exception) {
+                return null
+            } ?: return null
+        }
+        val target = try {
+            File(path).canonicalFile
+        } catch (_: Exception) {
+            return null
+        }
+        val attachmentsRoot = try {
+            File(appFilesDir, "attachments").canonicalFile
+        } catch (_: Exception) {
+            return null
+        }
+        val rootPath = attachmentsRoot.path
+        if (target.path == rootPath || !target.path.startsWith(rootPath + File.separator)) return null
+        val name = target.path.removePrefix(rootPath + File.separator)
+        val encoded = runCatching { java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20") }
+            .getOrNull() ?: return null
+        return "![](/media/$encoded)"
     }
 
     suspend fun removeMediaItem(mediaId: Long): Result<Unit> = withContext(Dispatchers.IO) {
