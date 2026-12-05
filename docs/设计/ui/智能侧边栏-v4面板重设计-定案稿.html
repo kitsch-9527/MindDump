@@ -263,10 +263,10 @@
 <div class="wrap">
   <header class="doc">
     <h1>智能侧边栏 v4 · 面板重设计 <em>定案稿</em></h1>
-    <p class="sub">仅重设计触发后的面板（三区块：置顶功能胶囊 → 品牌快捷入口 → 胶囊内容显示）；把手与面板布局域不动。样式对标参考产品「声物记 · 悬浮窗随手记」——<b>无卡背景，胶囊直接浮于宿主 app 上</b>（Q11）。本稿为 grill 会话 Q1–Q20 逐项定案的唯一形态；<b>2026-11-29 增补/修订</b>：剪贴板全链路（Q15）、长按复制 = 截图附件 + 图注（Q16–Q19）、功能条第 3 钮 ✂ 截图取代 ⌃⌄ 与截图时侧边栏完全隐藏（Q20 + Q10/Q17 修订）。</p>
+    <p class="sub">仅重设计触发后的面板（三区块：置顶功能胶囊 → 品牌快捷入口 → 胶囊内容显示）；把手与面板布局域不动。样式对标参考产品「声物记 · 悬浮窗随手记」——<b>无卡背景，胶囊直接浮于宿主 app 上</b>（Q11）。本稿为 grill 会话 Q1–Q20 逐项定案的唯一形态；<b>2026-11-29 增补/修订</b>：剪贴板全链路（Q15）、长按复制 = 截图附件 + 图注（Q16–Q19）、功能条第 3 钮 ✂ 截图取代 ⌃⌄ 与截图时侧边栏完全隐藏（Q20 + Q10/Q17 修订）、功能条第 4 钮 ⚙ 设置取代 🔖 输入泡（Q2/Q3 修订）。</p>
     <div class="meta">
       <span class="accent">状态：定案稿（待工程化）</span>
-      <span class="accent">增补 <b>2026-11-29 · 剪贴板全链路 + 截图附件</b></span>
+      <span class="accent">增补 <b>2026-11-29 · 剪贴板全链路 + 截图附件 + ⚙ 设置钮</b></span>
       <span>日期 <b>2026-11-28</b></span>
       <span>参考 <b>声物记悬浮窗随手记</b></span>
       <span>把手 <b>不动（23 号 §12.10）</b></span>
@@ -287,6 +287,7 @@
       <a class="icard" href="../../../CONTEXT.md"><div class="t">词汇 · CONTEXT.md</div><div class="d">「智能侧边栏（v4 定案词汇）」区：把手/面板/功能条态/药丸等术语</div></a>
       <a class="icard" href="../24-实现计划与数据流-智能侧边栏v4面板浮空重设计.md"><div class="t">工程化 · 24 号实现计划</div><div class="d">数据流 / 文件级契约 / P0–P5 / 测试计划 / 风险（内嵌本稿图卡导出快照）</div></a>
       <a class="icard" href="../27-实现计划与数据流-v4增补-截图与剪贴板能力.md"><div class="t">工程化 · 27 号实现计划 <span style="color:var(--cap-blue-ink)">增</span></div><div class="d">截图双入口 / 图注 / 图片标 / 剪贴板收尾：代码现状核对 + P0–P6 + 测试与风险</div></a>
+      <a class="icard" href="智能侧边栏-v4增补-待办图片显示-定案稿.html"><div class="t">增补 · 待办图片显示定案稿 <span style="color:var(--cap-blue-ink)">增</span></div><div class="d">待办区图片标 / 展开卡 imgchip+附件行 / 查看层共用 / 「截图」补图：Q22–Q26（承接 Q21）</div></a>
       <a class="icard" href="../样式图-v4/"><div class="t">导出快照 · 样式图-v4/</div><div class="d">图 A–12 + 全景共 15 张 PNG（24 号 md 内嵌引用；样式变更后重导覆盖）</div></a>
       <a class="icard" href="../21-功能设计-智能侧边栏.md"><div class="t">基线 · 21 号功能设计</div><div class="d">智能侧边栏 v2：把手窗口载体 / 状态机 / 设置项</div></a>
       <a class="icard" href="../23-实现计划与数据流-智能侧边栏闪念胶囊化.md"><div class="t">基线 · 23 号 v3（已实施）</div><div class="d">勾掉闭环 W1–W5 / 勾选框 / 跳转矩阵——v4 沿用其语义</div></a>
@@ -322,8 +323,8 @@
               <button class="tbb" id="btnShotTool" title="一键截图：侧边栏隐藏 → 截屏 → 存为新随手记">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/></svg>
               </button>
-              <button class="tbb" data-toast="🔖 → 唤起快速输入泡（现有 FlashNote 宿主）" title="保存：唤起快速输入泡">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>
+              <button class="tbb" data-toast="⚙ → 打开设置（launchApp #/settings；2026-11-29 修订取代 🔖 输入泡）" title="打开设置">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
               </button>
               <button class="tbb" data-toast="按住说话 → hold-to-talk 语音宿主" title="按住说话">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
@@ -446,7 +447,7 @@
           <span class="mk" style="right:6px;top:470px">8</span>
         </div>
         <p class="ph-cap">
-          <i>① 置顶功能胶囊</i>：深玻璃条 5 钮（+写一条 / ⎘剪贴板 / ✂截图 / 🔖输入泡 / 🎤说话）——参考图同款；剪贴板点击亮<b>青色 ring 激活态</b>；✂ 见 ⑫。
+          <i>① 置顶功能胶囊</i>：深玻璃条 5 钮（+写一条 / ⎘剪贴板 / ✂截图 / <b>⚙设置</b> / 🎤说话；⚙ 为 2026-11-29 修订取代 🔖 输入泡）——参考图同款；剪贴板点击亮<b>青色 ring 激活态</b>；✂ 见 ⑫。
           <i>② 品牌快捷入口</i>：4 枚 36dp 圆图标（无文字 label，Q8 修订），未安装置灰。
           <i>③ 待办区</i>：○ 圆圈勾选框（图片同款）+ 勾掉闭环；语音药丸 ▶；<b>默认最多 5 个待办胶囊</b>——多待办胶囊收起为单行摘要（首条未完成待办 +「✓ 2/5」胶囊计数 + ⌄），<b>不全部显示</b>；点标题行原位展开该胶囊全部待办（未完成在前、已完成置底）。区头右侧「已完成 3/12」计数 +「全部 ›」。
           <i>④ 最近区</i>：<b>默认最多 5 个</b>胶囊级药丸，小圆点 + 相对时间片；排除待办区胶囊；区头右侧「全部 ›」。
@@ -494,15 +495,15 @@
     <table>
       <tr><th>#</th><th>问题</th><th>定案</th></tr>
       <tr><td>Q1</td><td>三区块视觉顺序</td><td><b>置顶功能胶囊 → 品牌行小图标 → 胶囊内容显示</b>（功能条永远第一眼）</td></tr>
-      <tr><td>Q2</td><td>功能条按钮集</td><td><b>参考图同款 5 钮</b>：+ / 剪贴板 / ⌃⌄ / 🔖 / 🎤</td></tr>
-      <tr><td>Q3</td><td>🔖「保存」语义</td><td><b>唤起快速输入泡</b>（现有 FlashNote 透明宿主，免启动 App 打字保存）</td></tr>
+      <tr><td>Q2</td><td>功能条按钮集</td><td><b>参考图同款 5 钮</b>：+ / 剪贴板 / ⌃⌄ / 🔖 / 🎤。<b>2026-11-29 修订</b>：第 4 钮 = <b>⚙ 设置</b>（关闭面板 → launchApp 跳 App 设置页 <code>#/settings</code>），取代 🔖 输入泡</td></tr>
+      <tr><td>Q3</td><td>🔖「保存」语义</td><td><b>唤起快速输入泡</b>（现有 FlashNote 透明宿主，免启动 App 打字保存）。<b>2026-11-29 修订</b>：功能条 🔖 钮让位 ⚙ 设置；快速输入泡仅保留<b>剪贴板 W6 降级链路</b>唤起（Q15）</td></tr>
       <tr><td>Q4</td><td>待办药丸勾选框</td><td><b>圆圈○（图片同款）+ 勾掉闭环保留</b>（W1–W5 不变，只换壳）；非待办药丸用小圆点</td></tr>
       <tr><td>Q5</td><td>内容区结构 / 中转站·回收站</td><td><b>待办区（上）+ 最近区（下）</b>；中转站（角标）/回收站收进最近区头</td></tr>
       <tr><td>Q6</td><td>最近区范围与条数</td><td><b>默认最多 5 个胶囊级药丸，排除待办区胶囊</b>（同胶囊不两边重复）；右侧相对时间片；区头「全部 ›」承接全量</td></tr>
       <tr><td>Q7</td><td>药丸点击交互</td><td><b>两区都保留原位展开卡</b>：待办卡=该胶囊全部待办+日期头+打开/播放/收起（进度见胶囊计数 chip）；最近卡=日期头+全文+打开/复制全文/删除</td></tr>
       <tr><td>Q8</td><td>品牌行形态</td><td><b>4 枚 36dp 圆图标</b>（扫码/付款码 ×2）；未安装置灰 + Toast。<b>2026-11-29 修订</b>：删去图标下方的 9dp 微 label——品牌色圆底即语义（微信绿/支付宝蓝），行更轻</td></tr>
       <tr><td>Q9</td><td>剪贴板成功反馈</td><td><b>toast「✓ 已存为随手记」+ 面板保留 + 新药丸弹入最近区顶部高亮</b>（可连续存）</td></tr>
-      <tr><td>Q10</td><td>⌃⌄ 收起对象</td><td><b>面板收缩为只剩功能条胶囊</b>（≈56dp，参考产品同款）。<b>2026-11-29 修订</b>：⌃⌄ 钮移除让位 ✂ 截图（Q20）；功能条态入口改为<b>面板开启时再点把手</b>（展开态 ⇄ 功能条态切换），点空白捕获层关闭面板不变</td></tr>
+      <tr><td>Q10</td><td>⌃⌄ 收起对象</td><td><b>面板收缩为只剩功能条胶囊</b>（≈56dp，参考产品同款）。<b>2026-11-29 修订</b>：⌃⌄ 钮移除让位 ✂ 截图（Q20）；收起入口 = <b>✂ 长按 600ms</b>（实现修正：23 号把手「轻点不触发」为冻结设计，不能承接切换；面板关闭重开后复位展开态）</td></tr>
       <tr><td>Q11</td><td>卡片背景（2026-11-28 增补）</td><td><b>删除面板玻璃卡背景</b>（参考图同款浮空形态）：功能条/品牌行/药丸直接浮于宿主 app 上，无压暗；scrim → 透明捕获层（点击空白关闭）；区头改磨砂小 chip 保读性；展开卡保留实色卡形</td></tr>
       <tr><td>Q12</td><td>剪贴板三态（2026-11-28 增补，参考图 04/06）</td><td><b>激活态</b>：点击亮青色 ring（参考图同款）→ <b>成功</b>：toast「✓ 已存为随手记」+ 弹入 → <b>空剪贴板/非纯文字</b>：toast「剪贴板里没有可保存的文字」（参考图文案）</td></tr>
       <tr><td>Q13</td><td>内容上限 / 滚动 / 查看全部（2026-11-28 增补）</td><td><b>最近默认最多 5 个胶囊；待办默认最多 5 个待办胶囊</b>（多待办胶囊默认收起为单行摘要，点开才显示该胶囊全部待办，见 Q14），<b>不全部显示</b>；面板内容区可上下滚动，超出 5 个胶囊的不进面板；两区头右侧均有「全部 ›」→ 回 App 查看全量。待办区头右侧新增数量提示 <b>已完成/总数</b>（按待办行计，例：已完成 3/12），原左侧「待办 · 今日 N/M」中的计数移出；新药丸弹入后最近区仍保持 ≤5 个</td></tr>
@@ -573,7 +574,7 @@
       <tr><td>区头</td><td>磨砂小 chip：白 62% + blur 8dp、圆角 999、padding 4×10；label 10dp fg2；右侧动作同 chip 形（两区「全部 ›」蓝墨 / 待办「已完成 N/M」计数 / 中转站·回收站 ghost 图标）</td></tr>
       <tr><td>内容上限 / 滚动</td><td>最近<b>默认最多 5 个胶囊</b>；待办<b>默认最多 5 个待办胶囊</b>（多待办胶囊收起为单行摘要；点标题行原位展开该胶囊全部待办，未完成在前、已完成置底划线；再点收起）；超出不进面板，「全部 ›」回 App 看全量；面板内容区纵向滚动（细滚动条，不挤压胶囊）；待办区头右侧「已完成 N/M」计数 chip、数字加深（按全部待办行计，无待办时不显示）；新药丸弹入后最近区保持 ≤5 个</td></tr>
       <tr><td>胶囊计数 chip</td><td>多待办胶囊首行右侧：✓ N/M（N = 该胶囊已完成任务行，M = 该胶囊全部任务行）；收起/展开常驻；点击不改变勾选（与标题行一样只触发展开/收起），随行勾选实时更新；无已完成时仍显示 0/M</td></tr>
-      <tr><td>功能条</td><td>深玻璃胶囊 <code>rgba(28,28,30,.85)</code>；5 钮 34dp 圆形白 glyph，命中 ≥40dp：+ 写一条（蓝底实钮）/ ⎘ 剪贴板 / <b>✂ 截图</b>（Q20 修订取代 ⌃⌄）/ 🔖 输入泡 / 🎤 说话；hover 白 14%；剪贴板钮点击 = 青色 ring 激活态（<code>rgba(53,208,186)</code> 双圈，约 900ms，Q12）</td></tr>
+      <tr><td>功能条</td><td>深玻璃胶囊 <code>rgba(28,28,30,.85)</code>；5 钮 34dp 圆形白 glyph，命中 ≥40dp：+ 写一条（蓝底实钮）/ ⎘ 剪贴板 / <b>✂ 截图</b>（Q20 修订取代 ⌃⌄）/ <b>⚙ 设置</b>（2026-11-29 修订取代 🔖 输入泡；跳 <code>#/settings</code>）/ 🎤 说话；hover 白 14%；剪贴板钮点击 = 青色 ring 激活态（<code>rgba(53,208,186)</code> 双圈，约 900ms，Q12）</td></tr>
       <tr><td>品牌行</td><td>4 枚 36dp 圆底（微信 <code>#07C160</code> / 支付宝 <code>#1677FF</code>）白 glyph，<b>无文字 label</b>（Q8 修订）；未安装 opacity .38 + Toast「未安装」</td></tr>
       <tr><td>药丸</td><td>固定实色五色 <code>--pill-*</code> 不随主题；白字 12.5dp 单行省略；单行胶囊 999 全圆角（多待办胶囊收起时同为 999 单行；展开后 18dp、行全部可见）；左下话泡小尾（多行卡无尾）；同色投影；高 ≥40dp；待办 = ○ 圆圈勾选框 16dp 白描边 2dp，最近 = 6dp 白点；语音药丸右缘 ▶ 白圆 26dp；带图片附件的药丸右缘（时间片左侧）加<b>图片 glyph</b> 12dp 白 85%（≥2 张带 ×n 10dp，Q21）</td></tr>
       <tr><td>时间片</td><td>最近药丸右缘 10dp 白 78%（刚刚 / n分钟前 / HH:mm / 昨天）</td></tr>
@@ -615,7 +616,7 @@
           <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12a1 1 0 0 1 1 1v16l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg></button>
           <button class="tbb" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         </div></div></div>
-        <figcaption><b>图 1 · 置顶功能胶囊（剪贴板激活态）</b>深玻璃胶囊；5 钮 34dp 白 glyph：+ / ⎘ / <b>✂ 截图</b>（Q20）/ 🔖 / 🎤；+ 蓝底实钮；剪贴板钮青色双圈 ring（Q12）。</figcaption>
+        <figcaption><b>图 1 · 置顶功能胶囊（剪贴板激活态）</b>深玻璃胶囊；5 钮 34dp 白 glyph：+ / ⎘ / <b>✂ 截图</b>（Q20）/ <b>⚙ 设置</b>（2026-11-29 修订取代 🔖）/ 🎤；+ 蓝底实钮；剪贴板钮青色双圈 ring（Q12）。</figcaption>
       </figure>
 
       <figure class="gcard">
@@ -848,7 +849,7 @@
       <tr><td>面板背景 <span class="tag chg">chg</span></td><td><b>玻璃卡背景删除</b>（glassAlpha/窗后模糊/描边/阴影全退场）→ 浮空胶囊形态（Q11）；压暗 scrim → 透明捕获层；区头改磨砂小 chip</td></tr>
       <tr><td>勾掉闭环 / 跳转矩阵 / ExternalActions <span class="tag keep">keep</span></td><td>W1–W5、锁屏拦截、音量键优先、品牌白名单零改动</td></tr>
       <tr><td>面板三区块 <span class="tag chg">chg</span></td><td>v3「快捷入口→快速录入→待办区」→「功能条→品牌行→胶囊内容」；写一条/说话由按钮层并入功能条 5 钮</td></tr>
-      <tr><td>功能条 5 钮 <span class="tag new">new</span></td><td>剪贴板一键落笔记 / <b>✂ 一键截图（Q20 修订取代 ⌃⌄；功能条态改「再点把手」触发）</b> / 🔖 唤起快速输入泡（复用 FlashNote 宿主）</td></tr>
+      <tr><td>功能条 5 钮 <span class="tag new">new</span></td><td>剪贴板一键落笔记 / <b>✂ 一键截图（Q20 修订取代 ⌃⌄；功能条态改「再点把手」触发）</b> / <b>⚙ 打开设置（2026-11-29 修订：取代 🔖 唤起快速输入泡——快速输入泡仅剩剪贴板 W6 降级链路）</b></td></tr>
       <tr><td>最近区 <span class="tag new">new</span></td><td>最近<b>默认最多 5 个</b>胶囊级药丸（排除待办胶囊）+ 时间片 + 区头「全部 ›」+ 原位展开卡（打开/复制/删除）</td></tr>
       <tr><td>待办药丸 <span class="tag chg">chg</span></td><td>勾选框圆角方 → 圆圈○（图片同款）；语音 ▶ 转正可播；<b>多待办胶囊默认收起（首行 + ✓N/M 计数 + ⌄），点开才显示该胶囊全部待办</b>（未完成在前、已完成置底）；行级 ○ 只勾选；展开卡动作行增强</td></tr>
       <tr><td>内容上限 / 计数 / 滚动 <span class="tag chg">chg</span></td><td>最近默认 5 个胶囊；待办默认 5 个待办胶囊（多待办胶囊收起/展开见 Q14），<b>不再全部显示</b>；面板内容区上下滚动；两区头「全部 ›」回 App 看全量；待办计数从左侧 chip 移到右侧「已完成 N/M」，多待办胶囊另有 ✓N/M 胶囊计数</td></tr>

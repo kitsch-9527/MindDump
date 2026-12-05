@@ -62,6 +62,7 @@
     <string name="sidebar_todo_open">打开</string>
     <string name="sidebar_todo_collapse">收起</string>
     <string name="sidebar_todo_play">播放</string>
+    <string name="sidebar_todo_shot">截图</string>
     <string name="sidebar_todo_done_a11y">已完成：%1$s</string>
     <string name="sidebar_a11y_capsule_progress">已完成 %1$d/%2$d</string>
 
@@ -87,8 +88,30 @@
     <string name="sidebar_a11y_tool_clipboard">保存剪贴板最新文字为闪念</string>
     <string name="sidebar_a11y_tool_collapse">收起面板</string>
     <string name="sidebar_a11y_tool_expand">展开面板</string>
-    <string name="sidebar_a11y_tool_save">打开快速输入</string>
+    <string name="sidebar_a11y_tool_settings">打开设置</string>
     <string name="sidebar_a11y_tool_speak">按住说话</string>
     <string name="sidebar_a11y_pill_todo">待办，进度 %1$s：%2$s</string>
     <string name="sidebar_a11y_pill_recent">闪念：%1$s</string>
+
+    <!-- Smart sidebar v4 增补：截图与图注（27 号，Q15–Q21） -->
+    <string name="sidebar_a11y_tool_screenshot">截图（长按收起或展开面板）</string>
+    <string name="sidebar_screenshot_pill_preview">屏幕截图</string>
+    <string name="sidebar_screenshot_saved_toast">截图已存为随手记</string>
+    <string name="sidebar_screenshot_attached_toast">截图已保存为附件</string>
+    <string name="sidebar_screenshot_unsupported">截屏需要 Android 11 及以上</string>
+    <string name="sidebar_screenshot_need_accessibility">开启无障碍后可截屏</string>
+    <string name="sidebar_screenshot_secure_block">当前画面不可截取</string>
+    <string name="sidebar_screenshot_media_rejected">该笔记不支持图片附件</string>
+    <string name="sidebar_caption_hint">添加说明…</string>
+    <string name="sidebar_caption_saved">说明已保存</string>
+    <string name="sidebar_a11y_caption_input">图片说明输入</string>
+    <string name="sidebar_a11y_viewer_prev">上一张</string>
+    <string name="sidebar_a11y_viewer_next">下一张</string>
+    <string name="sidebar_a11y_viewer_close">关闭图片查看</string>
+    <string name="sidebar_a11y_viewer_delete">删除这张截图</string>
+    <string name="sidebar_a11y_viewer_page">第 %1$d 张，共 %2$d 张</string>
+    <string name="sidebar_a11y_media_mark">含图片附件</string>
+    <string name="sidebar_a11y_media_chip">查看截图，共 %1$d 张</string>
+    <string name="sidebar_confirm_now">刚刚</string>
+    <string name="sidebar_screenshot_save_failed">保存失败，请重试</string>
 </resources>

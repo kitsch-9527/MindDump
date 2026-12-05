@@ -1,8 +1,10 @@
 package com.minddump.service.overlay.sidebar
 
+import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -39,10 +41,17 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.minddump.core.data.CapsuleRepository
+import com.minddump.core.data.CapsuleSaveDraft
+import com.minddump.core.data.CapsuleSaveOutcome
 import com.minddump.core.data.ClipboardCaptureGateway
 import com.minddump.core.data.EmptyCapsuleContentException
+import com.minddump.core.data.MediaDraft
 import com.minddump.core.data.RecentCapsuleUi
 import com.minddump.core.data.SidebarFeedRepository
+import com.minddump.core.data.local.CapsuleTypeValues
+import com.minddump.core.data.local.InputMethodValues
+import com.minddump.core.data.local.TriggerSourceValues
+import com.minddump.core.domain.CapsuleMediaItem
 import com.minddump.core.external.ExternalActions
 import com.minddump.core.settings.DEFAULT_HANDLE_OPACITY
 import com.minddump.core.settings.DEFAULT_HANDLE_SIZE_SCALE
@@ -65,6 +74,7 @@ import com.minddump.service.EXTRA_TRIGGER_TRACE_ID
 import com.minddump.service.R
 import com.minddump.service.TRIGGER_SOURCE_SIDEBAR
 import java.util.UUID
+import java.util.function.Consumer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +82,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 智能侧边栏 v2 原生悬浮控制器（21 号 §3/§5、05 号 §5）。
@@ -117,9 +129,15 @@ class SmartSidebarOverlayController(
     private var panelParams: WindowManager.LayoutParams? = null
     private var panelPhase = PanelPhase.HIDDEN
     private var panelInteractive = true
+    private var panelFocusable = false
     private var revealSpanPx = 1f
     private var settleAnimator: ValueAnimator? = null
     private var settleGeneration = 0
+
+    // 外滑关门（v4 增补）：跟手跨度（面板宽 × REVEAL_SPAN_FRACTION，与开门同跨度）与
+    // 意图锁定时的 reveal 基线——回弹途中抓住也能从半程续滑，无跳变。
+    private var dismissSpanPx = 1f
+    private var dismissBaseReveal = 1f
 
     /** 把手自动隐藏状态机（§12.10 auto_hide 模式）：交互重置 8s 定时，到点淡出。 */
     private val autoHideMachine: HandleAutoHideMachine = HandleAutoHideMachine(
@@ -155,6 +173,13 @@ class SmartSidebarOverlayController(
      * 单一生命周期）；StateFlow 等值去重 = DIFF（data class 结构相等不重推）。
      */
     private val recentState = MutableStateFlow<List<RecentCapsuleUi>?>(null)
+
+    /**
+     * 宿主背景模糊当前是否真的挂上了（24 号 D-18 兜底，2026-11-29 定案「scrim 回退」）：
+     * [applyBlurBehind] 同步——系统跨窗口模糊不可用（省电模式/移除动画/API&lt;31）时为 false，
+     * 内容层捕获层改画压暗 scrim 保可读性；模糊恢复经模糊可用性回调即时翻回。
+     */
+    private val backdropBlurActive = MutableStateFlow(false)
 
     private var collapseSettleJob: Job? = null
 
@@ -202,6 +227,42 @@ class SmartSidebarOverlayController(
     /** 剪贴板动作进行中（防连击重复落笔）。 */
     private var clipboardBusy = false
 
+    // ── 截图 / 图注 / 查看层（27 号 Q16–Q21）────────────────────────────────────
+
+    /** 截图动作进行中（✂ 与长按共用，防重入）。 */
+    private var captureBusy = false
+
+    /** 剪贴板上次放行时刻（Q15 防抖窗口）。 */
+    private var lastClipboardAcceptAtMs: Long? = null
+
+    /** 截图网关：service 实例承载 takeScreenshot（Q17），PNG 临时文件落 cacheDir。 */
+    private val screenshotGateway by lazy {
+        ScreenshotCaptureGateway(context as? AccessibilityService, context.cacheDir)
+    }
+
+    /** 截图避让（Q17）：面板+把手整体隐藏，回调后按快照恢复（invariant：reveal 必达）。 */
+    private val screenshotConcealer = ScreenshotConcealMachine(applyConcealed = { concealed ->
+        if (concealed) applyConcealedForCapture() else applyRevealAfterCapture()
+    })
+
+    /** 截图确认卡（Q20）：✂ 落库后进 Confirming，收起 = Committed（药丸落位）。 */
+    private val screenshotConfirm = ScreenshotConfirmState(
+        fallbackPillText = context.getString(R.string.sidebar_screenshot_pill_preview),
+    )
+
+    /** 活跃胶囊全量媒体 map（Q19/Q21：图片标 / 图注 / 查看层单一数据源）。 */
+    private val mediaState = MutableStateFlow<Map<String, List<CapsuleMediaItem>>>(emptyMap())
+
+    /** 图片查看层状态（Q18）：面板窗口内全屏遮罩浮层；null = 关闭。 */
+    private val viewerState = MutableStateFlow<SidebarViewerState?>(null)
+    private var viewerJob: Job? = null
+
+    /** 确认卡缩略图（截图刚落库、媒体流回流前的本地图 uri 兜底）。 */
+    private val confirmShotUri = MutableStateFlow<String?>(null)
+
+    /** 截屏落笔归因 source（27 号 §3.1）。 */
+    private val sourceSidebarScreenshot = TriggerSourceValues.SIDEBAR_SCREENSHOT
+
     /**
      * 剪贴板读取网关（24 号 §4.1，W6）：面板窗口 FLAG_NOT_FOCUSABLE——
      * Android 10+ 非焦点窗口读剪贴板恒受限，readText 的空结果按 policy 判定驱动降级。
@@ -246,7 +307,15 @@ class SmartSidebarOverlayController(
                     withContext(Dispatchers.Main) { recentState.value = rows }
                 }
             }
+            launch {
+                capsuleRepository.observeActiveMedia().collect { map ->
+                    withContext(Dispatchers.Main) { mediaState.value = map }
+                }
+            }
         }
+        // 模糊可用性常驻监听（24 号 D-18 兜底）：省电模式/移除动画翻转时展开态即时切换
+        // blur ↔ scrim，不用重开面板；stop 注销。
+        registerBlurAvailabilityListener()
     }
 
     fun stop() {
@@ -257,6 +326,8 @@ class SmartSidebarOverlayController(
         autoHideMachine.stop()
         handleHideJob?.cancel()
         handleHideJob = null
+        unregisterBlurAvailabilityListener()
+        backdropBlurActive.value = false
         runCatching { releasePanelHost() }
         removeHandle()
     }
@@ -548,6 +619,11 @@ class SmartSidebarOverlayController(
             val collapsedTop by collapsedTopPx.collectAsState()
             val ringing by clipboardRinging.collectAsState()
             val flashId by flashCapsuleId.collectAsState()
+            val mediaMap by mediaState.collectAsState()
+            val confirmCard by screenshotConfirm.state.collectAsState()
+            val shotUri by confirmShotUri.collectAsState()
+            val viewer by viewerState.collectAsState()
+            val blurActive by backdropBlurActive.collectAsState()
             SidebarPanelContent(
                 side = side,
                 panelMarginPx = SidebarGeometry.panelEdgeMarginPx(density),
@@ -564,12 +640,18 @@ class SmartSidebarOverlayController(
                 recentState = recent,
                 flashCapsuleId = flashId,
                 clipboardRinging = ringing,
+                backdropBlurActive = blurActive,
+                activeMedia = mediaMap,
+                confirmCard = confirmCard as? ScreenshotConfirmState.State.Confirming,
+                confirmShotUri = shotUri,
+                viewerState = viewer,
                 onToolClick = { tool -> launchExternal(tool) },
                 onCapture = { launchApp(route = null, capture = true) },
                 onClipboardCapture = { onClipboardCapture() },
+                onScreenshotCapture = { onScreenshotCapture() },
                 onToggleCollapse = { toggleCollapse() },
                 onCollapseSettled = { onCollapseSettled() },
-                onLaunchInputBubble = { onLaunchInputBubble() },
+                onOpenSettings = { launchApp(route = "#/settings", capture = false) },
                 onVoiceHold = { launchVoiceHold() },
                 onInbox = { launchApp(route = "#/inbox", capture = false) },
                 onTrash = { launchApp(route = "#/trash", capture = false) },
@@ -584,7 +666,18 @@ class SmartSidebarOverlayController(
                 onRecentCopy = { capsuleId -> onRecentCopy(capsuleId) },
                 onRecentDelete = { capsuleId -> onRecentDelete(capsuleId) },
                 onRecentPlay = { capsuleId -> onVoicePlay(capsuleId) },
+                onScreenshotAttach = { capsuleId -> runScreenshotCapture(attachTo = capsuleId) },
+                onSaveCaption = { capsuleId, mediaId, text -> onSaveCaption(capsuleId, mediaId, text) },
+                onCaptionFocus = { focused -> setPanelFocusable(focused) },
+                onConfirmCollapse = { screenshotConfirm.commitCurrent() },
+                onOpenViewer = { capsuleId -> openViewer(capsuleId) },
+                onCloseViewer = { closeViewer() },
+                onViewerPage = { delta -> pageViewer(delta) },
+                onDeleteMedia = { mediaId -> onDeleteMedia(mediaId) },
                 onClose = { closePanel() },
+                onDismissStart = { onPanelDismissStart() },
+                onDismissProgress = { dx -> onPanelDismissProgress(dx) },
+                onDismissEnd = { committed -> onPanelDismissEnd(committed) },
             )
         }
     }
@@ -708,6 +801,9 @@ class SmartSidebarOverlayController(
         collapseMachine.reset()
         params.alpha = 1f
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        // 焦点还原（Q19 图注聚焦的兜底）：关门不允许残留可聚焦 overlay 吞按键。
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        panelFocusable = false
         applyBlurBehind(params, enabled = false)
         panelInteractive = false
         view.visibility = View.INVISIBLE
@@ -760,6 +856,7 @@ class SmartSidebarOverlayController(
         panelView = null
         panelOwner = null
         panelParams = null
+        panelFocusable = false
         panelPhase = PanelPhase.HIDDEN
         revealFraction.value = 0f
         stopVoicePlayback()
@@ -846,8 +943,52 @@ class SmartSidebarOverlayController(
             PanelPhase.HIDDEN, PanelPhase.CLOSING -> return
             PanelPhase.OPEN, PanelPhase.REVEALING -> Unit
         }
+        // 截图确认卡 / 查看层随面板关闭收尾（Q20：关面板 = 自动确认落位，截图不丢）。
+        setPanelFocusable(false)
+        screenshotConfirm.commitCurrent()
+        confirmShotUri.value = null
+        closeViewer()
         panelPhase = PanelPhase.CLOSING
         settleReveal(0f, CANCEL_SETTLE_MS) { hidePanel() }
+    }
+
+    // ── 外滑关门（v4 增补）：与开门内滑对称，展开态向贴边一侧滑回「待触发」把手态 ──
+
+    /**
+     * 外滑意图锁定（[PanelDismissTracker] 达 6dp 横向主导）：停掉在途 settle 动画，
+     * 以当前 reveal 为基线接手跟手——回弹途中抓住也能从半程续滑，无跳变。
+     */
+    private fun onPanelDismissStart() {
+        if (panelPhase != PanelPhase.OPEN || collapseMachine.contentCollapsed.value) return
+        settleAnimator?.cancel()
+        dismissBaseReveal = revealFraction.value.coerceIn(0f, 1f)
+        dismissSpanPx = (panelWidthPx * REVEAL_SPAN_FRACTION).coerceAtLeast(1f)
+    }
+
+    /** 外滑跟手：reveal 从锁定基线按外滑位移滑出（曲线 [PanelDismissTracker.revealFor]）。 */
+    private fun onPanelDismissProgress(dxPx: Float) {
+        if (panelPhase != PanelPhase.OPEN || collapseMachine.contentCollapsed.value) return
+        revealFraction.value = dismissBaseReveal * PanelDismissTracker.revealFor(dxPx, dismissSpanPx)
+    }
+
+    /**
+     * 外滑松手：达标（位移 ≥40dp 或速度 ≥0.8dp/ms，与开门同阈值）走 [closePanel] 收尾链路
+     * （确认卡落位 / 查看层关闭 → settle 收 0 → hidePanel 重挂把手 = 待触发）；未达标从当前
+     * 值非线性回弹归位（settleReveal 强调曲线，与开门回弹同款手感）。
+     */
+    private fun onPanelDismissEnd(committed: Boolean) {
+        if (panelPhase != PanelPhase.OPEN) return
+        if (collapseMachine.contentCollapsed.value) {
+            // 多点触控撞上收起切换：不走关门，非线性回弹归位即可。
+            settleReveal(1f, CANCEL_SETTLE_MS) { }
+            return
+        }
+        if (committed) {
+            haptics.perform(HapticEvent.HANDLE_WAKE)
+            closePanel()
+        } else {
+            settleReveal(1f, CANCEL_SETTLE_MS) { }
+        }
     }
 
     /**
@@ -891,6 +1032,24 @@ class SmartSidebarOverlayController(
         }
         runCatching { windowManager.updateViewLayout(view, params) }
             .onFailure { Log.w(TAG, "panel_interactive_update_failed", it) }
+    }
+
+    /**
+     * 面板窗口焦点切换（27 号 Q19 真机实测）：面板窗口常挂 FLAG_NOT_FOCUSABLE，
+     * 图注输入框拿不到焦点、IME 弹不出——聚焦输入行时临时移除该 flag，失焦/关闭还原。
+     */
+    fun setPanelFocusable(focusable: Boolean) {
+        val params = panelParams ?: return
+        val view = panelView ?: return
+        if (panelFocusable == focusable) return
+        panelFocusable = focusable
+        params.flags = if (focusable) {
+            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "panel_focusable_update_failed", it) }
     }
 
     private fun isKeyguardLocked(): Boolean {
@@ -1040,6 +1199,11 @@ class SmartSidebarOverlayController(
             clipboardBusy = false
         }
         scope.launch(Dispatchers.IO) {
+            // Q15 防抖：ring 激活期内二击忽略（双击不产重复胶囊，不做内容级去重）。
+            if (ClipboardCaptureRules.shouldIgnoreRepeatClick(lastClipboardAcceptAtMs, System.currentTimeMillis())) {
+                clipboardBusy = false
+                return@launch
+            }
             val text = clipboardGateway.readText()
             when {
                 clipboardGateway.lastReadFailedByPolicy() -> withContext(Dispatchers.Main) {
@@ -1048,12 +1212,21 @@ class SmartSidebarOverlayController(
                     startQuickInputActivity()
                 }
 
-                text == null -> withContext(Dispatchers.Main) {
+                ClipboardCaptureRules.sanitize(
+                    isPlainText = clipboardHasPlainText(),
+                    text = text,
+                ) == null -> withContext(Dispatchers.Main) {
+                    // Q15：空剪贴板 / MIME 非纯文本 → 同一空态文案。
                     toast(R.string.sidebar_clipboard_empty)
                 }
 
                 else -> {
-                    val result = runCatching { feedRepository.createQuickNote(text) }
+                    val payload = ClipboardCaptureRules.sanitize(
+                        isPlainText = clipboardHasPlainText(),
+                        text = text,
+                    ).orEmpty()
+                    lastClipboardAcceptAtMs = System.currentTimeMillis()
+                    val result = runCatching { feedRepository.createQuickNote(payload) }
                         .getOrElse { Result.failure(it) }
                     withContext(Dispatchers.Main) {
                         result.fold(
@@ -1080,16 +1253,244 @@ class SmartSidebarOverlayController(
         }
     }
 
-    /** 🔖 唤起快速输入（Q3）：先关面板再跳（§3.5 跳转流矩阵）。 */
-    private fun onLaunchInputBubble() {
-        closePanel()
-        startQuickInputActivity()
+    // ── 截图双入口 / 图注 / 查看层（27 号 Q16–Q21）──────────────────────────────
+
+    /** ✂ 一键截图（Q20，attachTo = null）：conceal → takeScreenshot → 新随手记 → 确认卡。 */
+    private fun onScreenshotCapture() {
+        runScreenshotCapture(attachTo = null)
+    }
+
+    /**
+     * 截图共用链路（Q16/Q17/Q20）：面板+把手整体隐藏 → takeScreenshot →
+     * - attachTo = null（✂）：saveCapsule 新 FLASH 胶囊（正文=回退预览文案，D10：两条写路径
+     *   均拒空正文）→ 确认卡（Q20「输入后新增笔记」的呈现顺序；数据层截图即落库）；
+     * - attachTo = 胶囊（展开卡长按复制 600ms，Q16）：appendMediaItems 存进已有胶囊
+     *   （TODO 模式胶囊拒收 → 「该笔记不支持图片附件」，D9）。
+     * 失败三边界（Q17）：<11 / 无障碍未连接 / 错误回调（含 FLAG_SECURE）→ 对应 toast；
+     * reveal 必达（先于 toast 与状态更新）。
+     */
+    private fun runScreenshotCapture(attachTo: String?) {
+        if (panelPhase != PanelPhase.OPEN || captureBusy) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            toast(R.string.sidebar_screenshot_unsupported)
+            return
+        }
+        captureBusy = true
+        haptics.perform(HapticEvent.HANDLE_WAKE)
+        scope.launch {
+            // Q25/T6 先判后做：目标胶囊是 TODO 模式 → 不隐藏、不截屏，直接拒收 toast。
+            // （appendMediaItems 内同判定保留为并发兜底；此处提前拦下，省一次无效截屏。）
+            if (attachTo != null && capsuleRepository.isTodoModeCapsule(attachTo)) {
+                captureBusy = false
+                toast(R.string.sidebar_screenshot_media_rejected)
+                return@launch
+            }
+            val startedAt = System.currentTimeMillis()
+            val snapshot = SidebarVisibilitySnapshot(
+                panelOpen = true,
+                contentCollapsed = collapseMachine.contentCollapsed.value,
+                handleShown = handleView != null,
+            )
+            Log.i(TAG, "shot_capture begin attachTo=$attachTo")
+            try {
+                screenshotConcealer.conceal(snapshot)
+                kotlinx.coroutines.delay(CONCEAL_SETTLE_MS)
+                // 超时保护（27 号 P1 真机教训）：takeScreenshot 回调若不到达，
+                // 不能永久卡住 conceal（侧边栏消失）与 captureBusy（后续全失效）。
+                val outcome = withTimeoutOrNull(CAPTURE_TIMEOUT_MS) { screenshotGateway.capture() }
+                    ?: ScreenshotCaptureGateway.Outcome.Failed
+                Log.i(TAG, "shot_capture outcome=$outcome elapsed=${System.currentTimeMillis() - startedAt}ms")
+
+                var capsuleId: String? = null
+                var mediaId: Long? = null
+                var saveRejected = false
+                var saveFailed = false
+                if (outcome is ScreenshotCaptureGateway.Outcome.Captured) {
+                    val shotUri = "file://${outcome.file.absolutePath}"
+                    val draft = MediaDraft(
+                        uri = shotUri,
+                        mimeType = "image/png",
+                        width = outcome.width,
+                        height = outcome.height,
+                        sizeBytes = outcome.sizeBytes,
+                    )
+                    val result = if (attachTo == null) {
+                        capsuleRepository.saveCapsule(
+                            CapsuleSaveDraft(
+                                id = null,
+                                content = context.getString(R.string.sidebar_screenshot_pill_preview),
+                                capsuleType = CapsuleTypeValues.BLUE,
+                                inputMethod = InputMethodValues.MANUAL,
+                                source = sourceSidebarScreenshot,
+                                mediaItems = listOf(draft),
+                            ),
+                        ).map { saved ->
+                            (saved as? CapsuleSaveOutcome.Saved)?.capsule?.id.orEmpty()
+                        }
+                    } else {
+                        capsuleRepository.appendMediaItems(attachTo, listOf(draft)).map { attachTo }
+                    }
+                    result.onSuccess { id ->
+                        capsuleId = id.ifBlank { null }
+                        mediaId = runCatching {
+                            capsuleRepository.observeMediaItems(id).first()
+                                .lastOrNull { it.mimeType.startsWith("image/") }?.id
+                        }.getOrNull()
+                        // 截图即正文的胶囊同步补正文（详情编辑器只渲染正文 markdown，附件行不渲染；
+                        // 不内联 /media/ 图片详情页无图——2026-11-29 真机用户报告）
+                        if (attachTo == null && capsuleId != null && mediaId != null) {
+                            runCatching {
+                                capsuleRepository.setScreenshotCaption(
+                                    capsuleId = capsuleId!!,
+                                    mediaId = mediaId!!,
+                                    caption = null,
+                                    fallbackText = context.getString(R.string.sidebar_screenshot_pill_preview),
+                                )
+                            }.onFailure { Log.w(TAG, "shot_content_sync_failed capsule=$capsuleId", it) }
+                        }
+                        Log.i(TAG, "shot_save ok capsule=$capsuleId media=$mediaId")
+                    }.onFailure { failure ->
+                        saveFailed = true
+                        if (failure.message?.contains("todo_mode_media_not_supported") == true) {
+                            saveRejected = true
+                        }
+                        Log.e(TAG, "screenshot_save_failed attachTo=$attachTo", failure)
+                    }
+                    if (capsuleId == null) runCatching { outcome.file.delete() }
+                    if (capsuleId != null) confirmShotUri.value = shotUri
+                }
+
+                withContext(Dispatchers.Main) {
+                    screenshotConcealer.reveal()
+                    Log.i(TAG, "shot_capture done elapsed=${System.currentTimeMillis() - startedAt}ms")
+                    when {
+                        capsuleId != null && attachTo == null -> {
+                            toast(R.string.sidebar_screenshot_saved_toast)
+                            screenshotConfirm.onShotCaptured(capsuleId!!, mediaId ?: -1L)
+                            flashCapsuleId.value = capsuleId
+                        }
+
+                        capsuleId != null -> {
+                            toast(R.string.sidebar_screenshot_attached_toast)
+                            flashCapsuleId.value = capsuleId
+                        }
+
+                        saveRejected -> toast(R.string.sidebar_screenshot_media_rejected)
+                        saveFailed -> toast(R.string.sidebar_screenshot_save_failed)
+                        outcome is ScreenshotCaptureGateway.Outcome.UnsupportedVersion ->
+                            toast(R.string.sidebar_screenshot_unsupported)
+
+                        outcome is ScreenshotCaptureGateway.Outcome.NoService ->
+                            toast(R.string.sidebar_screenshot_need_accessibility)
+
+                        else -> toast(R.string.sidebar_screenshot_secure_block)
+                    }
+                }
+            } finally {
+                // reveal 必达（27 号 §3.2 不变式）：任何异常路径都不允许侧边栏留在隐藏态。
+                screenshotConcealer.reveal()
+                captureBusy = false
+            }
+        }
+    }
+
+    /** 图注保存（Q19）：读改写 media extensions 的 caption 键（确认卡与展开卡附件行共用）；
+     *  截图随手记同时同步正文——主页标题/侧边栏药丸/详情都以正文为展示源，图注不上正文
+     *  就永远显示回退文案「屏幕截图」（2026-11-29 真机用户报告）。 */
+    private fun onSaveCaption(capsuleId: String, mediaId: Long, text: String) {
+        scope.launch(Dispatchers.IO) {
+            capsuleRepository.setScreenshotCaption(
+                capsuleId = capsuleId,
+                mediaId = mediaId,
+                caption = text.takeIf { it.isNotBlank() },
+                fallbackText = context.getString(R.string.sidebar_screenshot_pill_preview),
+            ).onFailure { Log.w(TAG, "caption_save_failed capsule=$capsuleId media=$mediaId", it) }
+        }
+    }
+
+    /** 图片查看层（Q18）：单流常驻 collect，附件增删自动回流；删空自动关层。 */
+    private fun openViewer(capsuleId: String) {
+        viewerJob?.cancel()
+        viewerJob = scope.launch {
+            capsuleRepository.observeMediaItems(capsuleId).collect { items ->
+                withContext(Dispatchers.Main) {
+                    if (items.isEmpty()) {
+                        viewerState.value = null
+                        viewerJob?.cancel()
+                    } else {
+                        val previous = viewerState.value
+                        viewerState.value = if (previous?.capsuleId == capsuleId) {
+                            previous.copy(items = items, index = previous.index.coerceAtMost(items.size - 1))
+                        } else {
+                            SidebarViewerState(capsuleId = capsuleId, items = items, index = 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun closeViewer() {
+        viewerJob?.cancel()
+        viewerJob = null
+        viewerState.value = null
+    }
+
+    private fun pageViewer(delta: Int) {
+        val current = viewerState.value ?: return
+        if (current.items.isEmpty()) return
+        val n = current.items.size
+        viewerState.value = current.copy(index = ((current.index + delta) % n + n) % n)
+    }
+
+    private fun onDeleteMedia(mediaId: Long) {
+        scope.launch(Dispatchers.IO) {
+            capsuleRepository.removeMediaItem(mediaId)
+                .onFailure { Log.w(TAG, "media_delete_failed id=$mediaId", it) }
+        }
+    }
+
+    /**
+     * 截图避让实现（Q17）：面板窗口 INVISIBLE（WMS 撤 surface → 截屏产物不可见）+ 摘把手；
+     * 几何与组合不动（reveal 原位恢复，不触发 hidePanel 的状态机复位链）。
+     */
+    private fun applyConcealedForCapture() {
+        val view = panelView ?: return
+        val params = panelParams ?: return
+        settleAnimator?.cancel()
+        setPanelInteractive(false)
+        applyBlurBehind(params, enabled = false)
+        view.visibility = View.INVISIBLE
+        runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "capture_conceal_failed", it) }
+        if (handleView != null) removeHandle()
+    }
+
+    /** 截图后按 conceal 前快照恢复（面板开/收起、把手有无；blur 只在展开态回归）。 */
+    private fun applyRevealAfterCapture() {
+        val view = panelView ?: return
+        val params = panelParams ?: return
+        val interactive = panelPhase == PanelPhase.OPEN && !collapseMachine.contentCollapsed.value
+        applyBlurBehind(params, enabled = interactive)
+        view.visibility = View.VISIBLE
+        setPanelInteractive(interactive)
+        runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "capture_reveal_failed", it) }
+        if (enabled && handleView == null && panelPhase == PanelPhase.HIDDEN) attachHandle()
+    }
+
+    /** Q15：剪贴板 MIME 是否纯文本（ClipDescription 判定；异常按非纯文本处理）。 */
+    private fun clipboardHasPlainText(): Boolean = try {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.primaryClip?.description?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
+    } catch (t: Throwable) {
+        false
     }
 
     /**
      * 快速输入宿主（P0-2 核对回写 §3.5）：FlashNoteOverlayActivity 已退役
-     * （service Manifest 注释「不再注册/启动」，零 Manifest 变更红线），🔖 与 W6 降级
-     * 统一落 ACTION_CAPTURE 透明宿主（SPA Capture，焦点窗口可读剪贴板）；
+     * （service Manifest 注释「不再注册/启动」，零 Manifest 变更红线），W6 剪贴板降级
+     * 落 ACTION_CAPTURE 透明宿主（SPA Capture，焦点窗口可读剪贴板）；
      * 预填剪贴板为 SPA 侧后续项（C scope），native 侧以 source=sidebar 归因。
      */
     private fun startQuickInputActivity() {
@@ -1191,7 +1592,10 @@ class SmartSidebarOverlayController(
      * 仅 API 31+ 且系统跨窗口模糊可用时生效；不可用时保持透明背景。
      */
     private fun applyBlurBehind(params: WindowManager.LayoutParams, enabled: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            backdropBlurActive.value = false
+            return false
+        }
         return runCatching {
             val active = enabled && windowManager.isCrossWindowBlurEnabled
             if (active) {
@@ -1202,14 +1606,61 @@ class SmartSidebarOverlayController(
                 params.setBlurBehindRadius(0)
                 if (enabled) Log.i(TAG, "panel_blur_unavailable")
             }
+            backdropBlurActive.value = active
             active
         }.getOrElse { t ->
             // 任何异常都不能把 blur flag 留在参数里：下一次 relayout 可能把它带上。
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
             runCatching { params.setBlurBehindRadius(0) }
+            backdropBlurActive.value = false
             Log.w(TAG, "blur_apply_failed enabled=$enabled", t)
             false
         }
+    }
+
+    /** 跨窗口模糊可用性回调（API 31+）：注册时即回调一次当前态，之后省电/移除动画等翻转时回调。 */
+    private var blurAvailabilityListener: Consumer<Boolean>? = null
+
+    private fun registerBlurAvailabilityListener() {
+        if (blurAvailabilityListener != null) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val listener = Consumer<Boolean> { available -> onBlurAvailabilityChanged(available) }
+        runCatching {
+            windowManager.addCrossWindowBlurEnabledListener(context.mainExecutor, listener)
+            blurAvailabilityListener = listener
+        }.onFailure { Log.w(TAG, "blur_listener_register_failed", it) }
+    }
+
+    private fun unregisterBlurAvailabilityListener() {
+        val listener = blurAvailabilityListener ?: return
+        blurAvailabilityListener = null
+        runCatching {
+            windowManager.removeCrossWindowBlurEnabledListener(listener)
+        }.onFailure { Log.w(TAG, "blur_listener_unregister_failed", it) }
+    }
+
+    /**
+     * 模糊可用性翻转（24 号 D-18 兜底，2026-11-29 定案「scrim 回退」）：全屏展开态按系统新状态
+     * 重跑 [applyBlurBehind] + relayout——可用→blur 回归、兜底 scrim 淡出；不可用→flag 摘掉、
+     * 捕获层压暗 scrim 接管。收起/关门后 blur 本就不挂，只同步内容层状态，不 relayout。
+     */
+    private fun onBlurAvailabilityChanged(available: Boolean) {
+        val view = panelView
+        val params = panelParams
+        val expanded = panelPhase != PanelPhase.HIDDEN && !collapseMachine.windowCollapsed.value
+        if (view == null || params == null || !expanded) {
+            backdropBlurActive.value = false
+            Log.i(TAG, "panel_blur_availability available=$available expanded=$expanded noop")
+            return
+        }
+        applyBlurBehind(params, enabled = true)
+        val failure = runCatching { windowManager.updateViewLayout(view, params) }
+            .onFailure { Log.w(TAG, "panel_blur_relayout_failed", it) }
+            .exceptionOrNull()
+        if (failure != null) {
+            recoverFromBlurFailure("blur_availability available=$available", failure)
+        }
+        Log.i(TAG, "panel_blur_availability available=$available applied")
     }
 
     /**
@@ -1443,6 +1894,13 @@ class SmartSidebarOverlayController(
         /** flash 高亮后清空 flashCapsuleId 的延迟（覆盖 UI 端 1.2s 高亮）。 */
         const val FLASH_CLEAR_MS = 1_300L
 
+        /** conceal → takeScreenshot 的间隔：等 WMS 撤 surface + SurfaceFlinger 移除 behind-blur。
+         *  90ms 实测不够（PGU110：截出 blur 未消的帧，27 号 §12.3），400ms 覆盖 blur 事务。 */
+        const val CONCEAL_SETTLE_MS = 400L
+
+        /** takeScreenshot 回调超时（真机 P0-1：正常 300–800ms；超时按 Failed 走 reveal 必达）。 */
+        const val CAPTURE_TIMEOUT_MS = 3_500L
+
         /** 展开态宿主背景模糊半径（24 号 D-18）：16dp，按真机视觉走查可调。 */
         const val BLUR_RADIUS_DP = 16f
 
@@ -1462,3 +1920,10 @@ class SmartSidebarOverlayController(
         const val PREPARED_MAX_MS = 1_500L
     }
 }
+
+/** 图片查看层状态（27 号 Q18）：面板窗口内的全屏遮罩浮层；[index] 为当前查看的附件序号。 */
+data class SidebarViewerState(
+    val capsuleId: String,
+    val items: List<CapsuleMediaItem>,
+    val index: Int,
+)
